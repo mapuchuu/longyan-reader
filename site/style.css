@@ -106,6 +106,7 @@ h1 { font-size: min(88px, 5.3vw); line-height: 1; letter-spacing: -0.042em; }
 /* Each line of the headline stays one line; the gap beside it takes any overhang. */
 h1 .rise { width: max-content; max-width: calc(100vw - 32px); }
 h1 .rise > span { white-space: nowrap; }
+h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little room before "app" */
 .hero-sub { font-size: clamp(17px, 1.45vw, 22px); line-height: 1.42; color: rgba(245, 245, 247, .66); margin: 24px 0 34px; text-wrap: pretty; letter-spacing: -0.016em; }
 .hero-actions { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
 .hero-how svg { width: 14px; height: 14px; }
