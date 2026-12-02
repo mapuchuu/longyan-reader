@@ -151,10 +151,16 @@ enum CLI {
             }
         case "--segment-file" where args.count >= 3:
             // One sentence per line: prints each line's phrase-card split, for comparing segmenter changes.
+            // With `clicks`, the word a click on each character opens instead (the word card's path).
             let dict = try CEDict.load()
+            let clicks = args.count >= 4 && args[3] == "clicks"
             for line in try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n") {
                 let passage = Array(String(line))
-                print(Segmenter.phrase(0..<passage.count, in: passage, dict: dict).map(\.text).joined(separator: " "))
+                if clicks {
+                    print(passage.indices.map { i in Segmenter.word(at: i, in: passage, dict: dict)?.word ?? String(passage[i]) }.joined(separator: " "))
+                } else {
+                    print(Segmenter.phrase(0..<passage.count, in: passage, dict: dict).map(\.text).joined(separator: " "))
+                }
             }
         case "--eval-phrase" where args.count >= 3:
             // Word senses as a phrase card picks them, on labelled sentences.

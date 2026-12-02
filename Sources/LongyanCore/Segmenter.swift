@@ -70,7 +70,8 @@ package enum Segmenter {
         }
         covering.sort { $0.count != $1.count ? $0.count > $1.count : $0.lowerBound < $1.lowerBound }
 
-        let token = tokenizerWord(at: index, in: passage)
+        let tokens = tokenizerWords(around: index, in: passage, dict: dict)
+        let token = tokens.first { $0.contains(index) }
         var chosen: Range<Int>
         if let t = token, dict.contains(String(passage[t])) {
             chosen = t
@@ -78,8 +79,10 @@ package enum Segmenter {
             // but not when the rest is an aspect particle the tokenizer split off: 他得了感冒 is
             // 得 "to catch" + 了, not 得了 "all right!". Traditional is compared once simplified:
             // 看著 is 看 + 着, but 顯著 is one word.
+            // Nor when the word would cut the next token in half: 和 in 和|美国 isn't 和美.
             if t.count == 1, let word = covering.first(where: { $0.lowerBound == t.lowerBound && $0.count > 1 }),
-               !(word.count == 2 && "了着过".contains(dict.simplified(String(passage[word])).last!)) {
+               !(word.count == 2 && "了着过".contains(dict.simplified(String(passage[word])).last!)),
+               !tokens.contains(where: { $0.lowerBound < word.upperBound && word.upperBound < $0.upperBound }) {
                 chosen = word
             }
             if let longer = covering.first, longer.count >= 4, longer.count > t.count,
@@ -99,17 +102,18 @@ package enum Segmenter {
         return WordInContext(word: word, passage: passage, wordRange: chosen, alternatives: Array(unique.prefix(4)))
     }
 
-    private static func tokenizerWord(at index: Int, in passage: [Character]) -> Range<Int>? {
+    /// The tokenizer's words around `index`, after the same repair phrase cards get: a longer
+    /// word cut after its first character is split back out (有加|拿|大 → 有|加拿大).
+    private static func tokenizerWords(around index: Int, in passage: [Character], dict: CEDict) -> [Range<Int>] {
         // Tokenise a window around the index; the word breaker works on String indices.
         let lo = max(0, index - 40), hi = min(passage.count, index + 40)
         let text = String(passage[lo..<hi])
-        let target = index - lo
         let starts = Array(text.indices)
-        for r in Platform.wordBreaker.words(in: text, script: chineseScript(of: text)) {
-            let o = offsets(r, starts: starts)
-            if o.lowerBound <= target, target < o.upperBound { return (o.lowerBound + lo)..<(o.upperBound + lo) }
+        let tokens = Platform.wordBreaker.words(in: text, script: chineseScript(of: text)).map {
+            let o = offsets($0, starts: starts)
+            return (o.lowerBound + lo)..<(o.upperBound + lo)
         }
-        return nil
+        return resplitStraddled(tokens, in: passage, dict: dict)
     }
 }
 
@@ -127,7 +131,7 @@ package extension Segmenter {
     static func phrase(_ range: Range<Int>, in passage: [Character], dict: CEDict) -> [PhraseToken] {
         var pieces = tokenized(range, in: passage, dict: dict)
 
-        pieces = rejoinSingles(resplitAdverbs(pieces, in: passage, dict: dict), in: passage, dict: dict)
+        pieces = rejoinSingles(resplitAdverbs(resplitStraddled(pieces, in: passage, dict: dict), in: passage, dict: dict), in: passage, dict: dict)
 
         // Merge runs of tokens that form a dictionary word of 3+ characters.
         var merged: [Range<Int>] = []
@@ -174,6 +178,43 @@ package extension Segmenter {
         }
         return out
     }
+
+    /// A|BC|D → A|BCD when the tokenizer cut a longer word's first character onto the token
+    /// before it: in 北美洲主要有加拿大和美国 it gives 有加|拿|大, which should be 有|加拿大. BCD
+    /// must be a dictionary word of 3+ characters ending on a token boundary, and A a word
+    /// or a single character.
+    private static func resplitStraddled(_ pieces: [Range<Int>], in passage: [Character], dict: CEDict) -> [Range<Int>] {
+        var out = pieces
+        if noResplit { return out }
+        var i = 0
+        while i + 1 < out.count {
+            let p = out[i]
+            var done = false
+            if p.count >= 2 {
+                for cut in (p.lowerBound + 1)..<p.upperBound where !done {
+                    let head = p.lowerBound..<cut
+                    guard head.count == 1 || dict.contains(String(passage[head])) else { continue }
+                    // The longest word from `cut` that ends where a later token ends.
+                    var j = out.count - 1
+                    while j > i && !done {
+                        let word = cut..<out[j].upperBound
+                        let joined = (i + 1...j).allSatisfy { out[$0].lowerBound == out[$0 - 1].upperBound }
+                        if joined, word.count >= 3, word.count <= dict.maxWordLength, word.allSatisfy({ isCJK(passage[$0]) }),
+                           dict.contains(String(passage[word])) {
+                            out.replaceSubrange(i...j, with: [head, word])
+                            done = true
+                        }
+                        j -= 1
+                    }
+                }
+            }
+            i += done ? 2 : 1
+        }
+        return out
+    }
+
+    /// LONGYAN_NO_RESPLIT=1 keeps the tokenizer's cuts, for comparison.
+    private static let noResplit = ProcessInfo.processInfo.environment["LONGYAN_NO_RESPLIT"] == "1"
 
     /// The tokenizer cuts words it doesn't know (new slang like 躺平, 摸鱼, 破防) into single
     /// characters; join two neighbouring single characters that make a dictionary word.
