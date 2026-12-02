@@ -136,7 +136,9 @@ struct LookupView: View {
             Text("Dictionary order · couldn't tell which meaning fits here").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
                 .help(why)
         case .chosen:
-            if state.choice?.viaTranslation == true {
+            if let line = state.kindLine {
+                Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary)
+            } else if state.choice?.viaTranslation == true {
                 Text("Picked to match the translation").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
             }
         }

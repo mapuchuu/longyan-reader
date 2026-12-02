@@ -12,12 +12,34 @@ package struct Cleaned: OptionSet, Sendable, Codable, Equatable {
     package static let trimmed = Cleaned(rawValue: 1 << 5)
 }
 
+/// What language a selection is in, as far as the characters say. Unsure is `mandarin`: a card
+/// that calls Chinese text Japanese is worse than one that says nothing.
+package enum TextKind: String, Sendable, Codable {
+    case mandarin
+    /// Kana among the characters: the dictionary's readings and meanings are not this text's.
+    case japanese
+    /// Written Cantonese (嘅, 咗, 冇…): the readings shown are Mandarin.
+    case cantonese
+    /// Kana or a Cantonese word somewhere near, too little to say (a Japanese title in a
+    /// Chinese sentence). Cards treat it as Mandarin.
+    case mixed
+    case noChinese
+
+    /// Whether a meaning can be picked for a word of this text. Not for Japanese: the list
+    /// holds the Chinese word's meanings, and none of them is right to pick.
+    package var picksMeanings: Bool { self != .japanese }
+}
+
 /// Text as the cards read it: the passage with what an app or a page layout put into it taken
 /// out, and the selection moved onto the same characters.
 package struct CleanText: Sendable {
     package let passage: [Character]
     /// The selection in `passage`. Empty stays empty: the pointed character's new index.
     package let range: Range<Int>
+    /// What language the sentence around the selection is in.
+    package let kind: TextKind
+    /// The selection sits inside title marks: 《三体》, or 流浪 in 《流浪地球》.
+    package let inTitleMarks: Bool
     package let cleaned: Cleaned
     /// For each character kept, its index in the text as read.
     package let source: [Int]
@@ -58,7 +80,8 @@ package enum TextNormalizer {
         let mapped = map(range, source: source)
         let trimmed = trim(mapped, in: kept)
         if trimmed != mapped { cleaned.insert(.trimmed) }
-        return CleanText(passage: kept, range: trimmed, cleaned: cleaned, source: source)
+        return CleanText(passage: kept, range: trimmed, kind: kind(of: kept, range: trimmed), inTitleMarks: inTitleMarks(trimmed, in: kept),
+                         cleaned: cleaned, source: source)
     }
 
     /// A bound moves to the first kept character at or after it in the text as read, or to the
@@ -71,6 +94,95 @@ package enum TextNormalizer {
         }
         let lo = index(range.lowerBound)
         return lo..<max(lo, index(range.upperBound))
+    }
+
+    // MARK: What the text is
+
+    /// Kana letters. Not the marks beside them (・ ー ゛ ゜ ヽ ヾ and the half-width ones), which
+    /// Chinese text uses in names and emoticons.
+    static func isKana(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value, v >= 0x3041 else { return false }
+        return (0x3041...0x3096).contains(v) || (0x30A1...0x30FA).contains(v) || (0x31F0...0x31FF).contains(v)
+            || (0xFF66...0xFF6F).contains(v) || (0xFF71...0xFF9D).contains(v)
+    }
+
+    /// Words of written Cantonese that Mandarin text doesn't use.
+    private static let cantonese: Set<Character> = ["嘅", "咗", "冇", "哋", "嚟", "佢", "唔", "乜", "啲", "喺", "睇", "嘢"]
+    /// Characters Mandarin writes all the time and Japanese doesn't: with one of them in the
+    /// sentence, kana beside it is a quoted word, not the language of the sentence.
+    private static let mandarinOnly: Set<Character> = ["你", "您", "她", "们", "們", "这", "這", "吗", "嗎", "呢", "吧", "啊", "很", "沒", "么", "麼", "吃", "说", "說", "对", "个"]
+
+    /// The sentence around `range`, to its end marks or a line break, 160 characters each way at most.
+    static func sentence(around range: Range<Int>, in passage: [Character]) -> Range<Int> {
+        let stops: Set<Character> = ["。", "！", "？", "；", "!", "?", ";", "\n", "\r\n", "\r", "\u{2029}"]
+        var lo = min(range.lowerBound, passage.count), hi = min(range.upperBound, passage.count)
+        while lo > 0, !stops.contains(passage[lo - 1]), range.lowerBound - lo < 160 { lo -= 1 }
+        while hi < passage.count, !stops.contains(passage[hi]), hi - range.upperBound < 160 { hi += 1 }
+        return lo..<hi
+    }
+
+    /// What language the selection is in, from the sentence around it. An empty range is the
+    /// character pointed at. A pure function of the cleaned text, so its mistakes can be counted
+    /// on fixed sentences (`--clean-file`).
+    ///
+    /// Japanese: kana written in among the characters (a run of kana and Chinese characters
+    /// with both in it, so the kana of an emoticon doesn't count), at least two different
+    /// kana, and either kana in the selection or kana a third or more of the sentence's kana
+    /// and Chinese characters. Never with a character only Mandarin uses in the selection, and
+    /// only by kana in the selection with one elsewhere in the sentence. Cantonese: one of
+    /// its own words in the sentence.
+    static func kind(of passage: [Character], range: Range<Int>) -> TextKind {
+        let target = range.isEmpty ? range.lowerBound..<min(range.lowerBound + 1, passage.count) : range
+        guard passage[target].contains(where: isCJK) else { return .noChinese }
+        let bounds = sentence(around: target, in: passage)
+        // Almost all text ends here: no kana and no Cantonese word in the sentence.
+        guard passage[bounds].contains(where: { isKana($0) || cantonese.contains($0) }) else { return .mandarin }
+
+        // Kana written in among the characters, and how much of the sentence it is.
+        var written: [Int] = [], chinese = 0
+        var i = bounds.lowerBound
+        while i < bounds.upperBound {
+            guard isKana(passage[i]) || isCJK(passage[i]) else { i += 1; continue }
+            var end = i, kana: [Int] = [], han = 0
+            while end < bounds.upperBound, isKana(passage[end]) || isCJK(passage[end]) {
+                if isKana(passage[end]) { kana.append(end) } else { han += 1 }
+                end += 1
+            }
+            chinese += han
+            if han > 0 { written += kana }
+            i = end
+        }
+        if Set(written.map { passage[$0] }).count >= 2, !passage[target].contains(where: mandarinOnly.contains) {
+            if written.contains(where: target.contains) { return .japanese }
+            if !passage[bounds].contains(where: mandarinOnly.contains), written.count * 3 >= written.count + chinese { return .japanese }
+        }
+        // 唔 alone is also a sound people make in Mandarin text (唔，好的): a word only before a
+        // character. 乜斜 is a Mandarin word.
+        let marked = bounds.contains { i in
+            guard cantonese.contains(passage[i]) else { return false }
+            let next = i + 1 < bounds.upperBound ? passage[i + 1] : nil
+            if passage[i] == "唔" { return next.map(isCJK) ?? false }
+            return !(passage[i] == "乜" && next == "斜")
+        }
+        if marked, written.isEmpty { return .cantonese }
+        return marked || !written.isEmpty ? .mixed : .mandarin
+    }
+
+    /// Whether the selection sits inside 《 》: the nearest title mark before it opens, the
+    /// nearest after it closes, both within 40 characters on the same line, and none inside it.
+    static func inTitleMarks(_ range: Range<Int>, in passage: [Character]) -> Bool {
+        let target = range.isEmpty ? range.lowerBound..<min(range.lowerBound + 1, passage.count) : range
+        guard !target.isEmpty, !passage[target].contains(where: { $0 == "《" || $0 == "》" }) else { return false }
+        /// The first title mark from `start` going by `step`, if a line break doesn't come first.
+        func mark(from start: Int, by step: Int) -> Character? {
+            var i = start
+            while passage.indices.contains(i), abs(i - start) < 40, !passage[i].isNewline {
+                if passage[i] == "《" || passage[i] == "》" { return passage[i] }
+                i += step
+            }
+            return nil
+        }
+        return mark(from: target.lowerBound - 1, by: -1) == "《" && mark(from: target.upperBound, by: 1) == "》"
     }
 
     // MARK: Invisible characters

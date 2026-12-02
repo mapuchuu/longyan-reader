@@ -924,10 +924,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch LookupPlan.make(read, dict: dict) {
         case .refused: return
         case .phrase(let s): selection = s
-        case .word(let context, _):
+        case .word(let context, let origin):
             let key = Self.wordKey(context)
             let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose,
+            guard wordPrep?.key != key, SenseChooser.canChoose, origin.kind.picksMeanings,
                   SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
             // Not the open card's own work (its "part of" pick is kept in wordPrep too).
             if let t = wordPrep?.task, !cardTasks.contains(t) { t.cancel() }

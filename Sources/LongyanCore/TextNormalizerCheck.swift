@@ -104,7 +104,59 @@ package enum TextNormalizerCheck {
         expect("【第一段。\n\n第二段。】", "第一段。\n\n第二段", origin: .clipboard, "copied paragraphs without a citation stay")
         check(TextNormalizer.normalize(Array(books), range: 0..<books.count, origin: .clipboard).cleaned.contains(.citation), "the citation rule is the one named")
 
-        // 6. A pointed character (an empty range) lands on the same character.
+        // 6. What the text is. Report 06's Japanese and Cantonese selections (its c5 lines), then
+        // Mandarin text that must stay Mandarin: unsure says Mandarin (or mixed, which cards treat the same).
+        func kind(_ text: String, _ want: TextKind, _ what: String) {
+            let got = clean(text).kind
+            check(got == want, "\(want.rawValue): \(what)" + (got == want ? "" : " (got \(got.rawValue))"))
+        }
+        kind("【今日は天気がいいですね】", .japanese, "a Japanese sentence")
+        kind("【私は学生です】", .japanese, "a short Japanese sentence")
+        kind("【東京大学に行きます】", .japanese, "mostly Chinese characters, kana endings")
+        kind("彼は【先生】です。", .japanese, "a word of Chinese characters in a Japanese sentence")
+        kind("【勉強】します。", .japanese, "勉強 before します")
+        kind("【大丈夫】ですか", .japanese, "大丈夫 before ですか")
+        kind("【手紙】を書く", .japanese, "手紙 before を書く")
+        kind("【我哋聽日去邊度食飯呀】", .cantonese, "a Cantonese sentence (哋)")
+        kind("【佢冇嚟】", .cantonese, "佢冇嚟")
+        kind("我食【咗】飯喇。", .cantonese, "咗 selected")
+        kind("呢個係我【嘅】。", .cantonese, "嘅 selected")
+        kind("【你做乜嘢啊】", .cantonese, "乜嘢")
+        kind("【唔該晒】", .cantonese, "唔該晒")
+        kind("我食咗【飯】喇。", .cantonese, "another word of a Cantonese sentence")
+        kind("【我們覺得這個問題很複雜】", .mandarin, "traditional characters are Mandarin")
+        kind("【學而時習之，不亦說乎】", .mandarin, "classical Chinese")
+        kind("【大韓民國】", .mandarin, "Chinese characters alone say nothing")
+        kind("【yyds】", .noChinese, "no Chinese character selected")
+        kind("【かんじ】", .noChinese, "kana alone is not Chinese text")
+        kind("我喜欢吃【たこ焼き】。", .japanese, "a Japanese word selected in a Mandarin sentence")
+        kind("我【喜欢】吃たこ焼き。", .mixed, "a Mandarin word beside a Japanese one")
+        kind("【我喜欢吃たこ焼き】", .mixed, "a Mandarin sentence with a Japanese word in it")
+        kind("今天去看【电影】『千と千尋の神隠し』，人很多。", .mixed, "a Japanese title quoted in a Mandarin sentence")
+        kind("【优の良品】", .mixed, "の in a shop name")
+        kind("这是我の【最爱】", .mixed, "の used for 的")
+        kind("【今天好开心】(ノへ￣、)", .mandarin, "kana in an emoticon is not written text")
+        kind("【今天好开心ヾ(≧▽≦*)o】", .mandarin, "an emoticon in the selection")
+        kind("【乔治・华盛顿】", .mandarin, "the name dot is not kana")
+        kind("【唔，我知道了】", .mandarin, "唔 as a sound")
+        kind("他【乜斜】着眼睛看人。", .mandarin, "乜斜 is a Mandarin word")
+        kind("第一句是日文です。【第二句是中文】。", .mandarin, "kana in another sentence")
+        kind("彼は【先生】です。这是中文。", .japanese, "and the other way round")
+        let pointedKind = TextNormalizer.normalize(Array("手紙を書く"), range: 0..<0, origin: .pointer).kind
+        check(pointedKind == .japanese, "a pointed character is judged by its sentence too")
+
+        // In title marks.
+        func titled(_ text: String, _ want: Bool, _ what: String) { check(clean(text).inTitleMarks == want, what) }
+        titled("【《三体》】", true, "a title selected with its marks")
+        titled("我在看《【三体】》。", true, "a title selected without them")
+        titled("《【流浪】地球》很好看", true, "part of a title")
+        titled("《三体》【很好看】", false, "text after a title")
+        titled("【《三体》和《流浪地球》】", false, "two titles and the word between")
+        titled("《三体》【和】《流浪地球》", false, "the word between two titles")
+        titled("【三体】", false, "no marks")
+        check(String(clean("【《三体》】").passage) == "《三体》", "the marks stay in the passage")
+
+        // 7. A pointed character (an empty range) lands on the same character.
         let pointed = TextNormalizer.normalize(Array("他跟着师\n父学了三年。"), range: 5..<5, origin: .pointer)
         check(pointed.range == 4..<4 && pointed.passage[4] == "父", "a pointed character after a removed break is still the one pointed at")
         let onBreak = TextNormalizer.normalize(Array("他跟着师\n父学了三年。"), range: 4..<4, origin: .pointer)
@@ -112,7 +164,7 @@ package enum TextNormalizerCheck {
         let atEnd = TextNormalizer.normalize(Array("师\n父"), range: 3..<3, origin: .pointer)
         check(atEnd.range == 2..<2, "pointing past the end stays past the end")
 
-        // 7. The property, on random text: Chinese, Latin, punctuation and what the rules remove,
+        // 8. The property, on random text: Chinese, Latin, punctuation and what the rules remove,
         // with a random selection (one in six is a pointed character).
         var seed: UInt64 = 0x1A2B3C4D5E6F7788
         func next(_ n: Int) -> Int {
@@ -169,7 +221,7 @@ package enum TextNormalizerCheck {
         check(wrongTwice == 0, "cleaning clean text changes nothing (\(wrongTwice) wrong)")
         if let firstFailure { report.append("      first: " + firstFailure) }
 
-        // 8. The same on random text with what the new rules remove in it: invisible characters,
+        // 9. The same on random text with what the new rules remove in it: invisible characters,
         // single spaces, pinyin after characters and in brackets.
         let pieces: [[Character]] = [
             ["\u{200B}"], ["\u{200C}"], ["\u{200D}"], ["\u{2060}"], ["\u{FEFF}"], ["\u{00AD}"], [" "], [" "], [" "], ["\u{3000}"], ["\n"],

@@ -33,6 +33,9 @@ struct PhraseView: View {
                     ActionSlot(centerAboveBaseline: 5 * scale)
                 }
                 translation
+                if let line = state.kindLine {
+                    Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Nothing to list (a selection of only punctuation): no empty Words section.
             if !state.tokens.isEmpty {

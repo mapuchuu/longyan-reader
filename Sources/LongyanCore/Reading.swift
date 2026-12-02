@@ -31,6 +31,11 @@ package struct ReadOrigin: Sendable, Codable, Equatable {
     package var readMs: Int
     /// The app the text was read in, as the reader names it.
     package var app: String?
+    /// What the text turned out to be once cleaned (`TextNormalizer`). `LookupPlan` sets these,
+    /// so every card opened from the plan can say the text is Japanese or Cantonese; readers
+    /// leave them as they are.
+    package var kind: TextKind = .mandarin
+    package var inTitleMarks = false
 
     /// Without `steps`: the one step that found the text.
     package init(trigger: Trigger = .eye, source: Source, context: Context, steps: [ReadStep]? = nil,

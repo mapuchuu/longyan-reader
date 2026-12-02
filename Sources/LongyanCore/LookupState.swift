@@ -24,6 +24,9 @@ package final class LookupState {
         package init(word: String, pinyin: String, meaning: String?) { self.word = word; self.pinyin = pinyin; self.meaning = meaning }
     }
     package var partOf: PartOf?
+    /// Said under the meaning when the text is not Mandarin (`TextKind.cardLine`): the card
+    /// reads every text as Mandarin, and this is where it says so.
+    package var kindLine: String?
     /// Opens the card for `partOf`'s word.
     @ObservationIgnored package var openPartOf: () -> Void = {}
 
@@ -169,6 +172,36 @@ package extension LookupState {
     }
 }
 
+package extension TextKind {
+    /// What a word card says when the text is not Mandarin, under a meaning that was picked.
+    /// Nothing for `mixed`: unsure says nothing.
+    var cardLine: String? {
+        switch self {
+        case .japanese: "This looks like Japanese · read here as Chinese"
+        case .cantonese: "This looks like Cantonese · the pinyin is Mandarin"
+        case .mandarin, .mixed, .noChinese: nil
+        }
+    }
+
+    /// The same as a reason, after "Dictionary order · ", when no meaning is picked.
+    var orderReason: String? {
+        switch self {
+        case .japanese: "this looks like Japanese, read here as Chinese"
+        case .cantonese: "this looks like Cantonese, and the pinyin is Mandarin"
+        case .mandarin, .mixed, .noChinese: nil
+        }
+    }
+
+    /// What a phrase card says under the translation.
+    var phraseLine: String? {
+        switch self {
+        case .japanese: "This looks like Japanese · the words below are read as Chinese"
+        case .cantonese: "This looks like Cantonese · the pinyin below is Mandarin"
+        case .mandarin, .mixed, .noChinese: nil
+        }
+    }
+}
+
 package extension LookupState {
     /// Why a word with no sentence around it is in dictionary order, from how it was read:
     /// the word was all the text there was (a chat message, a note holding one idiom); the app
@@ -201,11 +234,14 @@ package extension LookupState {
     /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
     /// What needs the model is `SenseChooser.settle`'s to say. A word with one meaning opens
     /// chosen, with no pick to wait for, whether or not there is a model.
+    /// Text that is not Mandarin (`origin.kind`) says so. For Japanese nothing is picked at all,
+    /// by the model or for a word of one meaning: the meanings listed are the Chinese word's.
     static func opening(_ context: WordInContext, dict: CEDict, origin: ReadOrigin = ReadOrigin(source: .focused)) -> Opening {
         let alone = origin.context != .block
         var senses = dict.senses(for: context.word)
         let settled = SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses, alone: alone)
-        let modelReady = SenseChooser.canChoose && settled.startsPick
+        let kind = origin.kind
+        let modelReady = SenseChooser.canChoose && settled.startsPick && kind.picksMeanings
         var why = SenseChooser.noPickerReason, known: SenseChoice?, fixedLine = false
         switch settled {
         case .noSenses: why = Gloss.notInDictionary
@@ -214,6 +250,8 @@ package extension LookupState {
         case .alone: why = Self.aloneReason(origin)
         case .rule, .ask: break
         }
+        // The text not being Mandarin matters more than why there is no pick.
+        if let reason = kind.orderReason, why != Gloss.notInDictionary { why = reason }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.
         if !modelReady, !fixedLine, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
             senses.insert(senses.remove(at: i), at: 0)
@@ -225,9 +263,15 @@ package extension LookupState {
             state.choice = known
             state.phase = .chosen
         }
+        state.kindLine = kind.cardLine
+        if !kind.picksMeanings {
+            state.suggested = nil
+            state.choice = nil
+            state.phase = .dictionaryOnly(why)
+        }
         var whole: WordInContext?
         var partPick: (context: WordInContext, senses: [Sense])?
-        if let r = Segmenter.enclosingWord(of: context.wordRange, in: context.passage, dict: dict) {
+        if kind.picksMeanings, let r = Segmenter.enclosingWord(of: context.wordRange, in: context.passage, dict: dict) {
             let w = Segmenter.context(for: r, in: context.passage)
             let wordSenses = dict.senses(for: w.word)
             var settled: Int?

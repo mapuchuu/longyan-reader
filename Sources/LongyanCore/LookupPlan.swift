@@ -45,7 +45,24 @@ package enum LookupPlan {
     /// on the same characters. This is the only call of the normaliser.
     package static func cleaned(_ read: Selection) -> Selection {
         let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
-        return Selection(passage: text.passage, range: text.range, bounds: read.bounds, origin: read.origin)
+        var origin = read.origin
+        origin.kind = text.kind
+        origin.inTitleMarks = text.inTitleMarks
+        return Selection(passage: text.passage, range: text.range, bounds: read.bounds, origin: origin)
+    }
+
+    /// What language the normaliser found the text to be in; nil for text with no card. It
+    /// rides on the origin the plan hands on, so the card that opens has it.
+    package var kind: TextKind? { origin?.kind }
+    /// Whether the selection sits inside title marks (《三体》).
+    package var inTitleMarks: Bool { origin?.inTitleMarks ?? false }
+
+    private var origin: ReadOrigin? {
+        switch self {
+        case .word(_, let origin): origin
+        case .phrase(let selection): selection.origin
+        case .refused: nil
+        }
     }
 
     private static func refusal(_ clean: Selection) -> Refusal? {
