@@ -11,7 +11,7 @@ selection: 【他靠关系找到了工作。我等一下再给你打电话，好
 == text view: nothing selected
 nothing selected
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
-  steps: focused:emptySelection | 10 calls | trigger -
+  steps: focused:emptySelection selectedOnly:emptySelection | 11 calls | trigger -
 == text view: after emoji (offsets are UTF-16)
 selection: 👨‍👩‍👧 一家人🙂都很【高兴】。
   2 of 11 characters, source focused, context block, bounds none, app LongyanReader
@@ -44,16 +44,17 @@ nothing selected
 == stand-in: gives the range and the selected text, not the text around it
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
-  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected
-  steps: focused:noRange selectedOnly:found | 13 calls | trigger eye
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found | 12 calls | trigger eye
 == stand-in: gives the range and no text at all
 unreadable, may be text
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range
-  steps: focused:noRange selectedOnly:noSelection | 13 calls | trigger -
+  steps: focused:noRange selectedOnly:noSelection | 12 calls | trigger -
 == stand-in: gives an empty range
-nothing selected
-  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
-  steps: focused:emptySelection | 9 calls | trigger -
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | selected text only, no context
+  steps: focused:emptySelection selectedOnly:found | 10 calls | trigger eye
 == stand-in: gives a range past the end of its text
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
@@ -140,25 +141,86 @@ selection: 他靠【关系】找到了工作。我等一下再给你打电话，
 == Services: handed other text than is selected
 selection: 【打电话】
   3 of 3 characters, source service, context none, bounds none, app LongyanReader
-  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected | bounds dropped
-  steps: focused:notWanted service:found | 13 calls | trigger service
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected | bounds dropped | selected text only, no context
+  steps: focused:notWanted selectedOnly:notWanted service:found | 14 calls | trigger service
 == shortcut: nothing selected, and no element under the pointer
 nothing selected
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | ax: no element at point
-  steps: focused:emptySelection pointer:noElement cell:noElement | 12 calls | trigger -
+  steps: focused:emptySelection selectedOnly:emptySelection pointer:noElement cell:noElement | 13 calls | trigger -
 == Services: nothing selected
 selection: 【打电话】
   3 of 3 characters, source service, context none, bounds none, app LongyanReader
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
-  steps: focused:emptySelection service:found | 10 calls | trigger service
+  steps: focused:emptySelection selectedOnly:emptySelection service:found | 11 calls | trigger service
 == shortcut: a selection with no Chinese
 unreadable, may be text
-  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: 7 chars selected | bounds dropped | ax: no element at point
-  steps: focused:notText pointer:noElement cell:noElement | 15 calls | trigger -
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: 7 chars selected | bounds dropped | selected text only, no context | ax: no element at point
+  steps: focused:notText selectedOnly:notText pointer:noElement cell:noElement | 16 calls | trigger -
+== focus elsewhere: the page has a selection, the text view has the focus
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
+  steps: focused:emptySelection selectedOnly:emptySelection | 11 calls | trigger -
+== focus elsewhere: the same, by the shortcut
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | ax: no element at point
+  steps: focused:emptySelection selectedOnly:emptySelection pointer:noElement cell:noElement | 13 calls | trigger -
+== stand-in: Preview's PDF view (the range and the selected text; the pages say which holds it)
+selection: Longyan Reader — sample passages Highlight a word or a phrase, then click the eye button (or press Control-Option -L).1. 我们研究生命的起源。 (研究生命: 生命 "life", not 研究生 "graduate student")2. 他是研究生。 (研究生: graduate student)3. 他长得很高，这条路很长。 (长得 "to look" vs 长 "long")4. 他靠关系找到了工作。 (关系: connections / guanxi)5. 明朝实行【海禁】，闭关锁国。 (闭关锁国: closing the country)6. 有识之士都应该站出来说话。 (有识之士: idiom)7. 春节的时候大家都回家过年。 (过年: celebrate the New Year)8. 你这是什么意思？ (意思: meaning)Phrases (select a whole line, then click the eye): 明朝实行海禁，闭关锁国，导致中国错过了工业革命。快递员每天晚上都要上夜班分拣包裹。他靠关系找到了工作，这本书很有意思。
+  2 of 545 characters, source pdf, context block, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: page 0, 2 chars selected
+  steps: focused:noRange pdf:found | 19 calls | trigger eye
+== stand-in: the same element in an app that isn't Preview
+selection: 【海禁】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found | 14 calls | trigger eye
+== retry: the text around the range can be read the second time
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected
+  steps: focused:noRange selectedOnly:found focused:found | 24 calls | trigger eye | 2 tries
+== retry: no better the second time
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found focused:noRange selectedOnly:found | 24 calls | trigger eye | 2 tries
+== retry: no source passed for a reason that may not last, so one pass
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | selected text only, no context
+  steps: focused:emptySelection selectedOnly:found | 10 calls | trigger eye
+== retry: the app is busy the first time
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | no answer in time: selectedOnly not asked | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected
+  steps: focused:timeout selectedOnly:timeout focused:found | 21 calls | trigger eye | 2 tries
+== retry: the user pressed, typed or scrolled before the second pass (the eye)
+superseded: the user moved on before the second pass
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: a press, key or scroll came first
+  steps: focused:noRange selectedOnly:found | 12 calls | trigger -
+== retry: the same, by the shortcut
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: a press, key or scroll came first | ax: no element at point
+  steps: focused:noRange selectedOnly:found | 12 calls | trigger hotkey
+== budget: a text element 20 levels down
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found | 52 calls | trigger eye
+== budget: the same, where the PDF source would be next
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | budget spent: pdf not asked | selected text only, no context
+  steps: focused:noRange pdf:timeout selectedOnly:found | 52 calls | trigger eye
 == no window, so no focused element
 unreadable, may be text
   notes: no focused element in LongyanReader
   steps: focused:noFocus selectedOnly:noFocus | 2 calls | trigger -
+== retry: no focused element either time
+unreadable, may be text
+  notes: no focused element in LongyanReader | second pass | no focused element in LongyanReader
+  steps: focused:noFocus selectedOnly:noFocus focused:noFocus selectedOnly:noFocus | 4 calls | trigger - | 2 tries
 == Services: no focused element
 selection: 【打电话】
   3 of 3 characters, source service, context none, bounds none, app LongyanReader

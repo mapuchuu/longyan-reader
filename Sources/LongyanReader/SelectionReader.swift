@@ -9,13 +9,16 @@ struct ReadQuery {
     /// The app to read; nil for the one in front.
     var app: NSRunningApplication? = nil
     var trigger: ReadOrigin.Trigger
-    /// Where the mouse let go (the eye) or the pointer is (the shortcut), in CG space. Today
-    /// only the shortcut's word-under-the-pointer sources use it.
+    /// Where the mouse let go (the eye) or the pointer is (the shortcut), in CG space. The
+    /// shortcut's word-under-the-pointer sources read there, and a position is tested against it.
     var point: CGPoint? = nil
     /// Services: the text the system handed over. A selection that isn't this text is passed.
     var wanted: String? = nil
     /// Read from this element instead of the focused one (the read check, ReadCheck.swift).
     var start: AXUIElement? = nil
+    /// Go by this bundle identifier instead of the app's own (the read check, which is neither
+    /// Preview nor a Chromium browser).
+    var appID: String? = nil
 }
 
 /// A source's answer: the text, or why the chain should ask the next source.
@@ -32,10 +35,11 @@ struct ReadReport {
     /// The text, its origin carrying `steps`, `tries` and `readMs`. Nil when no source found any.
     let selection: Selection?
     let steps: [ReadStep]
-    /// Passes down the chain: 1 until a retry exists (design 15 §1.5).
+    /// Passes down the chain: 1, or 2 after `readRetrying`'s second.
     let tries: Int
+    /// Time spent reading, both passes together (the wait between them is not reading).
     let readMs: Int
-    /// Accessibility calls made, against `AXSession.callBudget`.
+    /// Accessibility calls made, both passes together; each pass is held to `AXSession.callBudget`.
     let calls: Int
     /// The focused element's role; nil when the app named none.
     let focusedRole: String?
@@ -45,11 +49,39 @@ struct ReadReport {
     /// Whether an unreadable selection may still be text, so the eye is worth showing.
     /// (Step 3f moves this to `EyePolicy` in the core.)
     var unreadableMayBeText: Bool { focusedRole.map { !SelectionReader.notTextRoles.contains($0) } ?? true }
-    var overBudget: Bool { calls > AXSession.callBudget || readMs > AXSession.msBudget }
+    var overBudget: Bool { calls > AXSession.callBudget * tries || readMs > AXSession.msBudget * tries }
+
+    /// A second pass was due and the user pressed, typed or scrolled first: the eye has nothing
+    /// to offer for a selection they have left.
+    var superseded = false
+
+    /// Whether a second pass a moment later could do better: this one found no text, or the
+    /// selection with nothing around it, and a source passed for a reason that may not last
+    /// (`ReadMiss.retryable`: no focus yet, the app busy, the text around a range not ready).
+    /// Not when the pass ended on its call count: the same elements would cost the same again.
+    var worthAnotherPass: Bool {
+        (selection.map { $0.origin.context == .none } ?? true) && calls < AXSession.callBudget
+            && steps.contains { $0.miss?.retryable == true }
+    }
 
     /// The same read with its text replaced (the eye drops a position it doesn't trust).
     func with(_ selection: Selection?) -> ReadReport {
-        ReadReport(selection: selection, steps: steps, tries: tries, readMs: readMs, calls: calls, focusedRole: focusedRole)
+        ReadReport(selection: selection, steps: steps, tries: tries, readMs: readMs, calls: calls, focusedRole: focusedRole, superseded: superseded)
+    }
+
+    /// This pass and the one after it as one read: every step of both, in order, and the
+    /// better text (the one with more around it; this pass's when the second is no better).
+    func followed(by second: ReadReport) -> ReadReport {
+        let steps = self.steps + second.steps, ms = readMs + second.readMs
+        func rank(_ s: Selection?) -> Int { s.map { $0.origin.context == .none ? 1 : 2 } ?? 0 }
+        var best = rank(second.selection) > rank(selection) ? second.selection : selection
+        if let s = best {
+            var origin = s.origin
+            origin.steps = steps; origin.tries = 2; origin.readMs = ms
+            best = Selection(passage: s.passage, range: s.range, bounds: s.bounds, origin: origin)
+        }
+        return ReadReport(selection: best, steps: steps, tries: 2, readMs: ms, calls: calls + second.calls,
+                          focusedRole: second.focusedRole ?? focusedRole)
     }
     /// For a log line: "focused:noRange selectedOnly:found, 9 calls, 4 ms".
     var summary: String {
@@ -62,25 +94,55 @@ struct ReadReport {
 /// steps so far, and the cost so far.
 final class AXSession {
     /// What a pass may cost: mouse-up happens constantly, in every app, and the read is on the
-    /// main thread. Counted and reported for now; step 3c stops a pass that goes over.
+    /// main thread. Past either number the chain asks no further source that costs more than a
+    /// call (`spent`). A question the app doesn't answer within `answerTimeout` ends the pass
+    /// where it is (`unanswered`). The focused element's own reads are not cut short by the
+    /// count: they are what every read made before there was a budget, and a text view deep in
+    /// its window needs them.
     static let callBudget = 40, msBudget = 150
+    /// How long one question may wait, on the main thread, for an app that is busy. Set for
+    /// the whole process at each pass: a timeout set on the app's element covers only questions
+    /// put to that element (measured between two processes: the others waited the process's
+    /// own, 1.5 s unless set). A process asking itself is never timed out, which is why the
+    /// read check's busy app is a second process.
+    static let answerTimeout: Float = 0.3
     /// Accessibility calls the readers have made since launch; a session counts from where it began.
     static var callsMade = 0
     static func count(_ n: Int = 1) { callsMade += n }
+    /// Calls that got no answer in time since launch.
+    static var callsUnanswered = 0
+    /// Every call's result comes through here.
+    @discardableResult static func answered(_ error: AXError) -> AXError {
+        if error == .cannotComplete { callsUnanswered += 1 }
+        return error
+    }
 
     let app: NSRunningApplication?
+    /// The app's bundle identifier, or the one the query said to go by.
+    let appID: String?
     let focused: AXUIElement?
     let focusedRole: String?
-    /// Why there is no focused element to read from.
+    /// Why there is no focused element to read from: the app named none, or didn't answer.
     let noFocus: ReadMiss
     private(set) var steps: [ReadStep] = []
     private let began = DispatchTime.now().uptimeNanoseconds
     private let callsBefore = AXSession.callsMade
+    private let unansweredBefore = AXSession.callsUnanswered
 
     var calls: Int { Self.callsMade - callsBefore }
     var ms: Int { Int((DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) }
+    /// Questions this pass that the app didn't answer in time.
+    var unanswered: Int { Self.callsUnanswered - unansweredBefore }
+    /// The app isn't answering, or the pass has used its time: no more questions at all.
+    var outOfTime: Bool { unanswered > 0 || ms >= Self.msBudget }
+    /// The pass has used its budget: nothing more that costs more than a call.
+    var spent: Bool { outOfTime || calls >= Self.callBudget }
+
+    /// The focused element's selected text, asked once: two sources read it.
+    private(set) lazy var selectedText: String? = focused.flatMap { SelectionReader.attribute($0, kAXSelectedTextAttribute) }
 
     init(_ q: ReadQuery) {
+        appID = q.appID ?? (q.app ?? NSWorkspace.shared.frontmostApplication)?.bundleIdentifier
         guard AXIsProcessTrusted() else {
             SelectionReader.note("not trusted")
             app = q.app; focused = nil; focusedRole = nil; noFocus = .notTrusted
@@ -91,14 +153,17 @@ final class AXSession {
             return
         }
         self.app = app
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), Self.answerTimeout)
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(appElement, 0.3)
+        AXUIElementSetMessagingTimeout(appElement, Self.answerTimeout)
         SelectionReader.prepare(app)
 
-        // A busy app's timeout also lands here; step 3b tells the two apart for its retry.
-        guard let focused: AXUIElement = q.start ?? SelectionReader.attribute(appElement, kAXFocusedUIElementAttribute) else {
-            SelectionReader.note("no focused element in \(app.localizedName ?? "?")")
-            self.focused = nil; focusedRole = nil; noFocus = .noFocus
+        // An app that isn't answering is not asked again this pass.
+        let prepared = Self.callsUnanswered
+        guard prepared == unansweredBefore, let focused: AXUIElement = q.start ?? SelectionReader.attribute(appElement, kAXFocusedUIElementAttribute) else {
+            let busy = Self.callsUnanswered > unansweredBefore
+            SelectionReader.note((busy ? "no answer from " : "no focused element in ") + (app.localizedName ?? "?"))
+            self.focused = nil; focusedRole = nil; noFocus = busy ? .timeout : .noFocus
             return
         }
         let role: String = SelectionReader.attribute(focused, kAXRoleAttribute) ?? "?"
@@ -110,16 +175,16 @@ final class AXSession {
     func passed(_ source: ReadOrigin.Source, _ miss: ReadMiss) { steps.append(ReadStep(source: source, miss: miss)) }
 
     /// The pass's report. Found text gets the steps, with its own source as the last one.
-    func report(_ found: Selection?, tries: Int = 1) -> ReadReport {
+    func report(_ found: Selection?) -> ReadReport {
         let ms = self.ms
         guard let found else {
-            return ReadReport(selection: nil, steps: steps, tries: tries, readMs: ms, calls: calls, focusedRole: focusedRole)
+            return ReadReport(selection: nil, steps: steps, tries: 1, readMs: ms, calls: calls, focusedRole: focusedRole)
         }
         var origin = found.origin
         origin.steps = steps + [ReadStep(source: origin.source, miss: nil)]
-        origin.tries = tries; origin.readMs = ms
+        origin.tries = 1; origin.readMs = ms
         return ReadReport(selection: Selection(passage: found.passage, range: found.range, bounds: found.bounds, origin: origin),
-                          steps: origin.steps, tries: tries, readMs: ms, calls: calls, focusedRole: focusedRole)
+                          steps: origin.steps, tries: 1, readMs: ms, calls: calls, focusedRole: focusedRole)
     }
 }
 
@@ -127,10 +192,11 @@ final class AXSession {
 /// space: origin at the top-left of the primary display, y growing downward (what
 /// Accessibility expects).
 ///
-/// This is today's readers in today's order with today's results (design 15 step 3a): what
-/// changed is that every source answers "found" or "next, because…" and the chain keeps the
-/// answers. Where a reader gives up early today the chain still does, at the places marked
-/// "3b" to "3f" below, which are where those steps change it.
+/// Every source answers "found" or "next, because…", and the chain keeps the answers
+/// (design 15 §1). No source can end the read: an element that says "nothing selected", or
+/// text the trigger didn't ask for, is one answer, and the next source is asked. What ends a
+/// pass early is its budget (`AXSession`). `readRetrying` makes a second pass when the first
+/// was too early.
 enum SelectionReader {
     /// Why the last read failed, in words; written to the lookup log.
     static var trace: [String] = []
@@ -147,12 +213,12 @@ enum SelectionReader {
 
     // MARK: The chain (Accessibility only: no side effects)
 
-    /// The sources that read a selection, in order. All three start from the focused element.
-    /// 3c puts `pointed` first and `window` after `focused`; 3d adds the Chromium climb inside
-    /// the marker read; 3b moves `selectedOnly`'s early copy in `FocusedSource` down here.
+    /// The sources that read a selection, in order. All start from the focused element; the
+    /// selected text alone is the last of them, so it can't stand in for the PDF's sentence.
+    /// (3c puts `pointed` first and `window` after `focused`.)
     private static func selectionSources(_ ax: AXSession) -> [any TextSource] {
         var sources: [any TextSource] = [FocusedSource()]
-        if ax.app?.bundleIdentifier == "com.apple.Preview" { sources.append(PDFSource()) }
+        if ax.appID == "com.apple.Preview" { sources.append(PDFSource()) }
         sources.append(SelectedOnlySource())
         return sources
     }
@@ -160,22 +226,22 @@ enum SelectionReader {
     /// The shortcut with nothing selected: the word under the pointer, else a spreadsheet cell.
     private static let pointerSources: [any TextSource] = [PointerSource(), CellSource()]
 
-    /// Whether `miss` ends the reading of a selection, the sources after it unasked. Today an
-    /// empty selection does: the focused element said "nothing selected" and nothing else is
-    /// asked. 3b deletes this ("no source can end the read").
-    private static func endsSelectionRead(_ miss: ReadMiss) -> Bool { miss == .emptySelection }
-
     /// One pass down the chain.
     static func read(_ q: ReadQuery) -> ReadReport {
         trace = []
         let ax = AXSession(q)
         var found: Selection?
-        chain: for source in selectionSources(ax) {
+        for source in selectionSources(ax) {
+            // An app that isn't answering is asked nothing more. With the budget spent, only the
+            // selected text alone is still asked for: it is one call, and going without it
+            // would send the user to ⌘C for the same text.
+            if ax.unanswered > 0 { note("no answer in time: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); break }
+            if ax.spent, !(source is SelectedOnlySource) { note("budget spent: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); continue }
+            let unanswered = ax.unanswered
             switch source.read(q, ax) {
             case .found(let read):
-                let s = checked(read, ax)
-                // Text the trigger didn't ask for. Today that ends the selection sources too
-                // (3b: the next source is asked instead).
+                let s = checked(read, q, ax)
+                // Text the trigger didn't ask for is passed like any other miss.
                 if let wanted = q.wanted, s.text.trimmingCharacters(in: .whitespacesAndNewlines) != wanted.trimmingCharacters(in: .whitespacesAndNewlines) {
                     ax.passed(s.origin.source, .notWanted)
                 } else if q.trigger == .hotkey, LookupPlan.worth(s) == .noChinese {
@@ -183,14 +249,17 @@ enum SelectionReader {
                 } else {
                     found = s
                 }
-                break chain
             case .next(let miss):
-                ax.passed(source.id, miss)
-                if endsSelectionRead(miss) { break chain }
+                // A question that got no answer is why, whatever the source made of the silence.
+                ax.passed(source.id, ax.unanswered > unanswered ? .timeout : miss)
             }
+            if found != nil { break }
         }
         if found == nil, q.trigger == .hotkey {
+            // Asked on a key press only, and bounded by their own limits (a page of lines), so
+            // the call count doesn't stop them. An app that isn't answering does.
             for source in pointerSources {
+                if ax.outOfTime { ax.passed(source.id, .timeout); break }
                 switch source.read(q, ax) {
                 case .found(let s): found = s
                 case .next(let miss): ax.passed(source.id, miss)
@@ -206,19 +275,67 @@ enum SelectionReader {
         }
         // The pointer's sources name their own trigger; everything else was asked for by `q.trigger`.
         if let s = found, s.origin.trigger != .pointer { found = s.triggered(by: q.trigger) }
-        // 3b: `readRetrying` runs a second pass here when a miss is `retryable`.
         return ax.report(found)
     }
 
+    // MARK: Retry
+
+    /// Presses, keys and scrolls since login, from the system's own counters (no event tap).
+    private static func inputCount() -> UInt32 {
+        [CGEventType.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]
+            .reduce(0) { $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1) }
+    }
+
+    /// A pass, and one more a quarter of a second later when the first was too early or the app
+    /// was busy (`ReadReport.worthAnotherPass`); the better of the two is kept. For the eye the
+    /// first pass is 0.12 s after mouse-up, so the second is at about 0.37 s. Never a third.
+    ///
+    /// A press, key or scroll in between cancels the second pass. The shortcut then goes on
+    /// with the first; the eye gets `superseded`, since the selection it would sit by is one
+    /// the user has left.
+    ///
+    /// `moved` and `pass` are the read check's way in: it says itself whether the user acted,
+    /// and makes its passes off the main thread.
+    @MainActor
+    static func readRetrying(_ q: ReadQuery, wait: Duration = .milliseconds(250), moved: (() -> Bool)? = nil,
+                             pass: (ReadQuery) async -> ReadReport = { SelectionReader.read($0) }) async -> ReadReport {
+        let inputBefore = inputCount()
+        let first = await pass(q)
+        guard first.worthAnotherPass else { return first }
+        let firstNotes = trace
+        try? await Task.sleep(for: wait)
+        if moved?() ?? (inputCount() != inputBefore) {
+            note("no second pass: a press, key or scroll came first")
+            var left = q.trigger == .eye ? first.with(nil) : first
+            left.superseded = q.trigger == .eye
+            return left
+        }
+        let second = await pass(q)
+        trace = firstNotes + ["second pass"] + trace
+        return first.followed(by: second)
+    }
+
+    // MARK: Positions
+
+    /// How far a selection's position may be from where the mouse let go.
+    private static let nearness: CGFloat = 160
+
     /// Some apps report an empty rectangle at the screen's corner, or one relative to their
     /// window. Such a position is dropped, so the card opens by the pointer instead.
-    /// (3b adds the test that the position is near `q.point`, which today only the eye makes.)
-    private static func checked(_ s: Selection, _ ax: AXSession) -> Selection {
+    ///
+    /// The eye's point is where the drag ended, which is at the selection: a position far from
+    /// it is not the selection's, and is dropped too. The shortcut's point is wherever the
+    /// pointer rests, and the focused element's selection may have been made with the keys, so
+    /// there a far position proves nothing and is kept. (For 3c's sources that read beyond the
+    /// focus, far from the point means another pane's old selection, on the eye and the
+    /// shortcut alike: they answer `.notNear`.)
+    private static func checked(_ s: Selection, _ q: ReadQuery, _ ax: AXSession) -> Selection {
         guard let b = s.bounds, let focused = ax.focused else { return s }
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let onScreen = NSRect(x: b.minX, y: primaryHeight - b.maxY, width: b.width, height: b.height)
         var plausible = b.width >= 1 && b.height >= 1 && NSScreen.screens.contains { $0.frame.intersects(onScreen) }
         if plausible, let window = windowFrame(of: focused), !window.intersects(b) { plausible = false }
+        if plausible, q.trigger == .eye, let point = q.point, !b.insetBy(dx: -nearness, dy: -nearness).contains(point) { plausible = false }
         if plausible { return s }
         note("bounds dropped: \(b)")
         return s.withoutBounds()
@@ -242,9 +359,12 @@ enum SelectionReader {
         let id = ReadOrigin.Source.focused
         func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
             guard let focused = ax.focused else { return .next(ax.noFocus) }
-            let web = webSelection(focused, app: ax.app?.localizedName)
-            if case .next(let miss) = web, miss != .emptySelection { return nativeSelection(focused, app: ax.app?.localizedName, ax) }
-            return web
+            let web = webSelection(focused, ax)
+            guard case .next(let webMiss) = web, ax.unanswered == 0 else { return web }
+            let native = nativeSelection(focused, ax)
+            guard case .next(let miss) = native else { return native }
+            // The element's own answer, unless it has no range to ask about: then the page's.
+            return .next(miss == .noSelection ? webMiss : miss)
         }
     }
 
@@ -254,16 +374,17 @@ enum SelectionReader {
         let id = ReadOrigin.Source.pdf
         func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
             guard let focused = ax.focused else { return .next(ax.noFocus) }
-            return pdfSelection(focused, app: ax.app?.localizedName)
+            return pdfSelection(focused, ax)
         }
     }
 
-    /// Some apps only say what is selected, not where: still better than copying.
+    /// Some apps only say what is selected, not where: still better than copying. The last of
+    /// the selection's sources, so a source that can read the sentence is asked first.
     private struct SelectedOnlySource: TextSource {
         let id = ReadOrigin.Source.selectedOnly
         func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
-            guard let focused = ax.focused else { return .next(ax.noFocus) }
-            guard let selected: String = attribute(focused, kAXSelectedTextAttribute) else { return .next(.noSelection) }
+            guard ax.focused != nil else { return .next(ax.noFocus) }
+            guard let selected = ax.selectedText else { return .next(.noSelection) }
             if selected.isEmpty { return .next(.emptySelection) }
             note("selected text only, no context")
             let passage = Array(selected)
@@ -315,21 +436,22 @@ enum SelectionReader {
         if chromiumBrowsers.contains(id) || iWork.contains(id) {
             AXUIElementSetMessagingTimeout(element, 0.3)
             var value: CFTypeRef?
-            let on = AXUIElementCopyAttributeValue(element, "AXEnhancedUserInterface" as CFString, &value) == .success
-                && (value as? Bool) == true
+            let read = AXSession.answered(AXUIElementCopyAttributeValue(element, "AXEnhancedUserInterface" as CFString, &value))
+            let on = read == .success && (value as? Bool) == true
             AXSession.count()
-            if !on { AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue); AXSession.count() }
+            if read == .cannotComplete { return }   // busy: no second question
+            if !on { AXSession.answered(AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)); AXSession.count() }
         }
         guard !preparedPIDs.contains(app.processIdentifier) else { return }
         // An app not ready yet (just launched) is tried again next time.
         AXSession.count()
-        if AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success {
+        if AXSession.answered(AXUIElementSetAttributeValue(element, "AXManualAccessibility" as CFString, kCFBooleanTrue)) == .success {
             preparedPIDs.insert(app.processIdentifier)
         }
     }
 
     /// Text fields, TextEdit, Notes, Pages, Preview: selection as a character range.
-    private static func nativeSelection(_ element: AXUIElement, app: String?, _ ax: AXSession) -> ReadOutcome {
+    private static func nativeSelection(_ element: AXUIElement, _ ax: AXSession) -> ReadOutcome {
         guard let rangeValue: AXValue = attribute(element, kAXSelectedTextRangeAttribute) else { return .next(.noSelection) }
         var sel = CFRange()
         guard AXValueGetValue(rangeValue, .cfRange, &sel) else { return .next(.noSelection) }
@@ -345,18 +467,12 @@ enum SelectionReader {
         let start = max(0, sel.location - 300)
         let end = total > 0 ? min(total, sel.location + sel.length + 300) : sel.location + sel.length
         var window = CFRange(location: start, length: end - start)
-        var text: String? = parameterized(element, kAXStringForRangeParameterizedAttribute, AXValueCreate(.cfRange, &window))
-        var selStart = sel.location - start
-        var origin = ReadOrigin(source: .focused, context: .block, app: app)
-        if text == nil, let selected: String = attribute(element, kAXSelectedTextAttribute) {
-            // The text around the range can't be read, so the selected text is given alone,
-            // here, before the PDF source is asked (00-known #2). 3b takes this out: the
-            // answer becomes `.next(.noRange)` and `SelectedOnlySource`, last, does this.
-            text = selected      // no context available, just the selection
-            selStart = 0
-            origin = ReadOrigin(source: .selectedOnly, context: .none, app: app)
+        // When the text around the range can't be read, the next source is asked: Preview's
+        // PDF, and last the selected text alone (`SelectedOnlySource`).
+        guard let text: String = parameterized(element, kAXStringForRangeParameterizedAttribute, AXValueCreate(.cfRange, &window)) else {
+            note("native: no text for range"); return .next(.noRange)
         }
-        guard let text else { note("native: no text for range"); return .next(.noRange) }
+        let selStart = sel.location - start
 
         let utf16 = Array(text.utf16)
         guard selStart >= 0, selStart + sel.length <= utf16.count else { note("native: range outside text"); return .next(.rangeOutside) }
@@ -371,17 +487,17 @@ enum SelectionReader {
             if AXValueGetValue(b, .cgRect, &r) { bounds = r }
         }
         note("native: \(selected.count) chars selected")
-        if origin.source == .selectedOnly { ax.passed(.focused, .noRange) }   // the step the early copy stands in for
-        return .found(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds, origin: origin))
+        return .found(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds,
+                                origin: ReadOrigin(source: .focused, context: .block, app: ax.app?.localizedName)))
     }
 
     /// Web pages (Safari, Chrome): selection as a text-marker range.
-    private static func webSelection(_ focused: AXUIElement, app: String?) -> ReadOutcome {
+    private static func webSelection(_ focused: AXUIElement, _ ax: AXSession) -> ReadOutcome {
         // The selection lives on the web area; walk up from the focused element to find it.
         var element: AXUIElement? = focused
         var markerRange: CFTypeRef?
         var depth = 0   // a buggy app's parent chain can loop
-        while let e = element, markerRange == nil, depth < 64 {
+        while let e = element, markerRange == nil, depth < 64, ax.unanswered == 0 {
             markerRange = attribute(e, "AXSelectedTextMarkerRange")
             if markerRange == nil { element = attribute(e, kAXParentAttribute) }
             depth += 1
@@ -422,7 +538,7 @@ enum SelectionReader {
         }
         note("web: \(selected.count) chars selected, context \(passageText.count)")
         return .found(Selection(passage: Array(passageText), range: lo..<(lo + selected.count), bounds: bounds,
-                                origin: ReadOrigin(source: .focused, context: context, app: app)))
+                                origin: ReadOrigin(source: .focused, context: context, app: ax.app?.localizedName)))
     }
 
     // MARK: Preview PDFs
@@ -431,8 +547,8 @@ enum SelectionReader {
     /// file and which page holds the selection, so read the surrounding text from the
     /// PDF itself with PDFKit.
     private static var cachedPDF: (url: URL, doc: PDFDocument)?
-    private static func pdfSelection(_ container: AXUIElement, app: String?) -> ReadOutcome {
-        guard let selected: String = attribute(container, kAXSelectedTextAttribute) else { return .next(.noSelection) }
+    private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession) -> ReadOutcome {
+        guard let selected = ax.selectedText else { return .next(.noSelection) }
         if selected.isEmpty { return .next(.emptySelection) }
         guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
               let path: String = attribute(window, kAXDocumentAttribute),
@@ -460,7 +576,7 @@ enum SelectionReader {
         let lo = max(0, found.lowerBound - 300), hi = min(chars.count, found.upperBound + 300)
         note("pdf: page \(index), \(found.count) chars selected")
         return .found(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
-                                bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: app)))
+                                bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: ax.app?.localizedName)))
     }
 
     // MARK: Copy fallback (only on an explicit click or hotkey)
@@ -564,7 +680,7 @@ enum SelectionReader {
     static func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
         var out: CFTypeRef?
         AXSession.count()
-        guard AXUIElementCopyAttributeValue(element, name as CFString, &out) == .success, let out else { return nil }
+        guard AXSession.answered(AXUIElementCopyAttributeValue(element, name as CFString, &out)) == .success, let out else { return nil }
         return out as? T
     }
 
@@ -572,7 +688,7 @@ enum SelectionReader {
         guard let param else { return nil }
         var out: CFTypeRef?
         AXSession.count()
-        guard AXUIElementCopyParameterizedAttributeValue(element, name as CFString, param, &out) == .success, let out else { return nil }
+        guard AXSession.answered(AXUIElementCopyParameterizedAttributeValue(element, name as CFString, param, &out)) == .success, let out else { return nil }
         return out as? T
     }
 }

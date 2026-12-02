@@ -727,13 +727,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The selection; with nothing readable selected, the word under the cursor, else a
         // spreadsheet cell there (a word has no position of its own: the card opens by the pointer).
         let query = ReadQuery(trigger: .hotkey, point: Self.mouseInCGSpace())
-        let read = SelectionReader.read(query)
-        if let s = read.selection {
-            show(s, near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
-            return
-        }
-        // Else whatever copying finds.
         Task {
+            // One pass, and a second a moment later when the first was too early or the app was busy.
+            let read = await SelectionReader.readRetrying(query)
+            if let s = read.selection {
+                show(s, near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
+                return
+            }
+            // Else whatever copying finds.
             let copied = await SelectionReader.readByCopying(query, after: read)
             if let s = copied.selection, LookupPlan.worth(s) != .noChinese {
                 show(s, near: Self.mouseBox)
