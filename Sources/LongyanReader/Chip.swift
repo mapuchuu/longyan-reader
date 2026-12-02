@@ -51,18 +51,20 @@ final class SelectionChip {
         let dragged = hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) > 4
         guard dragged || clickCount >= 2 else { return }   // a plain click never selects text
         // Give the app a moment to update its selection.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
             guard let self else { return }
             // Without Accessibility every selection looks unreadable: no chip, rather than one
             // that can only fail (the menu's top line and ⌃⌥L say what's missing).
             guard AXIsProcessTrusted() else { return }
-            // One pass, once (3b: `readRetrying`, with a second pass when the first was too early).
+            // One pass, and a second a moment later when the first was too early or the app was busy.
             let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-            let read = SelectionReader.read(ReadQuery(trigger: .eye, point: CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)))
+            let read = await SelectionReader.readRetrying(ReadQuery(trigger: .eye, point: CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)))
+            guard !read.superseded else { return }   // a press, key or scroll came before the second pass
             if let s = read.selection {
                 guard LookupPlan.worth(s) == nil else { return }
                 // A position far from where the mouse let go isn't where the selection is.
-                // (3b: the chain makes this test, for the shortcut too.)
+                // (The chain makes this test too, `SelectionReader.checked`.)
                 let near = s.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
                 let placed = near ? s : s.withoutBounds()
                 self.show(at: upPoint, selectionBounds: placed.bounds, read: read.with(placed))
