@@ -15,6 +15,8 @@ import LongyanCore
 ///                                            compare with `close`
 ///   wait<TAB>seconds
 ///   counts                                   print the requests so far, without waiting
+///   rows                                     print the open phrase card's rows as they show
+///                                            now (`…` waiting, `?` a guess), without waiting
 ///   settle                                   wait for the open card to have all it will get,
 ///                                            and for the model to finish what it has
 ///
@@ -103,6 +105,22 @@ enum CardWorkCheck {
             case "close-keep": break   // the next card's click stops it, as on the Mac before
             case "wait" where f.count == 2: try await Task.sleep(for: .seconds(Double(f[1]) ?? 0))
             case "counts": counts("now")
+            case "rows":
+                // The open phrase card's rows as they show now, without waiting: final, a guess, or
+                // waiting for the model. A row no model is asked about must never be waiting.
+                guard let state = shownPhrase else { print("  no phrase card open"); break }
+                let passage = state.selection.passage
+                var final = 0, waiting: [String] = []
+                let shown = Array(state.tokens.prefix(ModelPolicy.current.rowLimit))
+                let words = shown.map { t -> String in
+                    let settled = SenseChooser.settle(t.text, at: t.range, in: passage, senses: state.senses[t.id] ?? [], tokens: state.tokens)
+                    let model: Bool = if case .ask = settled { true } else { false }
+                    if state.pending(t) { if !model { waiting.append(t.text) }; return t.text + "…" }
+                    final += 1
+                    return t.text + (state.isGuess(t) ? "?" : "")
+                }
+                print("  rows: \(final) of \(shown.count) final (\(since()); translation \(state.translation == nil ? "not yet" : "in")): " + words.joined(separator: " "))
+                if !waiting.isEmpty { print("  FAIL: rows that need no model are waiting: " + waiting.joined(separator: " ")) }
             case "settle":
                 await settle()
                 counts("so far")

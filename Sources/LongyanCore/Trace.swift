@@ -1,5 +1,8 @@
 import Foundation
 import Observation
+#if os(Windows)
+import ucrt   // localtime_s, for the reader's local day
+#endif
 
 /// One line of the trace: what kind of lookup it was, where its text came from, how big it
 /// was and how long it took. Never what was read.
@@ -57,7 +60,22 @@ package struct TraceLine: Codable, Equatable {
         package var year: Int, month: Int, day: Int
 
         package init(year: Int, month: Int, day: Int) { self.year = year; self.month = month; self.day = day }
-        package init(_ date: Date, calendar: Calendar = .current) {
+        /// The day `date` falls on where the reader is: the C library's local time, which follows
+        /// the system's zone on both platforms. Not `Calendar.current`: Swift's Foundation on
+        /// Windows can miss the system's zone and say UTC (at 01:39 on the 3rd in UTC+8 it gave
+        /// the 2nd). Only the day is kept, never the time or the zone.
+        package init(_ date: Date) {
+            var t = time_t(date.timeIntervalSince1970.rounded(.down))
+            var local = tm()
+            #if os(Windows)
+            let ok = localtime_s(&local, &t) == 0
+            #else
+            let ok = localtime_r(&t, &local) != nil
+            #endif
+            guard ok else { self.init(date, calendar: .current); return }
+            self.init(year: Int(local.tm_year) + 1900, month: Int(local.tm_mon) + 1, day: Int(local.tm_mday))
+        }
+        package init(_ date: Date, calendar: Calendar) {
             let c = calendar.dateComponents([.year, .month, .day], from: date)
             self.init(year: c.year ?? 0, month: c.month ?? 0, day: c.day ?? 0)
         }
@@ -563,9 +581,12 @@ package enum Trace {
 /// The trace's two files. Called on the trace's own queue.
 package enum TraceFiles {
     static func cutoff(_ today: TraceLine.Day) -> TraceLine.Day {
+        // Counting days back is the same in every zone: done in UTC, so no zone moves it.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
         var c = DateComponents()
         c.year = today.year; c.month = today.month; c.day = today.day - (Trace.keepDays - 1)
-        return Calendar.current.date(from: c).map { TraceLine.Day($0) } ?? today
+        return utc.date(from: c).map { TraceLine.Day($0, calendar: utc) } ?? today
     }
 
     private static func ownerOnly(_ url: URL) {
