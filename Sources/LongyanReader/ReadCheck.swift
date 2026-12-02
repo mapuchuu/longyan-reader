@@ -87,6 +87,9 @@ enum ReadCheck {
         let pdfEnglish = FakeHost(frame: NSRect(x: 150, y: 432, width: 40, height: 6))
         pdfEnglish.top = Fake.pdfView(in: window, selected: "Reader", identifier: "pdf-en")
         content.addSubview(pdfEnglish)
+        let pdfNothing = FakeHost(frame: NSRect(x: 250, y: 432, width: 40, height: 6))
+        pdfNothing.top = Fake.pdfView(in: window, selected: nil, identifier: "pdf-none")
+        content.addSubview(pdfNothing)
         let chromium = FakeHost(frame: NSRect(x: 100, y: 432, width: 40, height: 6))
         // Finder's list of files: rows of names, a row selected, no selected text anywhere.
         let files = FakeHost(frame: NSRect(x: 200, y: 432, width: 40, height: 6))
@@ -256,6 +259,11 @@ enum ReadCheck {
         if let e = await find(kAXGroupRole, identifier: "pdf-en") {
             await read("stand-in: Preview's PDF view, an English word selected: the file isn't opened", from: e, appID: "com.apple.Preview")
         } else { out.append("== stand-in: no English PDF view") }
+        // Nothing selected: "nothing selected", not "unreadable", or the eye would show over the
+        // page's text (the policy's "Preview with a PDF: text on the page" case).
+        if let e = await find(kAXGroupRole, identifier: "pdf-none") {
+            await read("stand-in: Preview's PDF view with nothing selected: no eye", from: e, appID: "com.apple.Preview")
+        } else { out.append("== stand-in: no empty PDF view") }
         window.representedURL = nil
 
         // One more pass a moment later, when the first was too early or the app was busy.
@@ -558,15 +566,21 @@ private final class Fake: NSObject {
     /// Preview's PDF view: the range and the selected text but not the text around it, its
     /// window (whose document is the file), and its pages, each saying what is selected on it
     /// and which page it is.
-    static func pdfView(in window: NSWindow, selected: String, identifier: String) -> Fake {
+    /// With `selected` nil, nothing is selected and the view says nothing about a selection
+    /// at all (as Preview does), its pages nothing either.
+    static func pdfView(in window: NSWindow, selected: String?, identifier: String) -> Fake {
         let view = Fake(role: kAXGroupRole)
-        let page = Fake(role: kAXGroupRole, parent: view, values: [kAXSelectedTextAttribute: { selected }, "AXPageIndex": { 0 }])
+        let page = Fake(role: kAXGroupRole, parent: view, values: ["AXPageIndex": { 0 }])
         view.children = [page]
         view.values = [
-            "AXIdentifier": { identifier }, kAXSelectedTextAttribute: { selected },
-            kAXSelectedTextRangeAttribute: { NSValue(range: NSRange(location: 120, length: (selected as NSString).length)) },
+            "AXIdentifier": { identifier },
             kAXWindowAttribute: { [weak window] in window }, kAXVisibleChildrenAttribute: { [weak view] in view?.children },
         ]
+        if let selected {
+            page.values[kAXSelectedTextAttribute] = { selected }
+            view.values[kAXSelectedTextAttribute] = { selected }
+            view.values[kAXSelectedTextRangeAttribute] = { NSValue(range: NSRange(location: 120, length: (selected as NSString).length)) }
+        }
         return view
     }
 
