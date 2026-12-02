@@ -67,6 +67,8 @@ package enum TextNormalizerCheck {
         expect("【我 们 今 天 去 公 园】", "我们今天去公园", "seven spaced characters")
         expect("【中 国 人 民 银 行】", "中国人民银行", "six spaced characters")
         expect("【经\u{3000}济\u{3000}发\u{3000}展】", "经济发展", passage: "经济发展", "full-width spaces the same")
+        expect("这 是 一 个 很 好 的 【机 会】 ， 你 应 该 试 试 。\n今日は図書館で本を読みました。", "机会", passage: "这是一个很好的机会，你应该试试。今日は図書館で本を読みました。",
+               "the full stop of a spaced line closes up when the next line follows it (report 26, F3)")
         expect("【他 是 研 究 生 ， 学 的 是 人 工 智 能 。】", "他是研究生，学的是人工智能", passage: "他是研究生，学的是人工智能。", "spaced punctuation goes with them")
         expect("他 是 【研 究 生】 ， 学 的", "研究生", passage: "他是研究生，学的", "the selection stays on its characters")
         expect("【中 国】", "中 国", passage: "中 国", "two characters with a space stay apart")
@@ -92,6 +94,10 @@ package enum TextNormalizerCheck {
         expect("【漢字かんじ】", "漢字かんじ", "kana is not pinyin")
         expect("【你nǐ】好hǎo", "你", passage: "你好", "a selection that ends in pinyin ends at its character")
         expect("你【nǐ】好hǎo", "", passage: "你好", "a selection of only the pinyin is empty")
+        expect("【你好nǐhǎo，我们wǒmen今天jīntiān去qù公园gōngyuán散步sànbù。】", "你好，我们今天去公园散步", passage: "你好，我们今天去公园散步。",
+               "pinyin after each word, a word of two syllables too (report 26, F2)")
+        expect("今天jīntiān我们wǒmen去qù【公园】gōngyuán", "公园", passage: "今天我们去公园", "and the word selected in it")
+        expect("【我wǒ的de朋友péngyou】", "我的朋友", passage: "我的朋友", "a word with a toneless syllable")
         expect("【我Wǒ是shì学xué生shēng】", "我是学生", passage: "我是学生", "a capital that starts the ruby goes with the rest")
         // Names and places written in pinyin are content, not ruby (review 23, finding 2).
         for line in ["他叫Lǐ Míng，她叫Wáng Fāng。", "我们在Chóngqìng吃了火锅，然后去Chéngdū。", "我的老师是Zhāng老师，他教我们Hànyǔ。",

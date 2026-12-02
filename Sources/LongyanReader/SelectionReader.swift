@@ -231,7 +231,12 @@ enum SelectionReader {
         trace = []
         let ax = AXSession(q)
         var found: Selection?
-        for source in selectionSources(ax) {
+        // The focus already rules text out (a list of files, a row, a control, a window:
+        // `EyePolicy.ruledOut`): no source is asked, so a drag in Finder costs the few calls
+        // that found the focus, and the miss isn't one a second pass could change.
+        let ruledOut = EyePolicy.ruledOut(byFocus: ax.focusedRole)
+        if ruledOut { note("the focus is no text: nothing asked"); ax.passed(.focused, .notText) }
+        for source in ruledOut ? [] : selectionSources(ax) {
             // An app that isn't answering is asked nothing more. With the budget spent, only the
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
@@ -683,7 +688,18 @@ enum SelectionReader {
     /// PDF itself with PDFKit.
     private static var cachedPDF: (url: URL, doc: PDFDocument)?
     private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession) -> ReadOutcome {
-        guard let selected = ax.selectedText else { return .next(.noSelection) }
+        guard let selected = ax.selectedText else {
+            // With nothing selected Preview says nothing about a selection at all; its pages
+            // say which holds one. Pages, and none with a selection: nothing is selected (else
+            // the eye would show over the page's text, for a click that copies nothing).
+            let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
+            let pages = visible.filter { (attribute($0, "AXPageIndex") as Int?) != nil }
+            if !pages.isEmpty, !pages.contains(where: { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }) {
+                note("pdf: no page has a selection")
+                return .next(.emptySelection)
+            }
+            return .next(.noSelection)
+        }
         if selected.isEmpty { return .next(.emptySelection) }
         // No Chinese selected: no card, so the file isn't opened for its sentence.
         guard selected.contains(where: isCJK) else { note("pdf: no Chinese selected"); return .next(.notText) }
