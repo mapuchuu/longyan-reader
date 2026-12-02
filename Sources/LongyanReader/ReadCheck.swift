@@ -56,9 +56,12 @@ enum ReadCheck {
 
         var out: [String] = []
         /// One read, off the main thread: this process must be free to answer its own questions.
-        func read(_ label: String, from start: AXUIElement? = nil) async {
+        func read(_ label: String, from start: AXUIElement? = nil, trigger: ReadOrigin.Trigger = .eye, wanted: String? = nil) async {
             try? await Task.sleep(for: .milliseconds(150))
-            let lines = await Self.offMain { Self.shape(from: start) }
+            // The shortcut's point is far off every screen, where there is no element.
+            let q = ReadQuery(app: NSRunningApplication.current, trigger: trigger, point: trigger == .hotkey ? CGPoint(x: -9000, y: -9000) : nil,
+                              wanted: wanted, start: start)
+            let lines = await Self.offMain { Self.shape(q) }
             out.append("== " + label)
             out.append(contentsOf: lines)
         }
@@ -124,8 +127,21 @@ enum ReadCheck {
         } else {
             out.append("== web: no web area")
         }
+        // What the chain does with what a source found: the shortcut and Services each turn
+        // some text down.
+        window.makeFirstResponder(textView)
+        select(sentence, NSRange(location: 2, length: 2))
+        await read("shortcut: a word in its sentence", trigger: .hotkey)
+        await read("Services: handed the selected word", trigger: .service, wanted: " 关系\n")
+        await read("Services: handed other text than is selected", trigger: .service, wanted: "打电话")
+        select(sentence, NSRange(location: 4, length: 0))
+        await read("shortcut: nothing selected, and no element under the pointer", trigger: .hotkey)
+        await read("Services: nothing selected", trigger: .service, wanted: "打电话")
+        select("Nothing here is Chinese.", NSRange(location: 0, length: 7))
+        await read("shortcut: a selection with no Chinese", trigger: .hotkey)
         window.orderOut(nil)
         await read("no window, so no focused element")
+        await read("Services: no focused element", trigger: .service, wanted: "打电话")
         return out.joined(separator: "\n")
     }
 
@@ -136,21 +152,24 @@ enum ReadCheck {
     }
 
     /// What one read gave, as lines. Positions on screen are left out: the window is nowhere.
-    nonisolated private static func shape(from start: AXUIElement?) -> [String] {
-        SelectionReader.startOverride = start
-        defer { SelectionReader.startOverride = nil }
+    nonisolated private static func shape(_ q: ReadQuery) -> [String] {
         var lines: [String] = []
-        switch SelectionReader.readAccessibility(from: NSRunningApplication.current) {
-        case .selection(let s):
+        let read = SelectionReader.read(q)
+        if let s = read.selection {
             let marked = String(s.passage[..<s.range.lowerBound]) + "【" + s.text + "】" + String(s.passage[s.range.upperBound...])
             lines.append("selection: " + marked.replacingOccurrences(of: "\n", with: "⏎"))
             lines.append("  \(s.range.count) of \(s.passage.count) characters, source \(s.origin.source.rawValue), context \(s.origin.context.rawValue), "
                          + "bounds \(s.bounds == nil ? "none" : "yes"), app \(s.origin.app ?? "-")")
-        case .nothingSelected: lines.append("nothing selected")
-        case .unreadable: lines.append("unreadable, \(SelectionReader.unreadableMayBeText ? "may be text" : "not text")")
+        } else if read.nothingSelected {
+            lines.append("nothing selected")
+        } else {
+            lines.append("unreadable, \(read.unreadableMayBeText ? "may be text" : "not text")")
         }
         let notes = SelectionReader.trace.map { $0.hasPrefix("bounds dropped") ? "bounds dropped" : $0 }
-        lines.append("  notes: " + notes.joined(separator: " | "))
+        lines.append("  notes: " + (notes + (q.trigger == .hotkey ? TextCapture.trace : [])).joined(separator: " | "))
+        let steps = read.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ")
+        lines.append("  steps: \(steps) | \(read.calls) calls | trigger \(read.selection?.origin.trigger.rawValue ?? "-")"
+                     + (read.selection.map { $0.origin.steps != read.steps || $0.origin.tries != read.tries || $0.origin.readMs != read.readMs } == true ? " | ORIGIN DIFFERS" : ""))
         return lines
     }
 
