@@ -22,6 +22,7 @@ on:
       - .github/workflows/windows-msix.yml
       - scripts/bridge-check*
       - scripts/speed-check.txt
+      - scripts/win-efficiency/**
       - scripts/eval-lookups.py
       - scripts/pick-parity.py
       - notes/*-eval.tsv
@@ -1248,3 +1249,120 @@ jobs:
         with:
           name: first-run
           path: first-run
+
+  # The efficiency benchmark, scripts/win-efficiency/run.sh: the "after" numbers for 1.2 against
+  # longyan-reader-scope-1.2/21-windows-ci-before.md. Only on a branch named win/efficiency or a
+  # manual run. Word and phrase cards with an article's worth of text around them, once per
+  # setting: the shipped policy, what a switch can put back as before 1.2, priming off, threads,
+  # unload and reload, eyes nobody clicked, a second selection while the first is reading, and
+  # the trace on; then the same with most of the runner's memory taken. Results: the job's
+  # summary page, and the efficiency-<arch> artifact (summary.md, results.tsv, every log).
+  # efficiency-kit-<arch> is the same benchmark to unzip and run on a real PC (laptop.ps1).
+  efficiency:
+    needs: [app, app-arm64]
+    if: always() && needs.app.result == 'success' && (github.ref_name == 'win/efficiency' || github.event_name == 'workflow_dispatch')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: x64
+            runner: windows-latest
+            rid: win-x64
+            bin: bridge-check-bin
+            app: LongyanReader-windows
+            sets: base asbefore prefix threads reload eye cancel trace
+          - name: arm64
+            runner: windows-11-arm
+            rid: win-arm64
+            bin: bridge-check-bin-arm64
+            app: LongyanReader-windows-arm64
+            sets: base asbefore prefix reload eye cancel trace
+    name: efficiency (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.app }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ matrix.bin }}
+          path: check-bin
+      - name: Model folder
+        run: echo "MODELS=$(cygpath -u "$LOCALAPPDATA")/LongyanReader/models" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: model
+        with:
+          path: ~/AppData/Local/LongyanReader/models
+          key: model-qwen3.5-4b-q4_k_m-00fe7986
+      - name: Download the reading model
+        if: steps.model.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p "$MODELS"
+          curl -fL --retry 3 -o "$MODELS/qwen3.5-4b-q4_k_m.gguf" \
+            "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/e87f176479d0855a907a41277aca2f8ee7a09523/Qwen3.5-4B-Q4_K_M.gguf"
+          echo "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4  $MODELS/qwen3.5-4b-q4_k_m.gguf" | sha256sum -c
+      - name: The PC
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_Processor | Format-List Name,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed,L2CacheSize,L3CacheSize
+          "memory: {0:N1} GB, free {1:N1} GB" -f ((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB), ((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB)
+          Get-PhysicalDisk | Format-Table FriendlyName,MediaType,BusType,Size
+      - name: Benchmark
+        run: |
+          set -uo pipefail
+          scripts/win-efficiency/run.sh check-bin dist/LongyanReader/Resources "$MODELS/qwen3.5-4b-q4_k_m.gguf" eff ${{ matrix.sets }}
+          { echo "## Efficiency, ${{ matrix.name }}"; cat eff/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      # As on a PC with less memory: the file cache emptied (the load then reads the disk), then
+      # the same cards with all but about 6 GB, then all but about 4 GB, of the runner's memory held.
+      - name: Benchmark with memory taken
+        run: |
+          set -uo pipefail
+          total=$(powershell -NoProfile -Command "[math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)" | tr -d '\r')
+          hog="$(cygpath -w "$PWD/scripts/win-efficiency/hog.ps1")"
+          m="$MODELS/qwen3.5-4b-q4_k_m.gguf"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$hog" -GB $((total - 3)) -Seconds 0 || true
+          scripts/win-efficiency/run.sh check-bin dist/LongyanReader/Resources "$m" eff-cold once > /dev/null
+          grep -aE "^(card [0-9]+:|timing: load)" eff-cold/base-log.txt | cut -c1-120
+          for left in 6 4; do
+            rm -f hog.flag
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$hog" -GB $((total - left)) -Seconds 3000 -Flag hog.flag &
+            for i in $(seq 1 120); do [ -f hog.flag ] && break; sleep 2; done
+            scripts/win-efficiency/run.sh check-bin dist/LongyanReader/Resources "$m" eff-left-$left once reload > /dev/null
+            powershell -NoProfile -Command "Get-Process powershell | Where-Object { \$_.WorkingSet64 -gt 2GB } | Stop-Process -Force" || true
+            wait || true
+            { echo "## ${{ matrix.name }}: about $left GB of memory left"; cat eff-left-$left/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          { echo "## ${{ matrix.name }}: first load with the file cache emptied"; cat eff-cold/summary.md; } >> "$GITHUB_STEP_SUMMARY"
+      # The same benchmark for a real PC: BridgeCheck with .NET inside, the native DLLs, the
+      # data files and the scripts. Unzip, then: powershell -ExecutionPolicy Bypass -File laptop.ps1
+      - name: Kit for a real PC
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p kit/bin
+          dotnet publish windows/BridgeCheck -c Release -r ${{ matrix.rid }} --self-contained true -o kit/bin
+          for f in check-bin/*.dll; do [ -e "kit/bin/$(basename "$f")" ] || cp "$f" kit/bin/; done
+          cp -r dist/LongyanReader/Resources kit/Resources
+          cp scripts/win-efficiency/{laptop.ps1,lookups.tsv,reload.tsv,eye.tsv,cancel.tsv,summarize.py} kit/
+          du -sh kit
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: efficiency-${{ matrix.name }}
+          path: |
+            eff
+            eff-cold
+            eff-left-*
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: efficiency-kit-${{ matrix.name }}
+          path: kit

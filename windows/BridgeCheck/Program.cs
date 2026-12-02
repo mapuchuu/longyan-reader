@@ -36,6 +36,9 @@ static class Program
         foreach (var line in File.ReadAllLines(args[1], Encoding.UTF8))
         {
             if (line.StartsWith("#") || line.Length == 0) continue;
+            // "@" lines are steps between lookups (Step), read only when run with the model
+            // (scripts/win-efficiency).
+            if (line.StartsWith("@")) { if (args.Length >= 3) lookups.Add((line.Trim(), -1, -1, "{}")); continue; }
             var p = line.Split('\t');
             // A fifth column is how the text was read (ly_lookup2's origin); the fourth is the Mac check's.
             lookups.Add((p[0], int.Parse(p[1]), int.Parse(p[2]), p.Length > 4 ? p[4] : "{}"));
@@ -118,6 +121,9 @@ static class Program
         clock.Restart();
         while (clock.Elapsed.TotalSeconds < 1) Pump();
         Console.Error.WriteLine($"model at start: {modelStatus}");
+        // The machine's policy lines that decide the model's work (ModelPolicy.swift), as numbers.
+        Console.Error.WriteLine("policy: " + string.Join(", ", new[] { "threads", "threadsBatch", "keptPrefixes", "keptPrompts", "prefixMin", "idleUnload", "cardTimeout", "firstPick", "rowLimit", "abandonAfter" }
+            .Select(n => FormattableString.Invariant($"{n} {Bridge.ly_policy(Bridge.Utf8(n))}"))));
         // LONGYAN_CHECK_WARM=seconds: warm the model up that long before the first card, as when
         // the eye shows or an earlier card was looked up.
         if (double.TryParse(Environment.GetEnvironmentVariable("LONGYAN_CHECK_WARM"), out var warm))
@@ -126,31 +132,174 @@ static class Program
             clock.Restart();
             while (clock.Elapsed.TotalSeconds < warm) Pump();
         }
+        // LONGYAN_CHECK_TRACE=folder: the trace on, written there, as the app turns it on after
+        // ly_start (App.cs); its lines are printed at the end (scripts/win-efficiency).
+        var traceDir = Environment.GetEnvironmentVariable("LONGYAN_CHECK_TRACE");
+        if (!string.IsNullOrEmpty(traceDir))
+        {
+            Bridge.ly_trace_start(Bridge.Utf8(traceDir));
+            Bridge.ly_trace_app(Bridge.Utf8("notepad"));
+        }
         var all = true;
         for (var i = 0; i < lookups.Count; i++)
         {
+            if (lookups[i].start < 0) { i = Step(i, limit, ref all); continue; }
             // As the app does when the shortcut is pressed.
             Bridge.ly_warm_up();
             var t = System.Diagnostics.Stopwatch.StartNew();
             byID[Ask(i)] = i;
-            double? first = null, settled = null;
-            while (t.Elapsed < limit)
-            {
-                Pump();
-                if (!last.TryGetValue(i, out var json)) continue;
-                first ??= t.Elapsed.TotalSeconds;
-                if (Settled(json)) { settled = t.Elapsed.TotalSeconds; break; }
-            }
-            all &= settled != null;
-            Console.Error.WriteLine(FormattableString.Invariant(
-                $"card {i + 1}: first {(first is double f ? f.ToString("F1") + " s" : "never")}, settled {(settled is double s ? s.ToString("F1") + " s" : "not in " + limit.TotalMinutes + " min")}, {Describe(last.GetValueOrDefault(i))}"));
+            all &= Wait(i, t, limit, "card", "") != null;
         }
         for (var i = 0; i < lookups.Count; i++) Console.WriteLine(last.TryGetValue(i, out var j) ? j : "{\"missing\":true}");
         Console.Error.WriteLine($"model at end: {modelStatus}");
         using var me = System.Diagnostics.Process.GetCurrentProcess();
         Console.Error.WriteLine($"peak memory: {me.PeakWorkingSet64 / 1_000_000} MB");
         Bridge.ly_shutdown();
+        if (!string.IsNullOrEmpty(traceDir)) PrintTrace(traceDir);
         return all ? 0 : 1;
+    }
+
+    /// Pumps until lookup i's card has settled or `limit` is up, then prints one line:
+    /// "LABEL N: first X s, settled Y s[NOTE], what the card says". The seconds since `t` started.
+    static double? Wait(int i, System.Diagnostics.Stopwatch t, TimeSpan limit, string label, string note)
+    {
+        double? first = null, settled = null;
+        while (t.Elapsed < limit)
+        {
+            Pump();
+            if (!last.TryGetValue(i, out var json)) continue;
+            first ??= t.Elapsed.TotalSeconds;
+            if (Settled(json)) { settled = t.Elapsed.TotalSeconds; break; }
+        }
+        Console.Error.WriteLine(FormattableString.Invariant(
+            $"{label} {i + 1}: first {(first is double f ? f.ToString("F1") + " s" : "never")}, settled {(settled is double s ? s.ToString("F1") + " s" : "not in " + limit.TotalMinutes + " min")}{note}, {Describe(last.GetValueOrDefault(i))}"));
+        return settled;
+    }
+
+    static void PumpFor(double seconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.Elapsed.TotalSeconds < seconds) Pump();
+    }
+
+    static void Prepare(int i) => Bridge.ly_prepare2(Bridge.Utf8(lookups[i].passage), lookups[i].start, lookups[i].end, Bridge.Utf8(lookups[i].origin));
+
+    /// An eye event for the trace (Chip.cs sends the same names). Counts nothing while it is off.
+    static void Count(string name) => Bridge.ly_count(Bridge.Utf8(name));
+
+    [System.Runtime.InteropServices.DllImport("psapi.dll")]
+    static extern bool EmptyWorkingSet(IntPtr process);
+
+    /// Step line i, between lookups. Returns the index of the last line it used (a step that
+    /// works on lookups uses the lines after it). Each prints what it did on stderr:
+    /// "@wait 30": idle that long (the queue still runs, so the idle unload can happen).
+    /// "@mem label": this process's memory now. "@trim": give the working set back, as Windows
+    ///   does to a background app when memory is short; the next card pages the model back in.
+    /// "@eye S" + a lookup: the eye shown for it, as the app tells the core (ly_prepare2), and
+    ///   gone S seconds later without the pointer reaching it or a click; then 2 s more.
+    /// "@hover S" + a lookup: the same, with the pointer on the eye at once (ly_eye_hovered).
+    /// "@click" + a lookup: the eye shown, the pointer on it 0.3 s later, a click 0.3 s after
+    ///   that; the card timed from the click, as a "card" line.
+    /// "@second S" + two lookups: the first one's card opens (as the shortcut); S seconds later
+    ///   it is closed and the second is selected, the pointer goes to its eye and it is clicked
+    ///   0.3 s later. A "second" line times the second card from the close.
+    /// "@second-eye S" + two lookups: the same, but the first had only an eye with the pointer
+    ///   on it (its work started, no card) that went after S seconds.
+    static int Step(int i, TimeSpan limit, ref bool all)
+    {
+        var line = lookups[i].passage;
+        last[i] = "{\"directive\":true}";
+        var parts = line.Split(new[] { ' ', '\t' }, 2, StringSplitOptions.RemoveEmptyEntries);
+        var arg = parts.Length > 1 ? parts[1].Trim() : "";
+        var seconds = double.TryParse(arg, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sec) ? sec : 1;
+        bool Has(int n)
+        {
+            for (var k = i + 1; k <= i + n; k++)
+                if (k >= lookups.Count || lookups[k].start < 0) { Console.Error.WriteLine($"{parts[0]} needs {n} lookup line(s) after it"); return false; }
+            return true;
+        }
+        int a = i + 1, b = i + 2;
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        switch (parts[0])
+        {
+            case "@wait":
+                PumpFor(seconds);
+                Console.Error.WriteLine(FormattableString.Invariant($"waited {seconds:F0} s"));
+                return i;
+            case "@trim":
+                var ok = EmptyWorkingSet(me.Handle);
+                Console.Error.WriteLine($"trimmed the working set: {(ok ? "yes" : "no")}");
+                return i;
+            case "@mem":
+                me.Refresh();
+                Console.Error.WriteLine($"memory {arg}: working set {me.WorkingSet64 / 1_000_000} MB, private {me.PrivateMemorySize64 / 1_000_000} MB, peak {me.PeakWorkingSet64 / 1_000_000} MB");
+                return i;
+            case "@eye":
+            case "@hover":
+                if (!Has(1)) return i;
+                var hover = parts[0] == "@hover";
+                Console.Error.WriteLine(FormattableString.Invariant($"eye {a + 1}: shown{(hover ? ", pointer on it" : "")}, not clicked, {seconds:F0} s"));
+                Count("eyeShown");
+                Prepare(a);
+                if (hover) Bridge.ly_eye_hovered();
+                PumpFor(seconds);
+                Count("eyeHidden");
+                Bridge.ly_cancel_prepare();
+                PumpFor(2);
+                Console.Error.WriteLine($"eye {a + 1}: gone");
+                last[a] = "{\"eye\":true}";
+                return a;
+            case "@click":
+                if (!Has(1)) return i;
+                Count("eyeShown");
+                Prepare(a);
+                PumpFor(0.3);
+                Bridge.ly_eye_hovered();
+                PumpFor(0.3);
+                Count("eyeClicked");
+                var tc = System.Diagnostics.Stopwatch.StartNew();
+                byID[Ask(a)] = a;
+                all &= Wait(a, tc, limit, "card", "") != null;
+                return a;
+            case "@second":
+            case "@second-eye":
+                if (!Has(2)) return i;
+                var card = parts[0] == "@second";
+                Console.Error.WriteLine(FormattableString.Invariant($"second {b + 1}: {(card ? "card" : "eye with the pointer on it")} for line {a + 1}, {seconds:F0} s"));
+                long first = 0;
+                if (card) { Bridge.ly_warm_up(); first = Ask(a); byID[first] = a; }
+                else { Count("eyeShown"); Prepare(a); Bridge.ly_eye_hovered(); }
+                PumpFor(seconds);
+                var done = last.TryGetValue(a, out var ja) && Settled(ja);
+                Console.Error.WriteLine($"second {b + 1}: closed; the first {(card ? (done ? "had settled" : "was still working") : "eye's work went with it")}");
+                var t2 = System.Diagnostics.Stopwatch.StartNew();
+                if (card) Bridge.ly_close(first); else { Count("eyeHidden"); Bridge.ly_cancel_prepare(); }
+                Count("eyeShown");
+                Prepare(b);
+                Bridge.ly_eye_hovered();
+                PumpFor(0.3);
+                Count("eyeClicked");
+                byID[Ask(b)] = b;
+                if (!card) last[a] = "{\"eye\":true}";
+                all &= Wait(b, t2, limit, "second", " after the close") != null;
+                return b;
+            default:
+                Console.Error.WriteLine("unknown line: " + line);
+                return i;
+        }
+    }
+
+    /// The trace's two files, a line each on stderr as "trace FILE: LINE". Written on the core's
+    /// own queue: a moment after the last lookup.
+    static void PrintTrace(string folder)
+    {
+        Thread.Sleep(1000);
+        foreach (var name in new[] { "lookups.jsonl", "counts.json" })
+        {
+            var path = Path.Combine(folder, name);
+            if (!File.Exists(path)) { Console.Error.WriteLine($"trace {name}: (no file)"); continue; }
+            foreach (var l in File.ReadAllLines(path, Encoding.UTF8)) Console.Error.WriteLine($"trace {name}: {l}");
+        }
     }
 
     static void Pump()
