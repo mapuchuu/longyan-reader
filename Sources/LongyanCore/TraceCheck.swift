@@ -53,6 +53,23 @@ package enum TraceCheck {
               "an app identifier is kept, 64 characters at most")
         check(TraceLine.Refusal(message: "我等一下再给你打电话") == .other, "a hint's wording is kept only as one of the known hints")
 
+        #if !os(Windows)
+        // The day is the reader's local day, even when Foundation's own zone is UTC, as Swift's
+        // can be on Windows (at 01:39 on the 3rd in UTC+8 the trace wrote the 2nd).
+        let savedZone = NSTimeZone.default, savedTZ = getenv("TZ").map { String(cString: $0) }
+        NSTimeZone.default = TimeZone(secondsFromGMT: 0)!
+        setenv("TZ", "Asia/Shanghai", 1); tzset()
+        let east = TraceLine.Day(Date(timeIntervalSince1970: 1_796_233_140))   // 2026-12-02 17:39 UTC
+        setenv("TZ", "America/Los_Angeles", 1); tzset()
+        let west = TraceLine.Day(Date(timeIntervalSince1970: 1_796_277_600))   // 2026-12-03 06:00 UTC
+        let cutoff = TraceFiles.cutoff(.init(year: 2026, month: 12, day: 3))
+        if let savedTZ { setenv("TZ", savedTZ, 1) } else { unsetenv("TZ") }
+        tzset()
+        NSTimeZone.default = savedZone
+        check(east == .init(year: 2026, month: 12, day: 3) && west == .init(year: 2026, month: 12, day: 2) && cutoff == .init(year: 2026, month: 11, day: 4),
+              "the day is the local day, not UTC: 01:39 in UTC+8 is \(String(decoding: east.key, as: UTF8.self)), 22:00 in UTC-8 is \(String(decoding: west.key, as: UTF8.self)); 30 days back from 2026-12-03 is \(String(decoding: cutoff.key, as: UTF8.self))")
+        #endif
+
         // 2. Off until started: nothing is written.
         Trace.reset()
         try? fm.removeItem(at: folder)
