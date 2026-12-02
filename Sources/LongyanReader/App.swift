@@ -720,7 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let selection = selection.wholeWords(dict: dict)
         if selection.isOneWord(dict: dict) {
             let context = Segmenter.context(for: selection.range, in: selection.passage)
-            showWord(context, appName: selection.appName, near: anchor, alone: selection.isAlone)
+            showWord(context, appName: selection.appName, near: anchor, alone: selection.isAlone, copied: selection.source == .clipboard)
         } else {
             showPhrase(selection, dict: dict, near: anchor)
         }
@@ -735,9 +735,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         showWord(context, appName: captured.appName, near: Self.mouseBox)
     }
 
-    private func showWord(_ context: WordInContext, appName: String?, near anchor: NSRect, alone: Bool = false) {
+    private func showWord(_ context: WordInContext, appName: String?, near anchor: NSRect, alone: Bool = false, copied: Bool = false) {
         guard let dict else { return }
-        let opening = LookupState.opening(context, dict: dict, alone: alone)
+        let opening = LookupState.opening(context, dict: dict, alone: alone, copied: copied)
         let state = opening.state, senses = state.senses, modelReady = opening.modelReady, partPick = opening.partPick
         state.onLayoutChange = { [weak self] in Task { await self?.relayout() } }
         if let whole = opening.whole {

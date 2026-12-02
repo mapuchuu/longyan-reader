@@ -172,10 +172,17 @@ package extension LookupState {
 package extension LookupState {
     /// What a word card opens with. Without a model to pick, the everyday meaning goes first
     /// and the card says why it's in dictionary order. Copied text (the ⌘C fallback) is only
-    /// the word itself (`alone`): with no sentence a pick would be a guess shown as an answer,
-    /// so dictionary order then too. A lone character inside a longer word (彻 in 彻底) also
+    /// the word itself (`alone`; `copied` when it came from ⌘C): with no sentence a pick would
+    /// be a guess shown as an answer, so dictionary order then too. A lone character inside a longer word (彻 in 彻底) also
     /// shows that word: a word with one meaning, or one a cue settles, at once; otherwise
     /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
+    /// Why a word with no sentence around it is in dictionary order. Only copied text (the ⌘C
+    /// fallback) means the app kept the sentence back; otherwise the word was all the text there
+    /// was, as in a chat message or a note holding one idiom.
+    static func aloneReason(copied: Bool) -> String {
+        copied ? "this app doesn't share the sentence" : "there's no sentence around it"
+    }
+
     struct Opening {
         package let state: LookupState
         /// Whether the model should pick this word's meaning.
@@ -186,7 +193,7 @@ package extension LookupState {
         package let partPick: (context: WordInContext, senses: [Sense])?
     }
 
-    static func opening(_ context: WordInContext, dict: CEDict, alone: Bool = false) -> Opening {
+    static func opening(_ context: WordInContext, dict: CEDict, alone: Bool = false, copied: Bool = false) -> Opening {
         var senses = dict.senses(for: context.word)
         let grammar = GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound)
         let modelReady = SenseChooser.canChoose && !senses.isEmpty && grammar == nil && !(alone && senses.count > 1)
@@ -195,7 +202,7 @@ package extension LookupState {
             senses.insert(senses.remove(at: i), at: 0)
         }
         let why = senses.isEmpty ? Gloss.notInDictionary
-            : alone && senses.count > 1 ? "this app doesn't share the sentence" : SenseChooser.noPickerReason
+            : alone && senses.count > 1 ? Self.aloneReason(copied: copied) : SenseChooser.noPickerReason
         let state = LookupState(context: context, senses: senses, phase: modelReady ? .choosing : .dictionaryOnly(why))
         var whole: WordInContext?
         var partPick: (context: WordInContext, senses: [Sense])?

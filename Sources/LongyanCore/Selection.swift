@@ -89,7 +89,8 @@ package extension Selection {
         text.count == 1 || (text.allSatisfy(isCJK) && dict.contains(text))
     }
 
-    /// Whether the selection is all there is (copied text, the ⌘C fallback): no sentence around it.
+    /// Whether the selection is all there is: copied text (the ⌘C fallback), or a word that was
+    /// the whole text, as in a one-word chat message. No sentence around it either way.
     package var isAlone: Bool {
         !passage.indices.contains { !range.contains($0) && (isCJK(passage[$0]) || passage[$0].isLetter) }
     }
