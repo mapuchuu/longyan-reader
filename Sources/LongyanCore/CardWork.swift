@@ -115,7 +115,8 @@ import Foundation
             dropPrepared()
             let senses = dict.senses(for: context.word)
             guard SenseChooser.canChoose, origin.kind.picksMeanings,
-                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
+                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses,
+                                      alone: origin.context != .block).startsPick else { return }
             // The model is told this is work on a guess (`JobLevel.prepared`), until a card takes it.
             let ticket = JobTicket()
             wordPrep = (key, Task {
