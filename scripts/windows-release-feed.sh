@@ -32,6 +32,6 @@ if [ -n "${WINDOWS_UPDATE_KEY:-}" ]; then
   [ -n "$pub" ] || { echo "no public key to check the signatures with (windows/update-key.txt)" >&2; exit 1; }
   [ "$("$py" "$here/windows-feed.py" public-key)" = "$pub" ] \
     || { echo "WINDOWS_UPDATE_KEY isn't the key in windows/update-key.txt: installed copies would refuse the update" >&2; exit 1; }
-  "$py" "$here/windows-feed.py" verify "$feed" "$pub" "$dir"
-  "$py" "$here/windows-feed.py" verify "$(dirname "$feed")/appcast-windows-x64-on-arm64.xml" "$pub" "$dir"
+  MSYS2_ARG_CONV_EXCL="$pub" "$py" "$here/windows-feed.py" verify "$feed" "$pub" "$dir"
+  MSYS2_ARG_CONV_EXCL="$pub" "$py" "$here/windows-feed.py" verify "$(dirname "$feed")/appcast-windows-x64-on-arm64.xml" "$pub" "$dir"
 fi
