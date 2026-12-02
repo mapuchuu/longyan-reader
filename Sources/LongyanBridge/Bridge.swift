@@ -120,6 +120,14 @@ private func readAllowSlow() {
 @_cdecl("ly_warm_up")
 public func ly_warm_up() { LocalModel.warmUp() }
 
+/// One number of the machine's policy by name (ModelPolicy: "dwell", "wordHold", …), or -1
+/// for a name it doesn't have. The policy is fixed for the run, and this may be called from
+/// any thread, before `ly_start` too.
+@_cdecl("ly_policy")
+public func ly_policy(_ name: UnsafePointer<CChar>) -> Double {
+    ModelPolicy.current.number(String(cString: name)) ?? -1
+}
+
 /// Checks again for the model file (after a download), with the answer as a "model" event.
 /// A file that failed to load is tried again: loaded now, so a failure shows at once.
 @_cdecl("ly_refresh")
@@ -542,7 +550,7 @@ private func wordKey(_ context: WordInContext) -> String {
     var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text]
     if let t = state.translation { card["translation"] = t }
     else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
-    let maxRows = 24
+    let maxRows = ModelPolicy.current.rowLimit
     card["rows"] = state.tokens.prefix(maxRows).map { token -> [String: Any] in
         let senses = state.senses[token.id] ?? []
         let shownSense = state.shownSense(token)

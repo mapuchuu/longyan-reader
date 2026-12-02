@@ -1,0 +1,182 @@
+import Foundation
+
+/// What kind of machine this is, decided once from what the machine reports. The rules that
+/// depend on the machine are `ModelPolicy`'s; nothing else asks which platform it is.
+/// LONGYAN_PROFILE=gpuRoomy|gpuTight|cpu|other overrides the kind (for tests).
+package struct MachineProfile: Equatable, Sendable {
+    package enum Kind: String, Sendable, CaseIterable { case gpuRoomy, gpuTight, cpu, other }
+    /// What runs the model. `external`: not this app (Ollama, or Apple's model only).
+    package enum Accelerator: String, Sendable { case gpu, none, external }
+    package let kind: Kind
+    /// Installed memory, to the nearest GB (a "16 GB" PC reports a little under 16).
+    package let memoryGB: Int
+    /// The threads of the fast cores: what the model's work may be spread over.
+    package let fastThreads: Int
+
+    /// A GPU and 16 GB or more is roomy; a GPU and less is tight; no GPU is `cpu`; a model
+    /// run elsewhere, or a machine that can't be read, is `other`. Pure, so the check can
+    /// ask it about made-up machines.
+    package static func decide(memoryBytes: UInt64, accelerator: Accelerator, fastThreads: Int) -> MachineProfile {
+        let gb = Int(((memoryBytes >> 29) + 1) >> 1)
+        let kind: Kind
+        if gb == 0 || fastThreads < 1 { kind = .other } else {
+            switch accelerator {
+            case .external: kind = .other
+            case .none: kind = .cpu
+            case .gpu: kind = gb >= 16 ? .gpuRoomy : .gpuTight
+            }
+        }
+        return MachineProfile(kind: kind, memoryGB: gb, fastThreads: max(1, fastThreads))
+    }
+
+    /// This machine, as it reports itself.
+    package static let detected: MachineProfile = {
+        let info = ProcessInfo.processInfo
+        #if os(Windows)
+        // A PC counts as having no accelerator for now, whatever the GPU self-test chose: with
+        // a GPU it runs on the same numbers as without one today, and those are `cpu`'s row.
+        let accelerator = Accelerator.none
+        // (If Windows won't say which cores are fast: one fewer than all, so the thread count
+        // comes out as it did before.)
+        let threads = EmbeddedModel.fastThreads() ?? info.activeProcessorCount - 1
+        #else
+        // Every Mac the app runs on is Apple silicon, with the model on Metal.
+        let accelerator = Accelerator.gpu
+        let threads = info.activeProcessorCount
+        #endif
+        return decide(memoryBytes: info.physicalMemory, accelerator: accelerator, fastThreads: threads)
+    }()
+
+    /// LONGYAN_PROFILE as given, and the kind it names (nil when unset or not a kind's name).
+    package static let overrideText = ProcessInfo.processInfo.environment["LONGYAN_PROFILE"]
+    package static let kindOverride = overrideText.flatMap(Kind.init(rawValue:))
+
+    /// The profile in use: this machine's, or the same machine as the kind LONGYAN_PROFILE names.
+    package static let current: MachineProfile = kindOverride.map {
+        MachineProfile(kind: $0, memoryGB: detected.memoryGB, fastThreads: detected.fastThreads)
+    } ?? detected
+
+    /// One line for `--status` and `--bench`.
+    package static var statusLine: String {
+        let machine = "\(detected.memoryGB) GB, \(detected.fastThreads) fast threads"
+        if let kind = kindOverride { return "\(kind.rawValue) (LONGYAN_PROFILE; detected \(detected.kind.rawValue): \(machine))" }
+        var line = "\(detected.kind.rawValue) (detected: \(machine))"
+        if let text = overrideText { line += "; LONGYAN_PROFILE=\(text) is not one of \(Kind.allCases.map(\.rawValue).joined(separator: ", "))" }
+        return line
+    }
+}
+
+/// Every number and rule that depends on the machine, in one table: both apps ask here.
+/// A pure function of the profile: no state, no model. `longyan-core-check` prints it for
+/// each kind, so a change to any line shows in scripts/core-check-expected.txt.
+package struct ModelPolicy: Equatable, Sendable {
+    /// How sure we are that the reader wants a card.
+    package enum Intent: Int, Comparable, Sendable {
+        case shown, dwelt, hovered, asked
+        package static func < (a: Intent, b: Intent) -> Bool { a.rawValue < b.rawValue }
+    }
+    package enum PressureLevel: Sendable { case warning, critical }
+    package enum Relief: Equatable, Sendable { case dropStates, unloadNow }
+
+    /// The weakest intent that may load the model: the eye being shown, everywhere.
+    package private(set) var loadAt: Intent
+    /// The weakest intent that may start a card's work: the eye being shown, or its having
+    /// stayed for `dwell` (the pointer reaching it starts the work at once).
+    package private(set) var prepareAt: Intent
+    /// How long the eye must stay to count as `dwelt`, in seconds.
+    package private(set) var dwell: TimeInterval
+    /// How long a word card waits for a pick it expects before it shows without one.
+    package private(set) var wordHold: TimeInterval
+    /// The longest selection (characters) that gets a card; longer ones get a hint.
+    package private(set) var selectionLimit: Int
+    /// The rows a phrase card shows.
+    package private(set) var rowLimit: Int
+
+    /// llama's n_threads and n_threads_batch.
+    package private(set) var threads: Int32
+    package private(set) var threadsBatch: Int32
+    /// Whether each kind of request's instructions are read in ahead of the first card, and a
+    /// prompt may start from the longest kept start it begins with.
+    package private(set) var primesPrefixes: Bool
+    /// The shortest fixed start (tokens) worth keeping a state for.
+    package private(set) var prefixMin: Int
+    /// Saved states kept: of fixed prompt starts, and of whole prompts.
+    package private(set) var keptPrefixes: Int
+    package private(set) var keptPrompts: Int
+
+    /// The model is let go after this long unused, in seconds (.infinity: never).
+    package private(set) var idleUnload: TimeInterval
+    private var onWarning: Relief
+    private var onCritical: Relief
+    /// What to give up when the system says memory is short.
+    package func relief(_ level: PressureLevel) -> Relief { level == .critical ? onCritical : onWarning }
+
+    /// The table. Each line's values are for gpuRoomy, gpuTight, cpu, other, in that order.
+    /// These are the values each platform had before there was a table: the Mac's in the two
+    /// GPU columns and in `other` (Ollama is the Mac's), the Windows app's in `cpu`.
+    package init(_ profile: MachineProfile) {
+        func by<T>(_ gpuRoomy: T, _ gpuTight: T, _ cpu: T, _ other: T) -> T {
+            switch profile.kind { case .gpuRoomy: gpuRoomy; case .gpuTight: gpuTight; case .cpu: cpu; case .other: other }
+        }
+        func atMost(_ limit: Int, _ n: Int) -> Int32 { Int32(max(1, min(limit, n))) }
+        let n = profile.fastThreads
+        //                  gpuRoomy            gpuTight            cpu                 other
+        loadAt         = by(.shown,             .shown,             .shown,             .shown)
+        prepareAt      = by(.shown,             .shown,             .dwelt,             .shown)
+        dwell          = by(0,                  0,                  0.3,                0)
+        wordHold       = by(0.4,                0.4,                0.4,                0.4)
+        selectionLimit = by(400,                400,                400,                400)
+        rowLimit       = by(24,                 24,                 24,                 24)
+        // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
+        threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
+        threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
+        primesPrefixes = by(false,              false,              true,               false)
+        prefixMin      = by(64,                 64,                 16,                 64)
+        keptPrefixes   = by(2,                  2,                  2,                  2)
+        keptPrompts    = by(2,                  2,                  2,                  2)
+        idleUnload     = by(300,                300,                300,                300)
+        onWarning      = by(.dropStates,        .dropStates,        .dropStates,        .dropStates)
+        onCritical     = by(.unloadNow,         .unloadNow,         .unloadNow,         .unloadNow)
+    }
+
+    /// The policy in use: this machine's profile, with the test switches applied.
+    package static let current = ModelPolicy(MachineProfile.current).overridden(by: ProcessInfo.processInfo.environment)
+
+    /// The switches that change one line for a test run:
+    /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
+    /// LONGYAN_PREFIX_MIN, LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
+    /// LONGYAN_IDLE_UNLOAD=seconds (0: never).
+    package func overridden(by env: [String: String]) -> ModelPolicy {
+        var p = self
+        if env["LONGYAN_PRIME"] == "1" { p.primesPrefixes = true; p.prefixMin = 16 }
+        if env["LONGYAN_PRIME"] == "0" { p.primesPrefixes = false; p.prefixMin = 64 }
+        if let v = env["LONGYAN_PREFIX_MIN"].flatMap(Int.init) { p.prefixMin = v }
+        if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { p.threads = t; p.threadsBatch = t }
+        if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
+        if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
+        return p
+    }
+
+    /// The lines that are numbers, by name: what `number(_:)` answers and the table prints.
+    private var numbers: [(name: String, value: Double)] {
+        [("dwell", dwell), ("wordHold", wordHold), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
+         ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
+         ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
+    }
+
+    /// One line of the table by name, for an app that isn't Swift (the bridge's `ly_policy`).
+    package func number(_ name: String) -> Double? { numbers.first { $0.name == name }?.value }
+
+    /// The whole table, a line each, for `--status` and the check.
+    package var lines: [(name: String, value: String)] {
+        func text(_ v: Double) -> String { v.isInfinite ? "never" : v == v.rounded() ? String(Int(v)) : String(v) }
+        var out: [(name: String, value: String)] = [("loadAt", "\(loadAt)"), ("prepareAt", "\(prepareAt)")]
+        for n in numbers {
+            if n.name == "prefixMin" { out.append(("primesPrefixes", primesPrefixes ? "yes" : "no")) }
+            out.append((n.name, text(n.value)))
+        }
+        out.append(("relief(warning)", "\(onWarning)"))
+        out.append(("relief(critical)", "\(onCritical)"))
+        return out
+    }
+}

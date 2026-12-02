@@ -470,12 +470,12 @@ sealed partial class CardWindow : Window, ICardActions
         if (!ankiDecided) OpenAnki(json);
         if (!revealed)
         {
-            // Hold a word card up to 0.4 s from the lookup for the model's pick, so it opens
-            // complete (APP:756, PU:371-375).
+            // Hold a word card a moment from the lookup (the core's policy: 0.4 s) for the
+            // model's pick, so it opens complete (APP:756, PU:371-375).
             var reading = (string?)json["kind"] != "phrase" && (string?)json["status"] == "Reading the sentence…";
             view.Show(json, animate: false);
             firstContent ??= Stopwatch.StartNew();
-            if (reading) { hold ??= After(Math.Max(0, 0.4 - opened.Elapsed.TotalSeconds), Arrive); return; }
+            if (reading) { hold ??= After(Math.Max(0, Bridge.ly_policy(Bridge.Utf8("wordHold")) - opened.Elapsed.TotalSeconds), Arrive); return; }
             Arrive();
             return;
         }
