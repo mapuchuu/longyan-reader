@@ -1,5 +1,5 @@
 llama: backend ready, llama_model_set_output_tokens linked
-dictionary: 125308 entries, longest word 19
+dictionary: 125341 entries, longest word 19
 notes: 1040, cues: 91 words, examples: 600
 
 # pinyin
@@ -143,4 +143,4 @@ chinese 闭关锁国 | pinyin bì guān suǒ guó | meaning to close the country
 sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【闭关锁国】。
 
 # every headword
-headwords 121511, senses 198039, hash 30c09dffce8123d5
+headwords 121511, senses 198069, hash 37e27d3d12240174
