@@ -670,6 +670,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectHistory(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let keep = Log.Keep(rawValue: raw) else { return }
         Log.keep = keep
+        if keep == .off { chip.forgetCopyApps() }   // off means nothing kept, the list of apps that need copying too
         HistoryWindow.shared.reloadIfOpen()
     }
     @objc private func showHistory() {
@@ -680,7 +681,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func clearHistory() {
         let alert = NSAlert()
         alert.messageText = "Clear lookup history?"
-        alert.informativeText = "The history file moves to the Trash, where you can still restore it."
+        alert.informativeText = "The history file moves to the Trash, where you can still restore it. The count of lookups is deleted."
         alert.addButton(withTitle: "Move to Trash")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()

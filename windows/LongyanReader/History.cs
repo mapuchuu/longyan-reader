@@ -34,7 +34,8 @@ static class History
     public static string Keep
     {
         get => Settings.HistoryKeep;
-        set { Settings.HistoryKeep = value; Trim(); }
+        // The trace follows the setting at once: a card still waiting for its pick writes no line after "off".
+        set { Settings.HistoryKeep = value; try { Bridge.ly_trace_on(value != "off" ? 1 : 0); } catch { } Trim(); }
     }
     public static bool IsOn => Keep != "off";
 
