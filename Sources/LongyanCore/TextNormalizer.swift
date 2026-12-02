@@ -253,7 +253,9 @@ package enum TextNormalizer {
             var members = [i]
             while let last = members.last, space(last + 1), member(last + 2) { members.append(last + 2) }
             let end = members[members.count - 1]
-            if chinese(end + 1) { members.removeLast() }
+            // A character with another right after it is a word's start, not this layout; a
+            // mark of punctuation isn't (。 with the next line joined on after it).
+            if chinese(end + 1), chinese(end) { members.removeLast() }
             if members.filter(chinese).count >= 3 {
                 for m in members.dropLast() { drop.insert(m + 1) }
             }
