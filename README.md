@@ -91,9 +91,11 @@ You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB o
 
 ## Using it on a Mac
 
-Highlight some Chinese, with a drag or a double-click, and a small eye appears beside it. Click the eye, or press **⌃⌥L**. With nothing highlighted, ⌃⌥L looks up the word under the pointer. Right-click the eye to hide it in that app or turn it off; ⌃⌥L keeps working either way.
+Highlight some Chinese, with a drag or a double-click, and a small eye appears beside it. Click the eye, or press **⌃⌥L**. You can also right-click the selection and choose **Look Up in Longyan** under Services. With nothing highlighted, ⌃⌥L looks up the word under the pointer in apps that allow it, such as TextEdit; web pages don't, so in Safari, Chrome and apps built on them, highlight the word first. Right-click the eye to hide it in that app or turn it off; ⌃⌥L keeps working either way.
 
 Press Escape to close a card. Drag its bottom-right corner to make the text bigger or smaller, and double-click the corner to reset it. Your lookups are under **Lookup History** in the menu bar icon's menu.
+
+The menu's top line says what's wrong when something is, such as Accessibility being off or the reading model still downloading. Opening the app again from Finder, Spotlight or the Dock shows a small window that says it's running and where its menu is.
 
 ### The reading model
 
@@ -132,7 +134,7 @@ There's no permission to give. Open at login is on unless you turn it off in the
 
 ### Using it on Windows
 
-Right-click the icon in the notification area for Lookup history, Settings, Report a problem and Exit (and Check for updates, in the GitHub version); double-click it for Settings. You can change the shortcut in Settings. On keyboards where Ctrl+Alt+L types a letter, the welcome window picks another. Ctrl and the mouse wheel make a card's text bigger or smaller.
+Right-click the icon in the notification area for Lookup history, Settings, Report a problem and Exit (and Check for updates, in the GitHub version); double-click it for Settings. The menu's top line says what's wrong when something is, such as the reading model still downloading. You can change the shortcut in Settings. On keyboards where Ctrl+Alt+L types a letter, the welcome window picks another. Ctrl and the mouse wheel make a card's text bigger or smaller.
 
 Some things differ from the Mac:
 
@@ -140,6 +142,7 @@ Some things differ from the Mac:
 - Tone colors are fixed. There's no choice of Pleco's, MDBG's or your own yet.
 - Words are split by a splitter of the app's own, trained to split as the Mac does. Cards come out the same on about 99 sentences in 100.
 - The model uses the graphics chip when it passes a quick test, and the processor otherwise.
+- A card's work starts when the pointer reaches the eye, or when you click it or press the shortcut, not as soon as you select. Text you select only to copy it doesn't start one. The model runs at low priority, so other programs come first while a card is made.
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
 - In apps that don't share the selection, the app copies it with Ctrl+C and puts your clipboard back. It doesn't do this in terminals, where Ctrl+C would stop what's running.
 
@@ -161,9 +164,9 @@ The [privacy page](https://longyan.app/privacy.html) has the details.
 
 ## Under the hood
 
-When you click the eye, the app asks the frontmost app for the selection and the paragraph around it through the Accessibility API. That works in native apps, web views, Chrome and Electron; apps that won't share their selection get a copy-and-restore fallback that leaves your clipboard as it was.
+When you finish a selection, the app asks the frontmost app for the selection and the paragraph around it through the Accessibility API. That works in native apps, web views, Chrome and Electron; apps that won't share their selection get a copy-and-restore fallback that leaves your clipboard as it was.
 
-The dictionary ships compiled into a sorted binary file that's searched in place, so it opens in about 3 ms instead of 1.4 seconds of parsing. The model sees the sentence and the dictionary's numbered meanings, and each pick is read straight from its probabilities for the next token, one pass per word instead of generated text. Translations stream in as they're written, limited to the 67,535 tokens found in the dictionary's English. Work starts the moment the eye appears, so the card is often ready before you've clicked.
+The dictionary ships compiled into a sorted binary file that's searched in place, so it opens in about 3 ms instead of 1.4 seconds of parsing. The model sees the sentence and the dictionary's numbered meanings, and each pick is read straight from its probabilities for the next token, one pass per word instead of generated text. Translations stream in as they're written, limited to the 67,535 tokens found in the dictionary's English. On a Mac, work starts the moment the eye appears, so the card is often ready before you've clicked, and stops if you don't click. On Windows it starts when the pointer reaches the eye. A Mac with less than 16 GB of memory lets the model go after two idle minutes, others after five, and any Mac lets it go sooner when macOS says memory is short.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) covers all of it, including how to build the app.
 
@@ -194,7 +197,7 @@ It's how a Mac app reads text selected in another app, along with the sentence a
 <details>
 <summary><b>Does it read traditional characters?</b></summary>
 
-Yes, traditional and simplified both work.
+Yes, traditional and simplified both work. Text that looks like Japanese or written Cantonese gets a line on the card saying so: the dictionary and the pinyin are Mandarin's.
 </details>
 
 <details>
