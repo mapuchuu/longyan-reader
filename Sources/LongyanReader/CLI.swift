@@ -643,6 +643,9 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--read-check":
+            // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
+            print(await ReadCheck.run())
         case "--trace-summary":
             // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
             // share, the eye). Reads the two files and prints; nothing is sent or changed.

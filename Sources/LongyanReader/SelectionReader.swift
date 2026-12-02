@@ -25,6 +25,8 @@ enum SelectionReader {
     /// Whether an unreadable selection may still be text, so the eye is worth showing.
     static var unreadableMayBeText: Bool { lastFocusedRole.map { !notTextRoles.contains($0) } ?? true }
     private static func note(_ s: String) { trace.append(s) }
+    /// The read check's way in (ReadCheck.swift): read from this element instead of the focused one.
+    static var startOverride: AXUIElement?
 
     // MARK: Accessibility (no side effects)
 
@@ -37,7 +39,7 @@ enum SelectionReader {
         AXUIElementSetMessagingTimeout(appElement, 0.3)
         prepare(app)
 
-        guard let focused: AXUIElement = attribute(appElement, kAXFocusedUIElementAttribute) else {
+        guard let focused: AXUIElement = startOverride ?? attribute(appElement, kAXFocusedUIElementAttribute) else {
             note("no focused element in \(app.localizedName ?? "?")")
             return .unreadable
         }
