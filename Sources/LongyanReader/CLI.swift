@@ -470,8 +470,8 @@ enum CLI {
             // --pdf-context file.pdf <page index> "<selected text>"
             guard let doc = PDFDocument(url: URL(fileURLWithPath: args[2])), let i = Int(args[3]),
                   let raw = doc.page(at: i)?.string else { print("can't read page"); return }
-            let text = Array(SelectionReader.joinLines(raw))
-            guard let r = SelectionReader.find(args[4], in: text) else { print("selection not found"); return }
+            let text = Array(Passages.joinLines(raw))
+            guard let r = Passages.find(args[4], in: text) else { print("selection not found"); return }
             let lo = max(0, r.lowerBound - 40), hi = min(text.count, r.upperBound + 40)
             print("found at \(r): …" + String(text[lo..<r.lowerBound]) + "【" + String(text[r]) + "】" + String(text[r.upperBound..<hi]) + "…")
         case "--render-onboarding" where args.count >= 4:
@@ -646,6 +646,9 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--read-check":
+            // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
+            print(await ReadCheck.run())
         case "--trace-summary":
             // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
             // share, the eye). Reads the two files and prints; nothing is sent or changed.

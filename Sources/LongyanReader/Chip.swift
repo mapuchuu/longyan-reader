@@ -17,16 +17,14 @@ final class SelectionChip {
         set { UserDefaults.standard.set(newValue, forKey: "chipHiddenApps") }
     }
 
-    /// Called with the selection when it could be read, or nil when the app hides it
-    /// (then the click falls back to copying).
-    var onClick: (Selection?, NSRect) -> Void = { _, _ in }
+    /// Called with the read that showed the eye: its selection when it could be read, none
+    /// when the app hides it (then the click falls back to copying).
+    var onClick: (ReadReport?, NSRect) -> Void = { _, _ in }
     /// Called when the button appears for a readable selection, so work can start early.
     var onShow: (Selection) -> Void = { _ in }
-    /// Called when something was just selected and nothing can be read: Accessibility is off.
-    var onNoAccess: () -> Void = {}
 
     private var panel: NSPanel?
-    private var pending: Selection?
+    private var pending: ReadReport?
     private var shownIn: NSRunningApplication?
     private var downPoint: NSPoint = .zero
     private var hideWork: DispatchWorkItem?
@@ -56,22 +54,26 @@ final class SelectionChip {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
             // Without Accessibility every selection looks unreadable: no chip, rather than one
-            // that can only fail (the app says what's missing, once: `onNoAccess`).
-            guard AXIsProcessTrusted() else { self.onNoAccess(); return }
-            switch SelectionReader.readAccessibility() {
-            case .selection(let s):
+            // that can only fail (the menu's top line and ⌃⌥L say what's missing).
+            guard AXIsProcessTrusted() else { return }
+            // One pass, once (3b: `readRetrying`, with a second pass when the first was too early).
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            let read = SelectionReader.read(ReadQuery(trigger: .eye, point: CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)))
+            if let s = read.selection {
                 guard LookupPlan.worth(s) == nil else { return }
                 // A position far from where the mouse let go isn't where the selection is.
+                // (3b: the chain makes this test, for the shortcut too.)
                 let near = s.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
                 let placed = near ? s : s.withoutBounds()
-                self.show(at: upPoint, selectionBounds: placed.bounds, selection: placed)
-            case .unreadable:
+                self.show(at: upPoint, selectionBounds: placed.bounds, read: read.with(placed))
+            } else if read.nothingSelected {
+                return
+            } else {
                 // The app won't say what's selected; offer the chip and copy on click. Not
                 // where the drag picked files or rows (Finder), which ⌘C would copy instead.
-                guard SelectionReader.unreadableMayBeText else { return }
-                self.show(at: upPoint, selectionBounds: nil, selection: nil)
-            case .nothingSelected:
-                return
+                // (3f: `EyePolicy.offer` decides, and no eye when no element was reached.)
+                guard read.unreadableMayBeText else { return }
+                self.show(at: upPoint, selectionBounds: nil, read: read)
             }
         }
     }
@@ -83,10 +85,11 @@ final class SelectionChip {
 
     /// Sits just after the end of a one-line selection; for longer selections,
     /// just above and right of where the mouse was released.
-    private func show(at point: NSPoint, selectionBounds: CGRect?, selection: Selection?) {
+    private func show(at point: NSPoint, selectionBounds: CGRect?, read: ReadReport) {
         hide()
+        let selection = read.selection
         Trace.eyeShown(readable: selection != nil)
-        pending = selection
+        pending = read
         shownIn = NSWorkspace.shared.frontmostApplication
         LocalModel.warmUp()
         if let selection { onShow(selection) }
@@ -133,10 +136,10 @@ final class SelectionChip {
     private func clicked() {
         let inset = (Self.size - Self.target) / 2
         let frame = panel?.frame.insetBy(dx: inset, dy: inset) ?? .zero
-        let selection = pending
+        let read = pending
         Trace.eyeClicked()
         hide()
-        onClick(selection, frame)
+        onClick(read, frame)
     }
 
     /// Right-click (or Control-click) on the eye: switch it off here or everywhere, without
