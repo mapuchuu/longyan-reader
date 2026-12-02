@@ -148,7 +148,7 @@ package final class PhraseState {
     /// Words worth asking the model about: those with more than one dictionary sense
     /// (other than those with a fixed line).
     package static func ambiguous(_ tokens: [PhraseToken], in passage: [Character], dict: CEDict) -> [PhraseToken] {
-        tokens.filter { dict.senses(for: $0.text).count > 1 && GrammarWords.entry($0.text, in: passage, at: $0.range.lowerBound) == nil }
+        tokens.filter { SenseChooser.settle($0.text, at: $0.range, in: passage, senses: dict.senses(for: $0.text)).startsPick }
     }
 
     /// Chooses the in-context sense of every ambiguous word at once, so the card opens with
@@ -158,34 +158,24 @@ package final class PhraseState {
     package static func resolve(_ tokens: [PhraseToken], in passage: [Character], dict: CEDict, translation: String? = nil,
                         onPick: @MainActor (Int, SenseChoice) -> Void = { _, _ in },
                         onMiss: @MainActor (Int, String) -> Void = { _, _ in }) async -> [Int: SenseChoice] {
-        var words = ambiguous(tokens, in: passage, dict: dict)
         guard SenseChooser.canChoose else { return [:] }
         var out: [Int: SenseChoice] = [:]
         var noFit: Set<Int> = []
+        // The words the model is asked about. A cue or a position rule settles the others here.
+        var words: [PhraseToken] = []
+        for t in tokens {
+            switch SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
+            case .rule(let choice):
+                out[t.id] = choice
+                onPick(t.id, choice)
+            case .ask: words.append(t)
+            case .noSenses, .grammar, .only, .alone: break
+            }
+        }
         func reportMisses() {
             for t in words where out[t.id] == nil {
                 onMiss(t.id, noFit.contains(t.id) ? "Dictionary order · none of the listed meanings fit this sentence"
                                                   : "Dictionary order · couldn't tell which meaning fits here")
-            }
-        }
-        words.removeAll { t in
-            let list = dict.senses(for: t.text)
-            guard let n = NoteCues.senseNumber(t.text, at: t.range, in: passage, senses: list) else { return false }
-            let choice = SenseChoice(senseNumber: n, meaningHere: headlineGloss(list[n - 1]))
-            out[t.id] = choice
-            onPick(t.id, choice)
-            return true
-        }
-        // Grammar words whose position gives them away need no model call; the 4B model
-        // reads them wrong often enough (安抚和平衡's 和 "harmonious", 一两个人's 一 "single").
-        if ProcessInfo.processInfo.environment["LONGYAN_NO_RULES"] != "1" {
-            words.removeAll { t in
-                let list = dict.senses(for: t.text)
-                guard let i = grammarSense(t, tokens: tokens, passage: passage, senses: list) else { return false }
-                let choice = SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(list[i]))
-                out[t.id] = choice
-                onPick(t.id, choice)
-                return true
             }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
@@ -263,10 +253,10 @@ package final class PhraseState {
     }
 
     /// Common measure words, for telling 一个 "one" from 一看 "as soon as".
-    private static let measureWords: Set<Character> = Set("个只条张本件次天年位种块把双份些点辆家所头匹台封首部句场间" + "個隻條張種塊雙點輛頭臺場間")
+    private nonisolated static let measureWords: Set<Character> = Set("个只条张本件次天年位种块把双份些点辆家所头匹台封首部句场间" + "個隻條張種塊雙點輛頭臺場間")
 
     /// The sense of a grammar word, when its position gives it away.
-    static func grammarSense(_ t: PhraseToken, tokens: [PhraseToken], passage: [Character], senses: [Sense]) -> Int? {
+    nonisolated static func grammarSense(_ t: PhraseToken, tokens: [PhraseToken], passage: [Character], senses: [Sense]) -> Int? {
         func index(_ prefix: String) -> Int? { senses.firstIndex { $0.gloss.hasPrefix(prefix) } }
         let i = tokens.firstIndex { $0.id == t.id } ?? 0
         let previous = i > 0 && tokens[i - 1].range.upperBound == t.range.lowerBound ? tokens[i - 1].text : nil
@@ -356,8 +346,11 @@ package final class PhraseState {
     package func toggle(_ token: PhraseToken) {
         expanded = expanded == token.id ? nil : token.id
         defer { onLayoutChange() }
-        guard expanded == token.id, grammarEntry(token) == nil, !resolving, choices[token.id] == nil, !choosing.contains(token.id),
-              let list = senses[token.id], !list.isEmpty, SenseChooser.canChoose else { return }
+        guard expanded == token.id, !resolving, choices[token.id] == nil, !choosing.contains(token.id),
+              let list = senses[token.id], SenseChooser.canChoose else { return }
+        // A cue's answer comes back from `choose` without a model call, as before. The position
+        // rules aren't asked here (no `tokens`): `resolve` has applied them already.
+        guard SenseChooser.settle(token.text, at: token.range, in: selection.passage, senses: list).startsPick else { return }
         choosing.insert(token.id)
         Task {
             do {
