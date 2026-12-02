@@ -166,8 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSUpdateDynamicServices()
 
         chip.onShow = { [weak self] selection in self?.prepare(selection) }
-        // Text was selected and Accessibility is off: the window says so, once per launch.
-        chip.onNoAccess = { Onboarding.shared.selectionWithoutAccess() }
+        // A drag with Accessibility off opens no window: it may not be a text selection at all.
+        // The menu's top line says what's missing, and ⌃⌥L and launch show the window.
         chip.onClick = { [weak self] selection, chipFrame in
             Task { @MainActor in await self?.chipClicked(selection, chipFrame: chipFrame) }
         }
