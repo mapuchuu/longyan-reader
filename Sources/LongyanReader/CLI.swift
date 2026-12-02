@@ -617,6 +617,9 @@ enum CLI {
             print("compiled \(try dict.compile(to: URL(fileURLWithPath: args[2]))) headwords to \(args[2])")
         case "--eval-notes":
             try await evalNotes(dict: try CEDict.load())
+        case "--edge" where args.count >= 3:
+            // --edge FILE [ms]: the selection path on a file of inputs (EdgeHarness.swift).
+            try await EdgeHarness.run(args[2], timings: args.count >= 4 && args[3] == "ms")
         case "--eval":
             try await eval(dict: try CEDict.load())
         default:
