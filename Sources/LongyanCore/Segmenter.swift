@@ -171,6 +171,7 @@ package extension Segmenter {
 
     /// L2, in the order the rules run.
     private static let repairs: [@Sendable ([Cut], [Character], CEDict) -> [Cut]] = [
+        { splitNumberFromTime($0, in: $1, dict: $2) },
         { resplitStraddled($0, in: $1, dict: $2) },
         { resplitAdverbs($0, in: $1, dict: $2) },
         { rejoinSingles($0, in: $1, dict: $2) },
@@ -186,7 +187,8 @@ package extension Segmenter {
             while j < pieces.count, pieces[j].range.upperBound - pieces[i].range.lowerBound <= dict.maxWordLength {
                 let candidate = pieces[i].range.lowerBound..<pieces[j].range.upperBound
                 if pieces[j].range.lowerBound == pieces[j - 1].range.upperBound, candidate.count >= 3,
-                   dict.contains(String(passage[candidate])) { best = j }
+                   dict.contains(String(passage[candidate])),
+                   !SplitterRules.shared.neverJoins(candidate, in: passage, dict: dict) { best = j }
                 j += 1
             }
             merged.append(pieces[i].range.lowerBound..<pieces[best].range.upperBound)
@@ -207,6 +209,36 @@ package extension Segmenter {
     /// that end in 得 are a verb and its particle, and the dictionary's entry for the pair means
     /// something else (去得 "can go", 要得 "fine", 见得 "to seem").
     private static let joinedWithDe: Set<String> = ["长得", "变得", "懒得", "害得"]
+
+    /// A number glued onto the first character of a time word: 十分|钟 → 十|分钟 (十分 is "very",
+    /// 三分 "somewhat"), 四十分|钟 → 四十|分钟. And 分|钟 → 分钟, before anything else can take
+    /// the 分. The time words are the `time` lines of splitter-rules.tsv.
+    private static func splitNumberFromTime(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        let rules = SplitterRules.shared
+        guard !rules.times.isEmpty else { return pieces }
+        var out: [Cut] = []
+        var i = 0
+        while i < pieces.count {
+            let p = pieces[i].range
+            if i + 1 < pieces.count, case let q = pieces[i + 1].range, q.count == 1, q.lowerBound == p.upperBound,
+               p.allSatisfy({ isCJK(passage[$0]) }),
+               rules.times.contains(dict.simplified(String(passage[(p.upperBound - 1)..<q.upperBound]))),
+               p.dropLast().allSatisfy({ rules.numerals.contains(passage[$0]) }) {
+                let number = p.lowerBound..<(p.upperBound - 1)
+                if number.count == 1 || (number.count > 1 && dict.contains(String(passage[number]))) {
+                    out.append(Cut(range: number, by: .number))
+                } else if !number.isEmpty {
+                    out += longestMatch(number, in: passage, dict: dict)
+                }
+                out.append(Cut(range: (p.upperBound - 1)..<q.upperBound, by: .number))
+                i += 2
+            } else {
+                out.append(pieces[i])
+                i += 1
+            }
+        }
+        return out
+    }
 
     /// AB|C → A|BC when A is an adverb, BC is a dictionary word and C on its own is not
     /// joined to anything after it.
@@ -278,13 +310,24 @@ package extension Segmenter {
     /// The tokenizer cuts words it doesn't know (new slang like 躺平, 摸鱼, 破防) into single
     /// characters; join two neighbouring single characters that make a dictionary word.
     private static func rejoinSingles(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        let rules = SplitterRules.shared
+        /// The piece before `i` is a number that `i` follows directly: 两 in 两|个|人, 二十 in 二十|个.
+        func afterNumber(_ i: Int) -> Bool {
+            guard i > 0, case let n = pieces[i - 1].range, n.upperBound == pieces[i].range.lowerBound else { return false }
+            return n.allSatisfy { rules.numerals.contains(passage[$0]) || passage[$0].isNumber }
+        }
         func joinable(_ i: Int) -> Bool {
             guard i + 1 < pieces.count else { return false }
             let a = pieces[i].range, b = pieces[i + 1].range
             guard a.count == 1, b.count == 1, b.lowerBound == a.upperBound, isCJK(passage[a.lowerBound]),
                   !noJoinFirst.contains(passage[a.lowerBound]) else { return false }
             let pair = String(passage[a.lowerBound..<b.upperBound])
-            return dict.contains(pair) && (!noJoinSecond.contains(passage[b.lowerBound]) || joinedWithDe.contains(dict.simplified(pair)))
+            guard dict.contains(pair) else { return false }
+            // The tokenizer cut these on purpose, and the joined word means something else.
+            if rules.neverJoins(a.lowerBound..<b.upperBound, in: passage, dict: dict) { return false }
+            // A measure word after a number is one: 两|个|人 has no 个人.
+            if rules.measures.contains(passage[a.lowerBound]), afterNumber(i) { return false }
+            return !noJoinSecond.contains(passage[b.lowerBound]) || joinedWithDe.contains(dict.simplified(pair))
         }
         var out: [Cut] = []
         var i = 0
@@ -404,6 +447,57 @@ package extension Segmenter {
     /// Context for a word that sits at a known range (a selection or a phrase token).
     static func context(for range: Range<Int>, in passage: [Character]) -> WordInContext {
         WordInContext(word: String(passage[range]), passage: passage, wordRange: range, alternatives: [])
+    }
+}
+
+// MARK: - The lists the repairs read
+
+/// Resources/splitter-rules.tsv: the words and characters the split's repairs go by, as data,
+/// so a list can grow without a code change. One line each: a kind, a tab, a value.
+///
+///   never-join  a word that is never made by joining pieces (simplified)
+///   numerals    characters that write a number
+///   measures    measure words that are not joined to what follows them after a number
+///   time        a time word that a number runs into (simplified)
+///
+/// Every line is there because it raised a row of `scripts/evals.sh --split` on Apple's
+/// tokenizer or the tagger and lowered none on either: check both before adding one.
+struct SplitterRules: Sendable {
+    var neverJoin: [String: Set<Character>] = [:]     // the word: the characters it is still joined after
+    var numerals: Set<Character> = []
+    var measures: Set<Character> = []
+    var times: Set<String> = []
+
+    /// The app's copy, or Resources/ in the repo (and beside the Windows app). LONGYAN_SPLITTER_RULES
+    /// names another file, for scoring a list with a line added or taken out.
+    static let shared: SplitterRules = {
+        let url = ProcessInfo.processInfo.environment["LONGYAN_SPLITTER_RULES"].map { URL(fileURLWithPath: $0) }
+            ?? Bundle.main.url(forResource: "splitter-rules", withExtension: "tsv")
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/Resources/splitter-rules.tsv")
+        return parse((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+    }()
+
+    /// Whether pieces must not be joined into the word at `range`: it is a never-join word, and
+    /// the character before it is not one it is still joined after (有 before 才能).
+    func neverJoins(_ range: Range<Int>, in passage: [Character], dict: CEDict) -> Bool {
+        guard !neverJoin.isEmpty, let after = neverJoin[dict.simplified(String(passage[range]))] else { return false }
+        return range.lowerBound == 0 || !after.contains(passage[range.lowerBound - 1])
+    }
+
+    static func parse(_ text: String) -> SplitterRules {
+        var rules = SplitterRules()
+        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            let f = line.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard f.count >= 2, !f[1].isEmpty else { continue }
+            switch f[0] {
+            case "never-join": rules.neverJoin[f[1]] = Set(f.count > 2 ? f[2] : "")
+            case "numerals": rules.numerals.formUnion(f[1])
+            case "measures": rules.measures.formUnion(f[1])
+            case "time": rules.times.insert(f[1])
+            default: break
+            }
+        }
+        return rules
     }
 }
 

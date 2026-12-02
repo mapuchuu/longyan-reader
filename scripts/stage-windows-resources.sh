@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 dir=$1
 mkdir -p "$dir"
 for f in cedict_ts.u8 extra-words.u8 notes.json examples.json note-cues.json sense-order.tsv sense-everyday.tsv \
-         output-tokens.txt parts-of-speech.tsv splitter.tsv; do
+         output-tokens.txt parts-of-speech.tsv splitter.tsv splitter-rules.tsv; do
     cp "Resources/$f" "$dir/$f"
 done
 echo "$dir"

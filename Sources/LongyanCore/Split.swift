@@ -26,6 +26,7 @@ package struct Split: Sendable {
         case resplit       // A|BC|D → A|BCD
         case adverb        // 真心|疼 → 真|心疼
         case rejoin        // two lone characters that make a word
+        case number        // a number cut from the time word it ran into: 十分|钟 → 十|分钟
     }
 
     package let passage: [Character]
