@@ -43,4 +43,71 @@ package enum Passages {
         }
         return nil
     }
+
+    // MARK: The block that holds the sentence
+
+    /// How far a reader climbs from a text node looking for its block, and how much of a
+    /// block it keeps.
+    package static let climbLevels = 8, blockLimit = 2_000
+
+    /// Whether the climb stops at an element with this text: it has a line break, so it holds
+    /// several paragraphs or rows, or it is too long to be one.
+    package static func endsClimb(_ text: String) -> Bool {
+        text.contains(where: \.isNewline) || text.count > blockLimit
+    }
+
+    package struct Block: Equatable {
+        /// Which of the levels the passage came from.
+        package var level: Int
+        package var passage: [Character]
+        /// The selection in `passage`.
+        package var range: Range<Int>
+    }
+
+    /// The text to read a selection's sentence from, when a browser's "paragraph" at the
+    /// selection is one inline text node (every Chromium app: a bold word, a link or a mention
+    /// cuts the sentence there) or doesn't hold the selection at all.
+    ///
+    /// `levels[0]` is what the browser gave as the paragraph (the selection itself when it
+    /// gave nothing). After it come the texts of the elements around the selection's start,
+    /// innermost first: the text node's parent, its parent, and so on, as far as the reader
+    /// climbed. `before(level)` is how many characters of that level's text come before the
+    /// selection, when the reader can say; it is asked for one level only, and settles which
+    /// copy is meant when the selected words appear twice.
+    ///
+    /// The choice: the outermost level that still has no line break. If the first level that
+    /// adds anything already has line breaks, the line of it (the lines, for a selection over
+    /// several) that holds the selection. A level that neither holds the selection nor adds to
+    /// the paragraph is skipped: an inline wrapper. Nil when no level gives more around the
+    /// selection than `levels[0]` does, and the reader keeps what it has.
+    package static func block(levels: [String], selected: String, before: (Int) -> Int?) -> Block? {
+        let wanted = Array(selected)
+        guard !wanted.isEmpty, levels.count > 1 else { return nil }
+        let paragraph = Array(levels[0])
+        let paragraphHolds = nearest(selected, in: paragraph, to: nil) != nil
+        var chosen: (level: Int, text: [Character])?
+        for (level, text) in levels.enumerated().dropFirst() {
+            let chars = Array(text)
+            guard nearest(selected, in: chars, to: nil) != nil else { continue }
+            if paragraphHolds, chars.count <= paragraph.count { continue }
+            let ends = chars.contains(where: \.isNewline) || chars.count > blockLimit
+            if !ends || chosen == nil { chosen = (level, chars) }
+            if ends { break }
+        }
+        guard let chosen, let at = nearest(selected, in: chosen.text, to: before(chosen.level)) else { return nil }
+
+        // The line, or lines, the selection is on.
+        let text = chosen.text, end = at + wanted.count
+        var lo = text[..<at].lastIndex(where: \.isNewline).map { $0 + 1 } ?? 0
+        var hi = text[end...].firstIndex(where: \.isNewline) ?? text.count
+        // No more than the limit, the selection in the middle of it.
+        if hi - lo > blockLimit {
+            let room = max(0, blockLimit - wanted.count)
+            lo = max(lo, at - room / 2)
+            hi = min(hi, max(end, lo + blockLimit))
+        }
+        let passage = Array(text[lo..<hi])
+        guard passage.count > (paragraphHolds ? paragraph.count : wanted.count) else { return nil }
+        return Block(level: chosen.level, passage: passage, range: (at - lo)..<(end - lo))
+    }
 }

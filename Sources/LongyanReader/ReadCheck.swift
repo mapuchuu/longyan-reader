@@ -16,6 +16,10 @@ import WebKit
 /// (here the focus never reaches the page, so every web read starts from its element), the
 /// word under the pointer, a spreadsheet cell, and copying.
 ///
+/// Chromium is not here either. A stand-in page answers as report 07 measured Chrome, Discord
+/// and Claude answering: the "paragraph" at a marker is the one text node it is in. Its
+/// trees are made up to the shapes that report describes; the real apps are for a person.
+///
 /// A process is never timed out asking itself, so the busy app is a second copy of this
 /// program (`LONGYAN_READ_CHECK_PART=busy`): one window off screen, one element that takes
 /// 0.4 s over its first question, gone when this one ends.
@@ -35,8 +39,25 @@ enum ReadCheck {
     """
 
     static func run() async -> String {
-        if ProcessInfo.processInfo.environment["LONGYAN_READ_CHECK_PART"] == "busy" { return await busyApp() }
-        guard AXIsProcessTrusted() else { return "read check: this program has no Accessibility permission, so nothing can be read" }
+        let part = ProcessInfo.processInfo.environment["LONGYAN_READ_CHECK_PART"] ?? ""
+        if part == "busy" { return await busyApp() }
+        if part.hasPrefix("inline:") {
+            // Not part of the check: it reads another app. For the hands-on pass (see `inlineProbe`).
+            let bundleID = String(part.dropFirst(7))
+            guard AXIsProcessTrusted() else { return "inline probe: this program has no Accessibility permission" }
+            guard let other = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first else { return "inline probe: \(bundleID) isn't running" }
+            return await offMain {
+                let element = AXUIElementCreateApplication(other.processIdentifier)
+                AXUIElementSetMessagingTimeout(element, 0.5)
+                return "inline probe, \(bundleID): " + inlineProbe(SelectionReader.attribute(element, kAXWindowsAttribute) ?? [])
+            }
+        }
+        // The block chooser first: string work, which needs no permission (PassagesCheck.swift).
+        let chooser = PassagesCheck.run()
+        var out = ["== the block chooser: \(chooser.failures == 0 ? "passed" : "\(chooser.failures) FAILED")"] + chooser.report.map { "  " + $0 }
+        guard AXIsProcessTrusted() else {
+            return (out + ["read check: this program has no Accessibility permission, so nothing can be read"]).joined(separator: "\n")
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         app.finishLaunching()   // until then the process answers no Accessibility questions
@@ -59,6 +80,7 @@ enum ReadCheck {
         let pdf = FakeHost(frame: NSRect(x: 50, y: 432, width: 40, height: 6))
         pdf.top = Fake.pdfView(in: window, selected: "海禁", identifier: "pdf")
         content.addSubview(pdf)
+        let chromium = FakeHost(frame: NSRect(x: 100, y: 432, width: 40, height: 6))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 430))
         content.addSubview(web)
         window.orderFrontRegardless()
@@ -67,7 +89,6 @@ enum ReadCheck {
         web.loadHTMLString(html, baseURL: nil)
         for _ in 0..<100 where !loaded.done { try? await Task.sleep(for: .milliseconds(50)) }
 
-        var out: [String] = []
         /// One read, off the main thread: this process must be free to answer its own questions.
         /// `retrying` goes through `readRetrying` (a short wait, so the check stays quick);
         /// `acted` says the user pressed, typed or scrolled before the second pass.
@@ -149,11 +170,32 @@ enum ReadCheck {
                 await js(script)
                 await read(label, from: area)
             }
+            // The same page read as a Chromium app's would be: the climb is made and changes
+            // nothing, since WebKit's paragraph is already the block.
+            await js(cases[1].1)
+            await read("web, read as Chromium is: a word in the text after the bold", from: area, appID: "org.chromium.Chromium")
             await js("getSelection().removeAllRanges();var i=document.getElementById('i');i.focus();i.setSelectionRange(3,5)")
             if let field = await find(kAXTextFieldRole) { await read("web: in a text field", from: field) } else { out.append("== web: in a text field: not found") }
         } else {
             out.append("== web: no web area")
         }
+        // Chromium, by a stand-in (see the top of the file): the paragraph at the selection is
+        // one text node, so the reader climbs to the block that holds the sentence.
+        content.addSubview(chromium)
+        for page in FakePage.cases {
+            chromium.top = page.root
+            guard let e = await find(page.startRole, identifier: "start") else { out.append("== chromium: \(page.label): no page"); continue }
+            await read("chromium: " + page.label, from: e, appID: page.appID)
+        }
+        // Report 07's count, on a stand-in page with a little of each shape.
+        let mixed = FakePage.mixed
+        chromium.top = mixed.root
+        if let e = await find("AXWebArea", identifier: "start") {
+            out.append("== chromium: the inline probe on a stand-in page")
+            out.append("  " + (await Self.offMain { Self.inlineProbe([e]) }))
+        } else { out.append("== chromium: the inline probe: no page") }
+        chromium.removeFromSuperview()
+
         // What the chain does with what a source found: the shortcut and Services each turn
         // some text down.
         window.makeFirstResponder(textView)
@@ -242,6 +284,52 @@ enum ReadCheck {
         window.orderFrontRegardless()
         try? await Task.sleep(for: .seconds(30))
         return ""
+    }
+
+    /// Report 07's `inline` probe, with the reader's own climb beside it. For each text node
+    /// under `roots` that shares its parent with other inline nodes: is the browser's
+    /// "paragraph" at the node's start longer than the node (07 measured 0 of 275 in Chrome,
+    /// Discord and Claude), and is the passage the climb gives for a selection at the node's
+    /// start?
+    ///
+    /// The check runs it on a stand-in page. On a real app it is for the hands-on pass:
+    /// `LONGYAN_READ_CHECK_PART=inline:<bundle id> LongyanReader --read-check`. It only reads,
+    /// sets nothing in the app, and prints counts, no text.
+    nonisolated private static func inlineProbe(_ roots: [AXUIElement]) -> String {
+        func role(_ e: AXUIElement) -> String { SelectionReader.attribute(e, kAXRoleAttribute) ?? "?" }
+        // Breadth first, each element with the page it is in.
+        var queue: [(AXUIElement, AXUIElement?)] = roots.map { ($0, nil) }
+        var candidates: [(node: AXUIElement, page: AXUIElement)] = []
+        var seen = 0
+        while seen < queue.count, seen < 5000, candidates.count < 120 {
+            var (e, page) = queue[seen]
+            seen += 1
+            if role(e) == "AXWebArea" { page = e }
+            let children: [AXUIElement] = SelectionReader.attribute(e, kAXChildrenAttribute) ?? []
+            let roles = children.map(role)
+            if let page, children.count >= 2, roles.contains(kAXStaticTextRole), roles.allSatisfy({ [kAXStaticTextRole, "AXLink", kAXImageRole, kAXGroupRole].contains($0) }) {
+                for (child, r) in zip(children, roles) where r == kAXStaticTextRole { candidates.append((child, page)) }
+            }
+            queue += children.map { ($0, page) }
+        }
+        var nodes = 0, paragraphLonger = 0, climbLonger = 0
+        var costs: [Int] = []
+        for (node, page) in candidates {
+            guard let range: CFTypeRef = SelectionReader.parameterized(page, "AXTextMarkerRangeForUIElement", node), CFGetTypeID(range) == AXTextMarkerRangeGetTypeID(),
+                  let text: String = SelectionReader.parameterized(page, "AXStringForTextMarkerRange", range), !text.isEmpty else { continue }
+            let start = AXTextMarkerRangeCopyStartMarker(range as! AXTextMarkerRange)
+            guard let around: CFTypeRef = SelectionReader.parameterized(page, "AXParagraphTextMarkerRangeForTextMarker", start), CFGetTypeID(around) == AXTextMarkerRangeGetTypeID(),
+                  let paragraph: String = SelectionReader.parameterized(page, "AXStringForTextMarkerRange", around) else { continue }
+            nodes += 1
+            if paragraph.count > text.count { paragraphLonger += 1 }
+            let before = AXSession.callsMade
+            let block = SelectionReader.climb(page, from: start, selected: String(text.prefix(2)), paragraph: paragraph) { AXSession.callsMade - before >= AXSession.callBudget }
+            costs.append(AXSession.callsMade - before)
+            if let block, block.passage.count > text.count { climbLonger += 1 }
+        }
+        costs.sort()
+        return "\(nodes) text nodes beside other inline nodes | the browser's paragraph longer than the node: \(paragraphLonger) | "
+            + "the climb's passage longer than the node: \(climbLonger) | calls a climb: median \(costs.isEmpty ? 0 : costs[costs.count / 2]), most \(costs.last ?? 0)"
     }
 
     // MARK: Off the main thread
@@ -459,4 +547,162 @@ private final class FakeHost: NSView {
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .group }
     override func accessibilityChildren() -> [Any]? { top.map { [$0] } ?? [] }
+}
+
+/// A web page as a Chromium app describes it (report 07 §2.1): every element answers through
+/// the page's markers, and the "paragraph" at a marker is the one text node it is in.
+private final class FakePage {
+    indirect enum Node {
+        case text(String)
+        /// Bold, a link, a mention, a wrapper: its children run on in the same line.
+        case inline([Node])
+        /// A paragraph, a row, a list item: a line break before and after it.
+        case block([Node])
+        /// A line break inside a block.
+        case br
+    }
+
+    let label: String
+    /// What the reader is told the app is; nil for an app it has no reason to think is Chromium.
+    var appID: String? = "org.chromium.Chromium"
+    let root = Fake(role: "AXWebArea")
+    var startRole = "AXWebArea"
+    private let document = NSMutableString()
+    private var spans: [ObjectIdentifier: NSRange] = [:]
+    private var leaves: [(element: Fake, range: NSRange)] = []
+    private var selection: NSRange?
+    /// A marker at the very start of a text node belongs to the node before it (00-known #3).
+    private var startsGoBack = false
+
+    /// `selected` is the `occurrence`th copy of that text in the page. The reader starts from
+    /// the page's element, or with `focusOnText` from a text node's parent, deep in the page.
+    init(_ label: String, _ nodes: [Node], select selected: String, occurrence: Int = 0, focusOnText: Bool = false, startsGoBack: Bool = false) {
+        self.label = label
+        self.startsGoBack = startsGoBack
+        spans[ObjectIdentifier(root)] = fill(root, nodes)
+        var from = 0
+        for _ in 0...occurrence {
+            let found = document.range(of: selected, options: [], range: NSRange(location: from, length: document.length - from))
+            guard found.location != NSNotFound else { break }
+            selection = found
+            from = found.location + 1
+        }
+        let start = focusOnText ? (leaf(at: selection?.location ?? 0)?.parent as? Fake ?? root) : root
+        startRole = start.role
+        start.values["AXIdentifier"] = { "start" }
+
+        root.values["AXSelectedTextMarkerRange"] = { [unowned self] in self.selection.map(self.markers) }
+        root.asked["AXStringForTextMarkerRange"] = { [unowned self] in self.range($0).map(self.document.substring(with:)) }
+        for name in ["AXParagraphTextMarkerRangeForTextMarker", "AXLineTextMarkerRangeForTextMarker"] {
+            root.asked[name] = { [unowned self] in self.offset($0).flatMap(self.leaf(at:)).flatMap { self.spans[ObjectIdentifier($0)] }.map(self.markers) }
+        }
+        root.asked["AXUIElementForTextMarker"] = { [unowned self] in self.offset($0).flatMap(self.leaf(at:)) }
+        root.asked["AXTextMarkerRangeForUIElement"] = { [unowned self] in ($0 as? Fake).flatMap { self.spans[ObjectIdentifier($0)] }.map(self.markers) }
+    }
+
+    /// Adds `nodes` under `parent`; returns the part of the document they are.
+    private func fill(_ parent: Fake, _ nodes: [Node]) -> NSRange {
+        let lo = document.length
+        var lastWasBlock = false
+        for (i, node) in nodes.enumerated() {
+            var isBlock = false
+            if case .block = node { isBlock = true }
+            if i > 0, isBlock || lastWasBlock { document.append("\n") }
+            lastWasBlock = isBlock
+            switch node {
+            case .br: document.append("\n")
+            case .text(let text):
+                let element = Fake(role: kAXStaticTextRole, parent: parent)
+                let range = NSRange(location: document.length, length: (text as NSString).length)
+                document.append(text)
+                spans[ObjectIdentifier(element)] = range
+                leaves.append((element, range))
+                parent.children.append(element)
+            case .inline(let children), .block(let children):
+                let element = Fake(role: kAXGroupRole, parent: parent)
+                parent.children.append(element)
+                spans[ObjectIdentifier(element)] = fill(element, children)
+            }
+        }
+        return NSRange(location: lo, length: document.length - lo)
+    }
+
+    private func leaf(at offset: Int) -> Fake? {
+        // (The line break between two blocks is one character.)
+        if startsGoBack, let before = leaves.last(where: { $0.range.location < offset && offset <= NSMaxRange($0.range) + 1 }) { return before.element }
+        return (leaves.first { NSLocationInRange(offset, $0.range) } ?? leaves.first { $0.range.location >= offset } ?? leaves.last)?.element
+    }
+
+    // Markers hold an offset into the document.
+    private func marker(_ offset: Int) -> AXTextMarker {
+        var value = Int32(offset)
+        return withUnsafeBytes(of: &value) { AXTextMarkerCreate(kCFAllocatorDefault, $0.bindMemory(to: UInt8.self).baseAddress!, 4) }
+    }
+    private func markers(_ range: NSRange) -> AXTextMarkerRange {
+        AXTextMarkerRangeCreate(kCFAllocatorDefault, marker(range.location), marker(NSMaxRange(range)))
+    }
+    private func offset(_ marker: Any) -> Int? {
+        let value = marker as CFTypeRef
+        guard CFGetTypeID(value) == AXTextMarkerGetTypeID() else { return nil }
+        let m = value as! AXTextMarker
+        guard AXTextMarkerGetLength(m) == 4 else { return nil }
+        return Int(UnsafeRawPointer(AXTextMarkerGetBytePtr(m)).loadUnaligned(as: Int32.self))
+    }
+    private func range(_ markers: Any) -> NSRange? {
+        let value = markers as CFTypeRef
+        guard CFGetTypeID(value) == AXTextMarkerRangeGetTypeID() else { return nil }
+        let r = value as! AXTextMarkerRange
+        guard let lo = offset(AXTextMarkerRangeCopyStartMarker(r)), let hi = offset(AXTextMarkerRangeCopyEndMarker(r)),
+              lo <= hi, hi <= document.length else { return nil }
+        return NSRange(location: lo, length: hi - lo)
+    }
+
+    /// A page with a little of each shape, for the inline probe.
+    static var mixed: FakePage {
+        FakePage("mixed", [
+            .block([.text("第一段在这里。")]),
+            .block([.text("我今天去"), .inline([.text("图书馆")]), .text("看书，然后"), .inline([.text("回家")]), .text("吃饭。")]),
+            .block([.block([.text("第一条")]), .block([.text("他工作很"), .inline([.text("努力")]), .text("，所以升职了。")])]),
+            .block([.inline([.text("北京")]), .text("是"), .inline([.text("中华人民共和国")]), .text("的"), .inline([.text("首都")]), .text("。")]),
+            .block([.block([.text("小王")]), .block([.text("今天 12:31")]), .block([.inline([.text("@小李")]), .text(" 好的，"), .inline([.text("火锅")]), .text("我来订，你带饮料")])]),
+        ], select: "图书馆")
+    }
+
+    /// Pages in the shapes report 07 describes.
+    static var cases: [FakePage] {
+        let before = Node.block([.text("第一段在这里。")]), after = Node.block([.text("第二段从这里开始，后面还有很多字。")])
+        // <p>我今天去<b>图书馆</b>看书，然后<a>回家</a>吃饭。</p>, the page WebKit is read on above.
+        var sentence: Node { .block([.text("我今天去"), .inline([.text("图书馆")]), .text("看书，然后"), .inline([.text("回家")]), .text("吃饭。")]) }
+        let unknown = FakePage("the bold word, in an app not known to be Chromium", [before, sentence, after], select: "图书馆")
+        unknown.appID = nil
+        // A chat: each row a name, a time and a message. The first message is one text node
+        // inside three wrappers (Discord's measured 7, 7, 7, 7, 84); the second has a mention.
+        var chat: [Node] {
+            [.block([.block([.text("小李")]), .block([.text("今天 12:30")]), .block([.inline([.inline([.inline([.text("明天一起吃火锅")])])])])]),
+             .block([.block([.text("小王")]), .block([.text("今天 12:31")]),
+                     .block([.inline([.text("@小李")]), .text(" 好的，"), .inline([.text("火锅")]), .text("我来订，你带饮料")])])]
+        }
+        return [
+            FakePage("a bold word (a whole inline node)", [before, sentence, after], select: "图书馆"),
+            FakePage("a word in the text after the bold", [before, sentence, after], select: "看书"),
+            FakePage("a link's word", [before, sentence, after], select: "回家"),
+            FakePage("across the bold's edge", [before, sentence, after], select: "去图书馆看"),
+            FakePage("the focus on an element deep in the page", [before, sentence, after], select: "回家", focusOnText: true),
+            unknown,
+            FakePage("the start of a paragraph, which the browser places in the one before", [before, after], select: "第二", startsGoBack: true),
+            FakePage("a selection over two paragraphs", [before, sentence, after], select: "吃饭。\n第二段"),
+            FakePage("a bold word in a list item", [.block([.block([.text("第一条")]), .block([.text("他工作很"), .inline([.text("努力")]), .text("，所以升职了。")]),
+                                                         .block([.text("第三条")])])], select: "努力"),
+            FakePage("a link every few words", [.block([.text("条目")]), .block([.inline([.block([.inline([.text("北京")]), .text("是"), .inline([.text("中华人民共和国")]),
+                                                                                      .text("的"), .inline([.text("首都")]), .text("。")])])]),
+                                                 .block([.text("参见")])], select: "首都"),
+            FakePage("a chat message that is one text node", chat, select: "火锅"),
+            FakePage("a chat message with a mention", chat, select: "饮料"),
+            FakePage("the second of two 火锅 in a chat", chat, select: "火锅", occurrence: 1),
+            FakePage("lines in one block, the same words on two of them", [.block([.text("这一行有字。"), .br, .text("这一行有"), .inline([.text("粗体字")]),
+                                                                              .text("和别的。"), .br, .text("下一行。")])], select: "一行", occurrence: 1),
+            FakePage("nine wrappers before the paragraph: the climb stops at eight", [.block([.text("前面"), .inline([.inline([.inline([.inline([.inline([.inline([.inline([.inline([
+                .inline([.text("很深")])])])])])])])])]), .text("的地方。")])], select: "很深"),
+        ]
+    }
 }

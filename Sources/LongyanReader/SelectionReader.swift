@@ -138,6 +138,10 @@ final class AXSession {
     /// The pass has used its budget: nothing more that costs more than a call.
     var spent: Bool { outOfTime || calls >= Self.callBudget }
 
+    /// Whether the app draws its pages with Chromium, where a marker's "paragraph" is one text
+    /// node and the reader climbs to the block (`SelectionReader.climb`).
+    private(set) lazy var chromium: Bool = SelectionReader.isChromium(app, id: appID)
+
     /// The focused element's selected text, asked once: two sources read it.
     private(set) lazy var selectedText: String? = focused.flatMap { SelectionReader.attribute($0, kAXSelectedTextAttribute) }
 
@@ -215,7 +219,8 @@ enum SelectionReader {
 
     /// The sources that read a selection, in order. All start from the focused element; the
     /// selected text alone is the last of them, so it can't stand in for the PDF's sentence.
-    /// (3c puts `pointed` first and `window` after `focused`.)
+    /// (3c puts `pointed` first and `window` after `focused`.) The Chromium climb is not a
+    /// source of its own: it is a step inside a marker read, which then reports `.climb`.
     private static func selectionSources(_ ax: AXSession) -> [any TextSource] {
         var sources: [any TextSource] = [FocusedSource()]
         if ax.appID == "com.apple.Preview" { sources.append(PDFSource()) }
@@ -427,6 +432,22 @@ enum SelectionReader {
         "com.operasoftware.Opera",
     ]
     static let iWork: Set<String> = ["com.apple.Pages", "com.apple.Keynote", "com.apple.Numbers"]
+
+    /// Whether the app is a Chromium browser or is built on Chromium (Electron: Discord, Claude,
+    /// Notion, Slack; CEF: Spotify). By its bundle, so it costs no Accessibility call: a listed
+    /// browser, or a renderer helper or the framework itself among its frameworks. Asked once
+    /// per process.
+    private static var chromiumPIDs: [pid_t: Bool] = [:]
+    static func isChromium(_ app: NSRunningApplication?, id: String?) -> Bool {
+        if let id, chromiumBrowsers.contains(id) { return true }
+        guard let app, id == app.bundleIdentifier else { return false }
+        if let known = chromiumPIDs[app.processIdentifier] { return known }
+        let frameworks = app.bundleURL.map { $0.appendingPathComponent("Contents/Frameworks").path }
+        let names = frameworks.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0) } ?? []
+        let found = names.contains { $0 == "Electron Framework.framework" || $0 == "Chromium Embedded Framework.framework" || $0.hasSuffix(" Helper (Renderer).app") }
+        chromiumPIDs[app.processIdentifier] = found
+        return found
+    }
     static func prepare(_ app: NSRunningApplication) {
         guard AXIsProcessTrusted() else { return }
         let element = AXUIElementCreateApplication(app.processIdentifier)
@@ -531,14 +552,55 @@ enum SelectionReader {
                 break
             }
         }
+        var passage = Array(passageText)
+        var source = ReadOrigin.Source.focused
+        // In Chromium that paragraph is the one text node the selection starts in; and
+        // anywhere it can fail to hold the selection. Then the sentence is further up.
+        if ax.chromium || context == .none, !ax.spent, let block = climb(e, from: start, selected: selected, paragraph: passageText, spent: { ax.spent }) {
+            passage = block.passage
+            lo = block.range.lowerBound
+            context = .block
+            source = .climb
+        }
         var bounds: CGRect?
         if let b: AXValue = parameterized(e, "AXBoundsForTextMarkerRange", range) {
             var r = CGRect.zero
             if AXValueGetValue(b, .cgRect, &r) { bounds = r }
         }
-        note("web: \(selected.count) chars selected, context \(passageText.count)")
-        return .found(Selection(passage: Array(passageText), range: lo..<(lo + selected.count), bounds: bounds,
-                                origin: ReadOrigin(source: .focused, context: context, app: ax.app?.localizedName)))
+        note("web: \(selected.count) chars selected, context \(passage.count)")
+        return .found(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds,
+                                origin: ReadOrigin(source: source, context: context, app: ax.app?.localizedName)))
+    }
+
+    /// The Chromium climb (report 07 §2.1). Chromium's "paragraph" at a marker never leaves
+    /// the text node the marker is in, so a bold word, a link, a mention or an emoji cuts the
+    /// sentence, and a word that is itself bold or a link comes back alone. From the element
+    /// at the selection's start this reads each parent's text, up to `Passages.climbLevels`
+    /// of them, stopping at the first with a line break (it holds several paragraphs or rows)
+    /// and when the pass has spent its budget. `Passages.block` chooses among them.
+    ///
+    /// Three calls a level, and one for the chosen level's text before the selection. Nil when
+    /// nothing above gives more than `paragraph` does.
+    static func climb(_ page: AXUIElement, from start: AXTextMarker, selected: String, paragraph: String, spent: () -> Bool) -> Passages.Block? {
+        guard var element: AXUIElement = parameterized(page, "AXUIElementForTextMarker", start) else { note("climb: no element at the selection"); return nil }
+        var levels = [paragraph]
+        var starts: [AXTextMarker] = []
+        while starts.count < Passages.climbLevels, !spent() {
+            guard let parent: AXUIElement = attribute(element, kAXParentAttribute),
+                  let range: CFTypeRef = parameterized(page, "AXTextMarkerRangeForUIElement", parent), CFGetTypeID(range) == AXTextMarkerRangeGetTypeID(),
+                  let text: String = parameterized(page, "AXStringForTextMarkerRange", range) else { break }
+            levels.append(text)
+            starts.append(AXTextMarkerRangeCopyStartMarker(range as! AXTextMarkerRange))
+            if Passages.endsClimb(text) { break }
+            element = parent
+        }
+        let block = Passages.block(levels: levels, selected: selected) { level in
+            // The text from that element's start to the selection's says which copy was selected.
+            let before = AXTextMarkerRangeCreate(kCFAllocatorDefault, starts[level - 1], start)
+            return (parameterized(page, "AXStringForTextMarkerRange", before) as String?)?.count
+        }
+        note("climb: \(starts.count) levels, " + (block.map { "level \($0.level)" } ?? "nothing more"))
+        return block
     }
 
     // MARK: Preview PDFs

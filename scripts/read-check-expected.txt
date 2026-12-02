@@ -1,3 +1,27 @@
+== the block chooser: passed
+  ok    a bold word: the paragraph, not the word alone
+  ok    a word after the bold: the whole sentence, not the piece between the bold and the link
+  ok    a link's word
+  ok    a selection across the bold's edge: the node at its start doesn't hold it, the paragraph does
+  ok    a link every few words, and a wrapper that repeats the paragraph: the outermost without a line break
+  ok    a bold word in a list item
+  ok    a message that is one text node: its row adds nothing on its line, so nothing changes
+  ok    a message with a mention: the message, without the name and the time
+  ok    the first element that adds anything already has line breaks: the line that holds the selection
+  ok    a row that puts the name, the time and the message on one line is taken whole (the sentence is cut later)
+  ok    the same words on two lines: the count of characters before says which
+  ok    with no count, the first
+  ok    the second of two 打 in one block
+  ok    Windows line breaks
+  ok    the browser gave the paragraph before: the line that does hold the selection
+  ok    a selection over two paragraphs: both, and no more
+  ok    wrappers that all repeat the word: nothing changes
+  ok    no levels above the paragraph
+  ok    the paragraph is already the block (WebKit): nothing changes
+  ok    the selection is in none of the levels
+  ok    an empty selection
+  ok    a block of 5,111 characters with no line break: 2,000 kept, the selection in the middle
+  ok    the climb ends at a line break or past 2,000 characters, not at a sentence
 == text view: a word in its sentence
 selection: 他靠【关系】找到了工作。我等一下再给你打电话，好吗？
   2 of 24 characters, source focused, context block, bounds none, app LongyanReader
@@ -115,19 +139,101 @@ selection: 这是一个很长的句子，它会在窄窄的栏里【换行】，
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 46 | bounds dropped
   steps: focused:found | 8 calls | trigger eye
 == web: two paragraphs
-selection: 【面还有很多字。⏎⏎打车去机】
-  13 of 13 characters, source focused, context none, bounds none, app LongyanReader
-  notes: focused AXWebArea in LongyanReader | web: 13 chars selected, context 13 | bounds dropped
-  steps: focused:found | 11 calls | trigger eye
+selection: 第二段从这里开始，后【面还有很多字。⏎⏎打车去机】场要一个小时。他打电话说不来了。
+  13 of 39 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 2 | web: 13 chars selected, context 39 | bounds dropped
+  steps: climb:found | 19 calls | trigger eye
 == web: nothing selected
 unreadable, may be text
   notes: focused AXWebArea in LongyanReader | web: no text-marker selection
   steps: focused:noSelection selectedOnly:noSelection | 16 calls | trigger -
+== web, read as Chromium is: a word in the text after the bold
+selection: 我今天去图书馆【看书】，然后回家吃饭。
+  2 of 17 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, nothing more | web: 2 chars selected, context 17 | bounds dropped
+  steps: focused:found | 16 calls | trigger eye
 == web: in a text field
 selection: 我想喝【咖啡】再走
   2 of 7 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXTextField in LongyanReader | web: 2 chars selected, context 7 | bounds dropped
   steps: focused:found | 8 calls | trigger eye
+== chromium: a bold word (a whole inline node)
+selection: 我今天去【图书馆】看书，然后回家吃饭。
+  3 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 3 levels, level 2 | web: 3 chars selected, context 17
+  steps: climb:found | 19 calls | trigger eye
+== chromium: a word in the text after the bold
+selection: 我今天去图书馆【看书】，然后回家吃饭。
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 1 | web: 2 chars selected, context 17
+  steps: climb:found | 16 calls | trigger eye
+== chromium: a link's word
+selection: 我今天去图书馆看书，然后【回家】吃饭。
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 3 levels, level 2 | web: 2 chars selected, context 17
+  steps: climb:found | 19 calls | trigger eye
+== chromium: across the bold's edge
+selection: 我今天【去图书馆看】书，然后回家吃饭。
+  5 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 1 | web: 5 chars selected, context 17
+  steps: climb:found | 19 calls | trigger eye
+== chromium: the focus on an element deep in the page
+selection: 我今天去图书馆看书，然后【回家】吃饭。
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | climb: 3 levels, level 2 | web: 2 chars selected, context 17
+  steps: climb:found | 23 calls | trigger eye
+== chromium: the bold word, in an app not known to be Chromium
+selection: 【图书馆】
+  3 of 3 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | web: 3 chars selected, context 3
+  steps: focused:found | 8 calls | trigger eye
+== chromium: the start of a paragraph, which the browser places in the one before
+selection: 【第二】段从这里开始，后面还有很多字。
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 2 | web: 2 chars selected, context 17
+  steps: climb:found | 19 calls | trigger eye
+== chromium: a selection over two paragraphs
+selection: 我今天去图书馆看书，然后回家【吃饭。⏎第二段】从这里开始，后面还有很多字。
+  7 of 35 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 2 | web: 7 chars selected, context 35
+  steps: climb:found | 19 calls | trigger eye
+== chromium: a bold word in a list item
+selection: 他工作很【努力】，所以升职了。
+  2 of 13 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 3 levels, level 2 | web: 2 chars selected, context 13
+  steps: climb:found | 19 calls | trigger eye
+== chromium: a link every few words
+selection: 北京是中华人民共和国的【首都】。
+  2 of 14 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 5 levels, level 4 | web: 2 chars selected, context 14
+  steps: climb:found | 25 calls | trigger eye
+== chromium: a chat message that is one text node
+selection: 明天一起吃【火锅】
+  2 of 7 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 5 levels, nothing more | web: 2 chars selected, context 7
+  steps: focused:found | 25 calls | trigger eye
+== chromium: a chat message with a mention
+selection: @小李 好的，火锅我来订，你带【饮料】
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 1 | web: 2 chars selected, context 17
+  steps: climb:found | 16 calls | trigger eye
+== chromium: the second of two 火锅 in a chat
+selection: @小李 好的，【火锅】我来订，你带饮料
+  2 of 17 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 3 levels, level 2 | web: 2 chars selected, context 17
+  steps: climb:found | 19 calls | trigger eye
+== chromium: lines in one block, the same words on two of them
+selection: 这【一行】有粗体字和别的。
+  2 of 11 characters, source climb, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 1 levels, level 1 | web: 2 chars selected, context 11
+  steps: climb:found | 13 calls | trigger eye
+== chromium: nine wrappers before the paragraph: the climb stops at eight
+selection: 【很深】
+  2 of 2 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 8 levels, nothing more | web: 2 chars selected, context 2
+  steps: focused:found | 33 calls | trigger eye
+== chromium: the inline probe on a stand-in page
+  10 text nodes beside other inline nodes | the browser's paragraph longer than the node: 0 | the climb's passage longer than the node: 10 | calls a climb: median 8, most 8
 == shortcut: a word in its sentence
 selection: 他靠【关系】找到了工作。我等一下再给你打电话，好吗？
   2 of 24 characters, source focused, context block, bounds none, app LongyanReader
