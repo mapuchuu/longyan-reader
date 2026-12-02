@@ -107,7 +107,7 @@ enum CardWorkCheck {
                     if !opening.modelReady { CardWork.shared.claimNothing(context) }
                     cancelCardWork()
                     if let pick { cardTasks.append(pick) }
-                    if pick == nil { print("  card \(n): \(context.word), nothing to ask") }
+                    if pick == nil { print("  card \(n): \(context.word), nothing to ask: \(opening.state.choice.map { "sense \($0.senseNumber)" } ?? "no sense chosen")") }
                     follow = Task {
                         if let pick {
                             do { print("  card \(n): \(context.word) = \(try await pick.value.senseNumber) (\(since()))") }

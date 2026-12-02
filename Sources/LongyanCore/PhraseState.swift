@@ -178,7 +178,6 @@ package final class PhraseState {
                         onPick: @MainActor (Int, SenseChoice) -> Void = { _, _ in },
                         onMiss: @MainActor (Int, String) -> Void = { _, _ in },
                         onGiveUp: @MainActor () -> Void = {}) async -> [Int: SenseChoice] {
-        guard SenseChooser.canChoose else { return [:] }
         var out: [Int: SenseChoice] = [:]
         var noFit: Set<Int> = []
         let position = Dictionary(tokens.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -195,6 +194,8 @@ package final class PhraseState {
             case .noSenses, .grammar, .only, .alone: break
             }
         }
+        // Cues and rules need no model; the rest does.
+        guard SenseChooser.canChoose else { return out }
         // The words of the requests made this time: the ones that get a pick or a reason.
         var asked: [PhraseToken] = []
         /// Words whose pick came before their request ended.

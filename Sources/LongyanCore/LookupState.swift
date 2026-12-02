@@ -244,12 +244,14 @@ package extension LookupState {
         case .grammar: fixedLine = true   // `init` sets its line
         case .only(let choice): known = choice
         case .alone: why = .alone(origin)
-        case .rule, .ask: break
+        // A cue or a rule needs no model: with none to pick, its answer is the card's.
+        case .rule(let choice): if !SenseChooser.canChoose { known = choice }
+        case .ask: break
         }
         // The text not being Mandarin matters more than why there is no pick.
         if kind.cardLine != nil { why = .notMandarin(kind) }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.
-        if !modelReady, !fixedLine, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
+        if !modelReady, !fixedLine, known == nil, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
             senses.insert(senses.remove(at: i), at: 0)
         }
         let noPick = Phase.dictionaryOnly(inDictionary ? StatusCenter.shared.fresh.noPickLine(why) : Gloss.notInDictionary)
