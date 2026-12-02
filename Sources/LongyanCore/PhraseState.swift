@@ -119,6 +119,9 @@ package final class PhraseState {
     }
 
     @ObservationIgnored private var layoutPending = false
+    /// The card's work gave up on the reading model (a request timed out): opening a row
+    /// doesn't ask it again.
+    @ObservationIgnored private var modelGaveUp = false
     private func sync(_ prep: PhrasePrep) {
         streaming = !prep.translationDone
         if translation != prep.translation { translation = prep.translation }
@@ -129,6 +132,7 @@ package final class PhraseState {
             CardMotion.animate { choices[id] = choice }
         }
         for (id, why) in prep.misses where failures[id] == nil { failures[id] = why }
+        modelGaveUp = prep.gaveUp
         if resolving != !prep.done { CardMotion.animate { resolving = !prep.done } }
         // Streaming updates come in quickly; resize the card at most every 80 ms.
         guard !layoutPending else { return }
@@ -164,10 +168,16 @@ package final class PhraseState {
     /// made when its first word is in `rows`. So a row's pick doesn't depend on how many rows
     /// were asked for (which words share a request moves picks), no request is made twice,
     /// and the last request may pick a few words past the rows.
+    /// The reading model is given up on for the card once a request of it has timed out: the
+    /// requests after it would wait as long again, each on its own clock. `asking` false: an
+    /// earlier request of the card's timed out (its translation, or the rows before), so
+    /// nothing is asked and the rows say the model didn't answer. A timeout here calls
+    /// `onGiveUp`, and the rows still to come say the same.
     package static func resolve(_ tokens: [PhraseToken], in passage: [Character], dict: CEDict, translation: String? = nil,
-                        rows: Range<Int>? = nil,
+                        rows: Range<Int>? = nil, asking: Bool = true,
                         onPick: @MainActor (Int, SenseChoice) -> Void = { _, _ in },
-                        onMiss: @MainActor (Int, String) -> Void = { _, _ in }) async -> [Int: SenseChoice] {
+                        onMiss: @MainActor (Int, String) -> Void = { _, _ in },
+                        onGiveUp: @MainActor () -> Void = {}) async -> [Int: SenseChoice] {
         guard SenseChooser.canChoose else { return [:] }
         var out: [Int: SenseChoice] = [:]
         var noFit: Set<Int> = []
@@ -187,9 +197,11 @@ package final class PhraseState {
         }
         // The words of the requests made this time: the ones that get a pick or a reason.
         var asked: [PhraseToken] = []
-        func reportMisses() {
+        /// Words whose pick came before their request ended.
+        var streamed: Set<Int> = []
+        func reportMisses(_ why: AppStatus.NoPick = .unanswered) {
             let status = StatusCenter.shared.fresh
-            for t in asked where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .unanswered)) }
+            for t in asked where out[t.id] == nil && !streamed.contains(t.id) { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : why)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -222,15 +234,23 @@ package final class PhraseState {
             // Nothing of these rows starts a request: their words were asked with earlier rows.
             if chunks.isEmpty { return out }
             asked = chunks.flatMap { $0 }
+            guard asking else { reportMisses(.timedOut); return out }
             var answered = false
             for chunk in chunks {
                 let lists = chunk.map { (word: $0.text, senses: dict.senses(for: $0.text).forModel) }
                 func choice(_ i: Int, _ n: Int) -> SenseChoice {
                     SenseChoice(senseNumber: n, meaningHere: headlineGloss(lists[i].senses[n - 1]))
                 }
-                guard let picks = try? await LocalModel.chooseAll(passage: sentence, selectionMarked: selectionMarked, words: lists,
-                                                                  onPick: { i, n in onPick(chunk[i].id, choice(i, n)) })
-                else { continue }
+                let picks: [Int?]
+                do {
+                    picks = try await LocalModel.chooseAll(passage: sentence, selectionMarked: selectionMarked, words: lists,
+                                                           onPick: { i, n in streamed.insert(chunk[i].id); onPick(chunk[i].id, choice(i, n)) })
+                } catch is LocalModel.TimedOut {
+                    // No request after this one, nor a word at a time: the rows not picked say why.
+                    onGiveUp()
+                    reportMisses(.timedOut)
+                    return out
+                } catch { continue }
                 answered = true
                 for (i, n) in picks.enumerated() {
                     if let n { out[chunk[i].id] = choice(i, n) } else { noFit.insert(chunk[i].id) }
@@ -377,7 +397,7 @@ package final class PhraseState {
     package func toggle(_ token: PhraseToken) {
         expanded = expanded == token.id ? nil : token.id
         defer { onLayoutChange() }
-        guard expanded == token.id, !resolving, choices[token.id] == nil, !choosing.contains(token.id),
+        guard expanded == token.id, !resolving, !modelGaveUp, choices[token.id] == nil, !choosing.contains(token.id),
               let list = senses[token.id], SenseChooser.canChoose, selection.origin.kind.picksMeanings else { return }
         // A cue's answer comes back from `choose` without a model call, as before. The position
         // rules aren't asked here (no `tokens`): `resolve` has applied them already.
@@ -433,6 +453,8 @@ package final class PhrasePrep {
     private(set) var picks: [Int: SenseChoice] = [:]
     /// Words left without a pick, with why.
     private(set) var misses: [Int: String] = [:]
+    /// A request of this card's timed out: nothing more is asked of the model for it.
+    package private(set) var gaveUp = false
     package private(set) var done = false
     package private(set) var translationMs = 0
     /// Called after every piece of progress.
@@ -464,8 +486,15 @@ package final class PhrasePrep {
         let started = Date()
         // The local model translates slang and idioms far better than Apple's translator;
         // Apple's is the fallback when Ollama isn't running.
-        if await LocalModel.isAvailable(),
-           let t = try? await LocalModel.translate(selection.text, context: Segmenter.translationContext(for: selection.range, in: selection.passage), dict: dict, partial: { [weak self] in self?.translation = $0; self?.onChange() }) {
+        var asked: String?
+        if await LocalModel.isAvailable() {
+            do {
+                asked = try await LocalModel.translate(selection.text, context: Segmenter.translationContext(for: selection.range, in: selection.passage), dict: dict, partial: { [weak self] in self?.translation = $0; self?.onChange() })
+            } catch is LocalModel.TimedOut {
+                gaveUp = true   // the system's translator below; the rows aren't asked
+            } catch {}
+        }
+        if let t = asked {
             translation = t
         } else if Task.isCancelled {
             return   // a newer selection replaced this one: no second translation
@@ -486,13 +515,13 @@ package final class PhrasePrep {
     /// Asks about the words of `rows`, then says the work is done unless more has been asked
     /// for since.
     private func pick(rows asked: Range<Int>) async {
-        _ = await PhraseState.resolve(tokens, in: passage, dict: dict, translation: translation, rows: asked, onPick: { [weak self] id, choice in
+        _ = await PhraseState.resolve(tokens, in: passage, dict: dict, translation: translation, rows: asked, asking: !gaveUp, onPick: { [weak self] id, choice in
             self?.picks[id] = choice
             self?.onChange()
         }, onMiss: { [weak self] id, why in
             self?.misses[id] = why
             self?.onChange()
-        })
+        }, onGiveUp: { [weak self] in self?.gaveUp = true })
         guard asked.upperBound == rows.upperBound else { return }
         done = true
         onChange()

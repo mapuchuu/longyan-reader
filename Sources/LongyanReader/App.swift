@@ -881,7 +881,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 record["ms"] = Int(Date().timeIntervalSince(started) * 1000)
                 await relayout()
             }
-            if let partPick, !Task.isCancelled {
+            if let partPick, !Task.isCancelled, !state.modelGaveUp {
                 // Kept as the word's prepared answer, so opening the word doesn't ask again.
                 let task = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
                 CardWork.shared.keepForLater(partPick.context, task)

@@ -110,9 +110,9 @@ enum CardWorkCheck {
                         if let pick {
                             do { print("  card \(n): \(context.word) = \(try await pick.value.senseNumber) (\(since()))") }
                             catch is CancellationError { print("  card \(n): \(context.word), stopped"); return }
-                            catch { print("  card \(n): \(context.word), no answer (\(since()))") }
+                            catch { opening.state.pickFailed(error); print("  card \(n): \(context.word), no answer (\(since())): \(opening.state.phase)") }
                         }
-                        if let part = opening.partPick, !Task.isCancelled {
+                        if let part = opening.partPick, !Task.isCancelled, !opening.state.modelGaveUp {
                             let task = Task { try await SenseChooser.choose(for: part.context, senses: part.senses) }
                             CardWork.shared.keepForLater(part.context, task)
                             cardTasks.append(task)

@@ -110,6 +110,8 @@ package enum SenseChooser {
                 return choice
             } catch let e as NoSenseFits {
                 throw e   // the model read the sentence and nothing fit: don't guess another way
+            } catch let e as LocalModel.TimedOut {
+                throw e   // the card has waited as long as it waits: it stops here and says so
             } catch {}    // not answering: fall back below
         }
         fallbackLock.withLock { _fallbacks += 1 }

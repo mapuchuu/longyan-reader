@@ -37,6 +37,8 @@ package final class LookupState {
 
     /// Set once the reader picks a meaning; a model answer arriving later doesn't replace it.
     package private(set) var userPicked = false
+    /// The card's pick timed out (`pickFailed`): nothing more is asked of the model for it.
+    package internal(set) var modelGaveUp = false
     /// The model's own answer, kept so the reader can go back to it.
     package var suggested: SenseChoice?
     /// Called when the reader changes the meaning (for History).
@@ -287,9 +289,12 @@ package extension LookupState {
 
     /// The model couldn't pick: the card stays in dictionary order and says why, in the
     /// status's words. The error's own text goes no further than here.
+    /// A timed-out pick also ends the card's model work: its "part of" pick isn't asked.
     func pickFailed(_ error: Error) {
         let status = StatusCenter.shared.fresh
-        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit)) : .failed(status.noPickLine(.unanswered))
+        modelGaveUp = error is LocalModel.TimedOut
+        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit))
+            : .failed(status.noPickLine(modelGaveUp ? .timedOut : .unanswered))
     }
 
     /// The meaning of the word a lone character belongs to arrived (`Opening.partPick`).
