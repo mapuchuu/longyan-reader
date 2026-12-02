@@ -61,7 +61,6 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
     let modelPath = model.map { String(cString: $0) }
     onMain {
         callback = cb
-        CardWork.shared.habits = .bridge
         LocalModel.ollamaAllowed = false
         // The core reads its data files from Resources/ under the working directory when it
         // isn't in an app bundle.
@@ -113,7 +112,7 @@ private func readAllowSlow() {
 }
 
 /// Starts loading the model, so a lookup that follows soon doesn't wait: call it when the
-/// shortcut is pressed or text is selected.
+/// shortcut is pressed. (The selection button's load is `ly_prepare2`'s to decide.)
 @_cdecl("ly_warm_up")
 public func ly_warm_up() { LocalModel.warmUp() }
 
@@ -183,9 +182,12 @@ public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: In
     ly_lookup2(passage, start, end, nil)
 }
 
-/// Starts the work of a card for `passage`'s text from `start` to `end` before the reader
-/// asks for it: call it when the selection button appears. Sends no events; a ly_lookup2 of the
-/// same text then uses the work already started. `origin` is as for ly_lookup2.
+/// The selection button appeared for `passage`'s text from `start` to `end`: the card's work
+/// may start before the reader asks for it. Call it at once; when the model loads and the
+/// work starts (now, after the eye has stayed a moment, or at the pointer) is the core's
+/// policy. Sends no events; a ly_lookup2 of the same text then uses the work already started.
+/// `origin` is as for ly_lookup2. For a selection the app couldn't read, don't call it:
+/// nothing is loaded for one.
 @_cdecl("ly_prepare2")
 public func ly_prepare2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) {
     let text = String(cString: passage), origin = origin.map { String(cString: $0) }
@@ -242,11 +244,18 @@ private func readOrigin(_ json: String?) -> ReadOrigin {
                       tries: sent["tries"] as? Int ?? 1, readMs: sent["readMs"] as? Int ?? 0, app: sent["app"] as? String)
 }
 
-/// Stops the work ly_prepare started, when the selection button went away without a click.
-/// Work an open card is using carries on.
+/// The selection button went away without a click: the work ly_prepare started stops half a
+/// second later (the policy's `abandonAfter`), unless a lookup has taken it by then. Work an
+/// open card is using carries on.
 @_cdecl("ly_cancel_prepare")
 public func ly_cancel_prepare() {
     onMain { CardWork.shared.eyeGone() }
+}
+
+/// The pointer reached the selection button: work that was waiting for the eye to stay starts now.
+@_cdecl("ly_eye_hovered")
+public func ly_eye_hovered() {
+    onMain { CardWork.shared.eyeHovered() }
 }
 
 /// The reader picks a meaning: `token` is the phrase row's id, or -1 on a word card.

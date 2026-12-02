@@ -20,8 +20,9 @@ final class SelectionChip {
     /// Called with the read that showed the eye: its selection when it could be read, none
     /// when the app hides it (then the click falls back to copying).
     var onClick: (ReadReport?, NSRect) -> Void = { _, _ in }
-    /// Called when the button appears for a readable selection, so work can start early.
-    var onShow: (Selection) -> Void = { _ in }
+    /// Called when the button appears, with the selection when it could be read, so its
+    /// card's work can start early (`CardWork.eyeShown`). An unreadable one starts nothing.
+    var onShow: (Selection?) -> Void = { _ in }
 
     private var panel: NSPanel?
     private var pending: ReadReport?
@@ -91,8 +92,7 @@ final class SelectionChip {
         Trace.eyeShown(readable: selection != nil)
         pending = read
         shownIn = NSWorkspace.shared.frontmostApplication
-        LocalModel.warmUp()
-        if let selection { onShow(selection) }
+        onShow(selection)
         let size = Self.size
         var origin = NSPoint(x: point.x + 6, y: point.y + 6)
         if let b = selectionBounds, b.height > 0, b.height < 40 {
@@ -138,7 +138,7 @@ final class SelectionChip {
         let frame = panel?.frame.insetBy(dx: inset, dy: inset) ?? .zero
         let read = pending
         Trace.eyeClicked()
-        hide()
+        hide(clicked: true)
         onClick(read, frame)
     }
 
@@ -169,9 +169,12 @@ final class SelectionChip {
         isEnabled = false
     }
 
-    func hide() {
+    /// Takes the eye away. Unless that was its click, the work started for it is stopped
+    /// soon after (`CardWork.eyeGone`).
+    func hide(clicked: Bool = false) {
         hideWork?.cancel()
         Trace.eyeHidden()
+        if panel != nil, !clicked { CardWork.shared.eyeGone() }
         if let old = panel {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.1
@@ -220,7 +223,7 @@ struct ChipButtonView: View {
         .shadow(color: .black.opacity(snapshot ? 0 : 0.18), radius: 5, y: 2)
         .frame(width: 30, height: 30)
         .contentShape(Circle())
-        .onHover { hovering = $0 }
+        .onHover { hovering = $0; if $0 { CardWork.shared.eyeHovered() } }
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in pressed = true }
             .onEnded { _ in pressed = false; action() })

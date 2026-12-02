@@ -1,26 +1,29 @@
 import Foundation
 
 /// The work started for a selection before the reader asks for its card: a word's pick or a
-/// phrase's translation and picks, begun when the eye appears so the card is ready, or well
-/// along, at the click. One owner for both apps: it starts that work, hands it to the card
-/// that opens for the same text, and stops what no card took.
+/// phrase's translation and picks, begun while the eye is up so the card is ready, or well
+/// along, at the click. One owner for both apps: it loads the model, starts that work, hands
+/// it to the card that opens for the same text, and stops what no card took.
 ///
-/// The apps report what happened (the eye appeared, went, was clicked; a card closed) and
-/// keep the list of picks each open card is using; what to start and what to stop is decided
-/// here.
+/// The apps report what happened (the eye appeared, the pointer reached it, it went; a card
+/// opened or closed) and keep the list of picks each open card is using. What to start, when,
+/// and what to stop is decided here, from `ModelPolicy`.
 @MainActor package final class CardWork {
     package static let shared = CardWork()
-
-    /// How each app behaved when it kept its own copy of this. The two differed in four
-    /// places, marked below; until they are made one, each app keeps its own.
-    package enum Habits { case mac, bridge }
-    package var habits = Habits.mac
 
     /// The pick started for the selected word, or kept from an open card ("part of").
     private var wordPrep: (key: String, task: Task<SenseChoice, Error>)?
     private var phrasePrep: PhrasePrep?
     /// How many open cards are using each pick. A pick no card uses can be stopped.
     private var uses: [Task<SenseChoice, Error>: Int] = [:]
+
+    /// Counts each appearance and each going of the eye. A timer set for one eye does nothing
+    /// once this has moved on.
+    private var eye = 0
+    /// The selection the eye is up for, until its work has started.
+    private var waiting: (read: Selection, dict: CEDict)?
+    /// Whether the model's load has been asked for this eye.
+    private var loadAsked = false
 
     private static func key(_ context: WordInContext) -> String {
         "\(context.wordRange)|\(String(context.passage))"
@@ -33,47 +36,86 @@ import Foundation
         if wordPrep?.task == task { wordPrep = nil }
     }
 
+    /// Stops what was started for an eye and no card took.
+    private func dropPrepared() {
+        phrasePrep?.cancel()
+        phrasePrep = nil
+        dropUnused(wordPrep?.task)
+    }
+
+    /// Runs `body` after `seconds`, unless the eye has appeared or gone again by then.
+    private func after(_ seconds: TimeInterval, _ body: @escaping @MainActor (CardWork) -> Void) {
+        let now = eye
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(max(0, seconds)))
+            if self.eye == now { body(self) }
+        }
+    }
+
     // MARK: The eye
 
-    /// The eye appeared for `read`: its card's work starts. Nil when the app wouldn't say
-    /// what is selected: nothing starts.
+    /// The eye appeared for `read`. How much that is taken to mean is the policy's: the model
+    /// may load and the card's work may start now, once the eye has stayed for the dwell, or
+    /// only at the pointer. Nil when the app wouldn't say what is selected: nothing is loaded
+    /// and nothing starts.
     package func eyeShown(_ read: Selection?, dict: CEDict) {
+        eye += 1
+        waiting = nil
         guard let read else { return }
-        let selection: Selection
-        switch LookupPlan.make(read, dict: dict) {
-        case .refused: return
-        case .phrase(let s): selection = s
-        case .word(let context, _):
-            let key = Self.key(context)
-            let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose,
-                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
-            // Not an open card's own work (its "part of" pick is kept in wordPrep too).
-            dropUnused(wordPrep?.task)
-            // (1) The Mac left a phrase's work running when a word was selected after it.
-            if habits == .bridge { phrasePrep?.cancel(); phrasePrep = nil }
-            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
-            return
-        }
-        if phrasePrep?.matches(selection) == true { return }
-        // (1) And a word's when a phrase was.
-        if habits == .bridge { dropUnused(wordPrep?.task); wordPrep = nil }
-        phrasePrep?.cancel()
-        phrasePrep = PhrasePrep(selection, dict: dict)
+        waiting = (read, dict)
+        loadAsked = false
+        reach(.shown)
+        let policy = ModelPolicy.current
+        if policy.loadAt == .dwelt || policy.prepareAt == .dwelt { after(policy.dwell) { $0.reach(.dwelt) } }
     }
 
     /// The pointer is on the eye.
-    package func eyeHovered() {}
+    package func eyeHovered() { reach(.hovered) }
 
-    /// The eye went away without a click: the work started for it stops. Work an open card is
+    /// The eye went away without a click. What was started for it and no card has taken by
+    /// then stops after the policy's `abandonAfter`: the shortcut, pressed while the eye is
+    /// up, hides the eye first and asks for the card a moment later. Work an open card is
     /// using carries on.
     package func eyeGone() {
-        // (2) The Mac never stopped it.
-        guard habits == .bridge else { return }
-        dropUnused(wordPrep?.task)
-        wordPrep = nil
-        phrasePrep?.cancel()
-        phrasePrep = nil
+        eye += 1
+        waiting = nil
+        after(ModelPolicy.current.abandonAfter) { $0.dropPrepared() }
+    }
+
+    /// The reader has shown this much intent for the eye's selection: load and start what the
+    /// policy allows at it.
+    private func reach(_ intent: ModelPolicy.Intent) {
+        guard waiting != nil else { return }
+        let policy = ModelPolicy.current
+        if intent >= policy.loadAt, !loadAsked {
+            loadAsked = true
+            LocalModel.warmUp()
+        }
+        if intent >= policy.prepareAt { start() }
+    }
+
+    /// Starts the card's work for the eye's selection. Work prepared for an earlier selection
+    /// that no card took stops here: a word selected after a sentence doesn't wait behind it.
+    private func start() {
+        guard let (read, dict) = waiting else { return }
+        waiting = nil
+        switch LookupPlan.make(read, dict: dict) {
+        case .refused:
+            dropPrepared()
+        case .word(let context, _):
+            let key = Self.key(context)
+            // Already prepared, or an open card's "part of" pick, kept for this.
+            guard wordPrep?.key != key else { return }
+            dropPrepared()
+            let senses = dict.senses(for: context.word)
+            guard SenseChooser.canChoose,
+                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
+            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
+        case .phrase(let selection):
+            if phrasePrep?.matches(selection) == true { return }
+            dropPrepared()
+            phrasePrep = PhrasePrep(selection, dict: dict)
+        }
     }
 
     // MARK: A card opens
@@ -89,13 +131,12 @@ import Foundation
 
     /// A word's card opens with nothing to ask the model: prepared work stops.
     package func claimNothing(_ context: WordInContext) {
-        guard let prepared = takePrepared(context) else { return }
-        // (3) The Mac let a pick prepared for this word run on, unused.
-        if habits == .bridge { dropUnused(prepared) } else if uses[prepared] != nil { uses[prepared, default: 0] += 1 }
+        dropUnused(takePrepared(context))
     }
 
     /// The pick prepared for this word, taken out of `wordPrep`. Whatever else was prepared stops.
     private func takePrepared(_ context: WordInContext) -> Task<SenseChoice, Error>? {
+        waiting = nil
         let key = Self.key(context)
         let prepared = wordPrep.flatMap { $0.key == key ? $0.task : nil }
         let old = wordPrep?.task
@@ -110,6 +151,7 @@ import Foundation
     /// text, else new work. Work prepared for anything else stops. The card owns what it
     /// gets, and cancels it when it goes.
     package func claimPhrase(_ selection: Selection, dict: CEDict) -> PhrasePrep {
+        waiting = nil
         dropUnused(wordPrep?.task)
         wordPrep = nil
         let prep = phrasePrep.flatMap { $0.matches(selection) ? $0 : nil } ?? PhrasePrep(selection, dict: dict)
@@ -124,8 +166,7 @@ import Foundation
         uses[task, default: 0] += 1
         let old = wordPrep?.task
         wordPrep = (Self.key(context), task)
-        // (4) The Mac let a pick this one replaced run on.
-        if habits == .bridge { dropUnused(old) }
+        dropUnused(old)
     }
 
     /// A card stopped using a pick (it closed, or another replaced it): the pick stops when no

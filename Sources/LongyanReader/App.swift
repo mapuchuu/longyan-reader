@@ -924,9 +924,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Starts a card's work for a fresh selection, before the reader clicks.
-    func prepare(_ read: Selection) {
-        AnkiLink.shared.check()   // so the card knows whether to offer Add to Anki
+    /// The eye appeared: a card's work starts for a fresh selection, before the reader
+    /// clicks. `read` is nil when the app wouldn't say what is selected: nothing starts.
+    func prepare(_ read: Selection?) {
+        if read != nil { AnkiLink.shared.check() }   // so the card knows whether to offer Add to Anki
         guard let dict else { return }
         CardWork.shared.eyeShown(read, dict: dict)
     }

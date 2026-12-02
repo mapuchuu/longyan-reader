@@ -85,6 +85,9 @@ package struct ModelPolicy: Equatable, Sendable {
     package private(set) var prepareAt: Intent
     /// How long the eye must stay to count as `dwelt`, in seconds.
     package private(set) var dwell: TimeInterval
+    /// How long after the eye goes without a click the work started for it is stopped, in
+    /// seconds: long enough for the shortcut, pressed while the eye is up, to take that work.
+    package private(set) var abandonAfter: TimeInterval
     /// How long a word card waits for a pick it expects before it shows without one.
     package private(set) var wordHold: TimeInterval
     /// The longest selection (characters) that gets a card; longer ones get a hint.
@@ -124,6 +127,7 @@ package struct ModelPolicy: Equatable, Sendable {
         loadAt         = by(.shown,             .shown,             .shown,             .shown)
         prepareAt      = by(.shown,             .shown,             .dwelt,             .shown)
         dwell          = by(0,                  0,                  0.3,                0)
+        abandonAfter   = by(0.5,                0.5,                0.5,                0.5)
         wordHold       = by(0.4,                0.4,                0.4,                0.4)
         selectionLimit = by(400,                400,                400,                400)
         rowLimit       = by(24,                 24,                 24,                 24)
@@ -159,7 +163,7 @@ package struct ModelPolicy: Equatable, Sendable {
 
     /// The lines that are numbers, by name: what `number(_:)` answers and the table prints.
     private var numbers: [(name: String, value: Double)] {
-        [("dwell", dwell), ("wordHold", wordHold), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
+        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
          ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
          ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
     }

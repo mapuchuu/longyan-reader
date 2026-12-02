@@ -22,8 +22,7 @@ enum CardWorkCheck {
     @MainActor static func run(_ file: String) async throws {
         let dict = try CEDict.load()
         _ = await LocalModel.isAvailable()
-        if ProcessInfo.processInfo.environment["LONGYAN_CARDWORK_HABITS"] == "bridge" { CardWork.shared.habits = .bridge }
-        print("#card-work\t\(file)\tprofile \(MachineProfile.current.kind.rawValue)\thabits \(CardWork.shared.habits)")
+        print("#card-work\t\(file)\tprofile \(MachineProfile.current.kind.rawValue)")
 
         // The open card's work, as AppDelegate keeps it: one card at a time.
         var cardTasks: [Task<SenseChoice, Error>] = []
@@ -68,11 +67,9 @@ enum CardWorkCheck {
             switch step {
             case "eye" where f.count == 2:
                 eyes += 1
-                LocalModel.warmUp()   // as the Mac's eye does when it appears (Chip.swift)
                 CardWork.shared.eyeShown(selection(f[1]), dict: dict)
             case "eye-unreadable":
                 eyes += 1
-                LocalModel.warmUp()
                 CardWork.shared.eyeShown(nil, dict: dict)
             case "hover": CardWork.shared.eyeHovered()
             case "gone": CardWork.shared.eyeGone()

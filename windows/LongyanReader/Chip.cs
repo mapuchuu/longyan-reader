@@ -192,7 +192,6 @@ static class Chip
         var steps = System.Diagnostics.Stopwatch.StartNew();
         Hide();
         Bridge.ly_trace_on(History.IsOn ? 1 : 0); Bridge.ly_count(Bridge.Utf8(selection != null ? "eyeShown" : "eyeShownUnreadable"));
-        Bridge.ly_warm_up();
         var warmMs = steps.ElapsedMilliseconds;
         var w = Take(app);
         w.Selection = selection;
@@ -210,13 +209,13 @@ static class Chip
         // Positions only, in device pixels (UiCheck checks them): never the text.
         var bounds = selection?.Bounds is Rect b ? $"[{b.X:0.#},{b.Y:0.#},{b.Width:0.#},{b.Height:0.#}]" : "null";
         Core.Log($"{{\"event\":\"eye\",\"readable\":{(selection != null ? "true" : "false")},\"up\":[{up.X},{up.Y}],\"bounds\":{bounds},\"window\":[{left},{top},{size}],\"settle\":[{w.SettlePx.X:0.###},{w.SettlePx.Y:0.###}],\"scale\":{ScaleAt(up):0.##},\"oneLine\":{((selection?.OneLine ?? false) ? "true" : "false")},\"drawn\":[{drawn.Right?.ToString("0.#") ?? "null"},{drawn.InkMid?.ToString("0.#") ?? "null"}],\"ms\":{(at == 0 ? -1 : (long)System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds)},\"drawnMs\":{drawnMs},\"warmMs\":{warmMs},\"buildMs\":{buildMs},\"placeMs\":{placeMs},\"lag\":{lag},\"waited\":{waited}}}");
-        // The card's work starts once the eye has stayed a moment (or on hover): most selections
-        // are made to copy, and the model's work costs battery. How long is the core's policy.
-        DispatcherTimer? soon = null;
-        soon = new DispatcherTimer(TimeSpan.FromSeconds(Math.Max(0, Bridge.ly_policy(Bridge.Utf8("dwell")))), DispatcherPriority.Normal, (_, _) => { soon!.Stop(); Prepare(w); }, Dispatcher.CurrentDispatcher);
+        // The core is told at once, for a selection that was read. It loads the model and starts
+        // the card's work when its policy says: once the eye has stayed a moment, or at the pointer
+        // (most selections are made to copy, and the model's work costs battery).
+        Prepare(w);
     }
 
-    /// Starts the card's work for the eye's selection, once.
+    /// Tells the core the eye is up for this selection, once.
     internal static void Prepare(ChipWindow w)
     {
         if (shown != w || w.Prepared || w.Selection is not Selected s) return;
@@ -224,7 +223,13 @@ static class Chip
         Core.Shared.Prepare(s.Passage, s.Start, s.End, s.Origin);
     }
 
-    /// Gone without a click: the work started for it stops too.
+    /// The pointer reached the eye: the core starts the card's work now if it was still waiting.
+    internal static void Hovered(ChipWindow w)
+    {
+        if (shown == w && w.Prepared) Core.Shared.EyeHovered();
+    }
+
+    /// Gone without a click: the core stops the work started for it, half a second later.
     public static void Hide()
     {
         var w = shown;
@@ -295,7 +300,7 @@ sealed class ChipWindow : Window
     public static string Look() => $"{Theme.Dark} {Shortcut.Registered} {Shortcut.Name}";
     /// The app the selection is in (its menu's "Hide the eye in …").
     public string process, path;
-    /// Whether the card's work was started for this eye (see Chip.Prepare).
+    /// Whether the core was told of this eye (see Chip.Prepare).
     public bool Prepared;
     readonly ScaleTransform scale = new(0.6, 0.6, Target / 2, Target / 2);
     readonly Rectangle mark;
@@ -335,7 +340,7 @@ sealed class ChipWindow : Window
         // Not snapped to pixels inside: the circle and the mark keep the same centre at 125%, 150%, 175%.
         Content = new Grid { Children = { button }, RenderTransform = settle, UseLayoutRounding = false };
 
-        hit.MouseEnter += (_, _) => { Hover(true); Chip.Prepare(this); };
+        hit.MouseEnter += (_, _) => { Hover(true); Chip.Hovered(this); };
         hit.MouseLeave += (_, _) => Hover(false);
         hit.MouseLeftButtonDown += (_, e) => { pressed = true; hit.CaptureMouse(); Bounce(); e.Handled = true; };
         hit.MouseLeftButtonUp += (_, e) =>
