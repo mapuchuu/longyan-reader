@@ -25,12 +25,8 @@ package struct WordInContext {
 
     /// Where the sentence holding the word starts and ends in the passage.
     private var sentenceBounds: Range<Int> {
-        let stops: Set<Character> = ["。", "！", "？", "；", "!", "?", ";", "\n", "\r\n", "\r", "\u{2029}"]
-        var lo = wordRange.lowerBound, hi = wordRange.upperBound
-        while lo > 0, !stops.contains(passage[lo - 1]), wordRange.lowerBound - lo < 160 { lo -= 1 }
-        while hi < passage.count, !stops.contains(passage[hi]), hi - wordRange.upperBound < 160 { hi += 1 }
-        if hi < passage.count { hi += 1 }   // keep the closing punctuation
-        return lo..<hi
+        let s = Segmenter.sentence(holding: wordRange, in: passage)
+        return s.lowerBound..<(s.upperBound < passage.count ? s.upperBound + 1 : s.upperBound)   // keep the closing punctuation
     }
 
     package var sentence: String {
@@ -53,61 +49,45 @@ package struct WordInContext {
 }
 
 package enum Segmenter {
-    /// Finds the dictionary word covering `index`.
-    /// Prefers the system tokenizer's word (it reads context: 研究/生命 vs 研究生),
-    /// unless a longer dictionary entry of 4+ characters (usually an idiom) contains it.
+    /// The word a click on the character at `index` opens: the piece of the split under it, or
+    /// the phrase-card row it is part of (`Split.target`). It has no rules of its own, so a click
+    /// and a phrase card never disagree.
     package static func word(at index: Int, in passage: [Character], dict: CEDict) -> WordInContext? {
         guard passage.indices.contains(index), isCJK(passage[index]) else { return nil }
+        let chosen = split(passage, around: index..<(index + 1), dict: dict).target(at: index) ?? index..<(index + 1)
+        let word = String(passage[chosen])
+        return WordInContext(word: word, passage: passage, wordRange: chosen, alternatives: alternatives(to: word, at: index, in: passage, dict: dict))
+    }
 
-        // Every dictionary word that covers index, longest first.
+    /// Up to four other dictionary words that cover `index`, longest first: a card lists them
+    /// under "Other words here". They play no part in choosing the word.
+    private static func alternatives(to word: String, at index: Int, in passage: [Character], dict: CEDict) -> [String] {
         var covering: [Range<Int>] = []
         let maxLen = min(dict.maxWordLength, 12)
-        for start in max(0, index - maxLen + 1)...index {
-            for len in stride(from: min(maxLen, passage.count - start), through: 1, by: -1) where start + len > index {
+        // Only all-Chinese words count: they lie inside the run of Chinese around `index`.
+        var lo = index, hi = index + 1
+        while lo > 0, index - lo < maxLen - 1, isCJK(passage[lo - 1]) { lo -= 1 }
+        while hi < passage.count, hi - index < maxLen, isCJK(passage[hi]) { hi += 1 }
+        for start in lo...index {
+            for len in stride(from: min(maxLen, hi - start), through: 1, by: -1) where start + len > index {
                 let r = start..<(start + len)
-                if r.allSatisfy({ isCJK(passage[$0]) }), dict.contains(String(passage[r])) { covering.append(r) }
+                if dict.contains(String(passage[r])) { covering.append(r) }
             }
         }
         covering.sort { $0.count != $1.count ? $0.count > $1.count : $0.lowerBound < $1.lowerBound }
-
-        let tokens = tokenizerWords(around: index, in: passage, dict: dict)
-        let token = tokens.first { $0.contains(index) }
-        var chosen: Range<Int>
-        if let t = token, dict.contains(String(passage[t])) {
-            chosen = t
-            // A lone character that begins a dictionary word usually belongs to it (长得, not 长),
-            // but not when the rest is an aspect particle the tokenizer split off: 他得了感冒 is
-            // 得 "to catch" + 了, not 得了 "all right!". Traditional is compared once simplified:
-            // 看著 is 看 + 着, but 顯著 is one word.
-            // Nor when the word would cut the next token in half: 和 in 和|美国 isn't 和美.
-            if t.count == 1, let word = covering.first(where: { $0.lowerBound == t.lowerBound && $0.count > 1 }),
-               !(word.count == 2 && "了着过".contains(dict.simplified(String(passage[word])).last!)),
-               !tokens.contains(where: { $0.lowerBound < word.upperBound && word.upperBound < $0.upperBound }) {
-                chosen = word
-            }
-            if let longer = covering.first, longer.count >= 4, longer.count > t.count,
-               longer.lowerBound <= t.lowerBound, longer.upperBound >= t.upperBound {
-                chosen = longer
-            }
-        } else if let longest = covering.first {
-            chosen = longest
-        } else {
-            chosen = index..<(index + 1)
-        }
-
-        let word = String(passage[chosen])
-        let alternatives = covering.map { String(passage[$0]) }.filter { $0 != word }
         var unique: [String] = []
-        for a in alternatives where !unique.contains(a) { unique.append(a) }
-        return WordInContext(word: word, passage: passage, wordRange: chosen, alternatives: Array(unique.prefix(4)))
+        for a in covering.map({ String(passage[$0]) }) where a != word && !unique.contains(a) { unique.append(a) }
+        return Array(unique.prefix(4))
     }
 
-    /// The tokenizer's words around `index`, after the same repair phrase cards get: a longer
-    /// word cut after its first character is split back out (有加|拿|大 → 有|加拿大).
-    private static func tokenizerWords(around index: Int, in passage: [Character], dict: CEDict) -> [Range<Int>] {
-        let lo = max(0, index - 40), hi = min(passage.count, index + 40)
-        let tokens = tokenizer(lo..<hi, in: passage).map { Cut(range: $0, by: .tokenizer) }
-        return resplitStraddled(tokens, in: passage, dict: dict).map(\.range)
+    /// Where the sentence holding `range` starts and ends, short of its closing punctuation;
+    /// at most 160 characters each way.
+    static func sentence(holding range: Range<Int>, in passage: [Character]) -> Range<Int> {
+        let stops: Set<Character> = ["。", "！", "？", "；", "!", "?", ";", "\n", "\r\n", "\r", "\u{2029}"]
+        var lo = range.lowerBound, hi = range.upperBound
+        while lo > 0, !stops.contains(passage[lo - 1]), range.lowerBound - lo < 160 { lo -= 1 }
+        while hi < passage.count, !stops.contains(passage[hi]), hi - range.upperBound < 160 { hi += 1 }
+        return lo..<hi
     }
 }
 
@@ -132,10 +112,26 @@ package struct PhraseToken: Identifiable, Sendable {
 // L1 to L3 are our rules and are the same on every platform.
 
 package extension Segmenter {
+    /// The one split everything reads: a click, a phrase card's rows, the snap and "part of" all
+    /// split the same window around `range` (the selection, or the pointed character), so they
+    /// cannot disagree about a word.
+    static func split(_ passage: [Character], around range: Range<Int>, dict: CEDict) -> Split {
+        split(passage, window: window(around: range, in: passage), dict: dict)
+    }
+
+    /// The stretch that is split for `range`: the sentences that hold it, and at least 40
+    /// characters each way, so the tokenizer has the context it reads and enough text to tell
+    /// simplified from traditional.
+    static func window(around range: Range<Int>, in passage: [Character]) -> Range<Int> {
+        let range = range.clamped(to: 0..<passage.count)
+        let s = sentence(holding: range, in: passage)
+        return min(s.lowerBound, max(0, range.lowerBound - 40))..<max(s.upperBound, min(passage.count, range.upperBound + 40))
+    }
+
     /// Splits `window` of the passage. Uses the system tokenizer for boundaries, splits tokens
     /// the dictionary doesn't know by longest match, then merges tokens that together form a
     /// longer dictionary word (有/意思 → 有意思, idioms). The tokenizer reads context, so the
-    /// same characters can come out differently in another window.
+    /// same characters can come out differently in another window: callers use `split(_:around:)`.
     static func split(_ passage: [Character], window: Range<Int>, dict: CEDict) -> Split {
         var cuts = cover(window, in: passage, dict: dict)
         for repair in repairs { cuts = repair(cuts, passage, dict) }
@@ -147,9 +143,19 @@ package extension Segmenter {
         return Split(passage: passage, window: window, pieces: pieces, units: units)
     }
 
-    /// The rows of a phrase card for the selected range.
+    /// The rows of a phrase card for the selected range: the units of the split inside it.
+    /// Where the selection cuts a word (the snap leaves 把【门的合页】 alone), the pieces inside
+    /// it stand, and a piece it cuts is split again on its own.
     static func phrase(_ range: Range<Int>, in passage: [Character], dict: CEDict) -> [PhraseToken] {
-        split(passage, window: range, dict: dict).rows(in: range)
+        let whole = split(passage, around: range, dict: dict)
+        func inside(_ r: Range<Int>) -> Bool { range.lowerBound <= r.lowerBound && r.upperBound <= range.upperBound }
+        if whole.units.allSatisfy({ inside($0) || !$0.overlaps(range) }) { return whole.rows(in: range) }
+        var cuts: [Cut] = []
+        for piece in whole.pieces where piece.range.overlaps(range) {
+            if inside(piece.range) { cuts.append(Cut(range: piece.range, by: piece.by)) }
+            else { cuts += split(passage, window: piece.range.clamped(to: range), dict: dict).pieces.map { Cut(range: $0.range, by: $0.by) } }
+        }
+        return Split(passage: passage, window: range, pieces: [], units: merge(cuts, in: passage, dict: dict)).rows(in: range)
     }
 
     /// A piece while it is being made: its range and the layer that made it.
@@ -221,15 +227,18 @@ package extension Segmenter {
             let p = out[i].range
             var done = false
             if p.count >= 2 {
+                // The last token a word that starts inside `p` could end on: joined on, and in reach.
+                var last = i
+                while last + 1 < out.count, out[last + 1].range.lowerBound == out[last].range.upperBound,
+                      out[last + 1].range.upperBound - p.lowerBound - 1 <= dict.maxWordLength { last += 1 }
                 for cut in (p.lowerBound + 1)..<p.upperBound where !done {
                     let head = p.lowerBound..<cut
                     guard head.count == 1 || dict.contains(String(passage[head])) else { continue }
                     // The longest word from `cut` that ends where a later token ends.
-                    var j = out.count - 1
+                    var j = last
                     while j > i && !done {
                         let word = cut..<out[j].range.upperBound
-                        let joined = (i + 1...j).allSatisfy { out[$0].range.lowerBound == out[$0 - 1].range.upperBound }
-                        if joined, word.count >= 3, word.count <= dict.maxWordLength, word.allSatisfy({ isCJK(passage[$0]) }),
+                        if word.count >= 3, word.count <= dict.maxWordLength, word.allSatisfy({ isCJK(passage[$0]) }),
                            dict.contains(String(passage[word])) {
                             out.replaceSubrange(i...j, with: [Cut(range: head, by: .resplit), Cut(range: word, by: .resplit)])
                             done = true
@@ -351,9 +360,7 @@ package extension Segmenter {
     /// can't work: the fragment is often a word itself, as 台大 is in 平【台大】促.) Single characters are left alone: picking one is usually on purpose.
     static func wholeWords(_ range: Range<Int>, in passage: [Character], dict: CEDict, maxStretch: Int = 3) -> Range<Int> {
         guard range.count >= 2 else { return range }
-        let reach = dict.maxWordLength
-        let lo = max(0, range.lowerBound - reach), hi = min(passage.count, range.upperBound + reach)
-        return split(passage, window: lo..<hi, dict: dict).snap(range, maxStretch: maxStretch)
+        return split(passage, around: range, dict: dict).snap(range, maxStretch: maxStretch)
     }
 
     /// The longer word a single character belongs to in its sentence (彻 in 彻底, 务 in 财务),
@@ -362,9 +369,7 @@ package extension Segmenter {
     /// characters are part of real words here (过失, 地址, 吃不准).
     static func enclosingWord(of range: Range<Int>, in passage: [Character], dict: CEDict) -> Range<Int>? {
         guard range.count == 1, passage.indices.contains(range.lowerBound), isCJK(passage[range.lowerBound]) else { return nil }
-        let reach = dict.maxWordLength
-        let lo = max(0, range.lowerBound - reach), hi = min(passage.count, range.upperBound + reach)
-        return split(passage, window: lo..<hi, dict: dict).enclosing(range)
+        return split(passage, around: range, dict: dict).enclosing(range)
     }
 
     /// The sentence a selection sits in, for its translation to read it by; nil when the
