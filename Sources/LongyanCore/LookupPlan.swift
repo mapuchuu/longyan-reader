@@ -43,8 +43,17 @@ package enum LookupPlan {
 
     /// The selection as `make` looks at it: the text cleaned (`TextNormalizer`) and the range
     /// on the same characters. This is the only call of the normaliser.
+    ///
+    /// One read is asked about several times (the eye's click: is it Chinese, the trace, the
+    /// plan), so the last text cleaned is kept and the same text isn't cleaned again. The same
+    /// read's passage is the same array, which compares at once.
     package static func cleaned(_ read: Selection) -> Selection {
-        let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
+        let text = lastClean.withLock { last -> CleanText in
+            if let last, last.passage == read.passage, last.range == read.range, last.source == read.origin.source { return last.text }
+            let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
+            last = (read.passage, read.range, read.origin.source, text)
+            return text
+        }
         var origin = read.origin
         origin.kind = text.kind
         origin.inTitleMarks = text.inTitleMarks
@@ -65,6 +74,9 @@ package enum LookupPlan {
         }
     }
 
+    /// The last text `cleaned` cleaned: what it was given, and what came of it.
+    private static let lastClean = Locked<(passage: [Character], range: Range<Int>, source: ReadOrigin.Source, text: CleanText)?>(nil)
+
     private static func refusal(_ clean: Selection) -> Refusal? {
         guard clean.hasChinese else { return .noChinese }
         return clean.range.count <= maxSelection ? nil : .tooLong
@@ -84,5 +96,16 @@ package extension Selection {
         var o = origin
         o.context = !isAlone ? .block : o.context == .none ? .none : .whole
         return o
+    }
+}
+
+/// A value behind a lock, for the few statics more than one thread may touch.
+package final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    package init(_ value: Value) { self.value = value }
+    package func withLock<T>(_ body: (inout Value) -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body(&value)
     }
 }

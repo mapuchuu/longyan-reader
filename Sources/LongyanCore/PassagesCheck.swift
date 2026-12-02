@@ -52,7 +52,9 @@ package enum PassagesCheck {
         // Line breaks inside a block, and words that appear twice.
         let poem = "这一行有字。\n这一行有粗体字和别的。\n下一行。"
         expect(["这一行有", poem], "一行", before: [1: 8], "这【一行】有粗体字和别的。", "the same words on two lines: the count of characters before says which")
-        expect(["这一行有", poem], "一行", "这【一行】有字。", "with no count, the first")
+        expect(["这一行有", poem], "一行", nil, "with no count (the question failed), not the first of two: what the browser gave")
+        expect(["他", "他打了我，我也打了他"], "打", nil, "the same with 打 twice in one sentence")
+        expect(["打了", "他打了我。"], "打", "他【打】了我。", "with no count and the word there once: placed")
         expect(["他", "打车去机场要一个小时。他打电话说不来了。"], "打", before: [1: 12], "打车去机场要一个小时。他【打】电话说不来了。",
                "the second of two 打 in one block")
         expect(["第二行\r\n", "第一行\r\n第二行有一个词语\r\n第三行"], "词语", before: [1: 9], "第二行有一个【词语】", "Windows line breaks")

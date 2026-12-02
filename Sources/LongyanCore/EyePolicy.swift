@@ -55,6 +55,28 @@ package enum EyePolicy {
         return (pointedRole ?? focusedRole).map(isSign) ?? false
     }
 
+    /// Apps that show no text to Accessibility and give it only by copying (report 07), so a
+    /// selection there is offered the eye from the first one, before copying has given
+    /// Chinese there. A fixed list, apart from the apps learned by copying (Chip.swift), which
+    /// follow the history setting. Anki's identifier was read from its Info.plist on the build
+    /// Mac. The others weren't installed there and are the identifiers these apps publish; a
+    /// wrong one matches nothing, and a right one only brings back what 1.1 did everywhere
+    /// (the eye after any selection). To check on a Mac that has them.
+    package static let copyOnlyApps: Set<String> = [
+        "net.ankiweb.anki",
+        "com.tencent.xinWeChat",                       // WeChat
+        "ru.keepcoder.Telegram", "org.telegram.desktop",
+        "com.amazon.Lassen", "com.amazon.Kindle",      // Kindle, new and classic
+        "jp.naver.line.mac",                           // LINE
+    ]
+
+    /// Whether `appID` gives its text by copying: a known copy-only app, or one where copying
+    /// has given Chinese before (`learned`). The copy guard (`copyAllowed`) still comes first.
+    package static func givesTextByCopying(_ appID: String?, learned: [String]) -> Bool {
+        guard let appID else { return false }
+        return copyOnlyApps.contains(appID) || learned.contains(appID)
+    }
+
     // MARK: The copy fallback
 
     /// Apps that pass keys on to another computer: ⌘C typed there is Ctrl+C in the guest,

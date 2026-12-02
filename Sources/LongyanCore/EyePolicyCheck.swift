@@ -60,6 +60,15 @@ package enum EyePolicyCheck {
         eye(false, focused: "AXList", pointed: ["AXGroup"] + window, copied: true, "the same app, the focus in its list of chats")
         eye(false, focused: nil, pointed: [], copied: true, "the same app, no focused element and nothing at the point")
 
+        // Apps known to give text only by copying (report 07; review 23, finding 3): the eye
+        // from the first selection, with nothing learned and history off. Others still learn.
+        let anki = EyePolicy.givesTextByCopying("net.ankiweb.anki", learned: [])
+        eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, copied: anki, "Anki, before copying ever gave Chinese there (a known copy-only app)")
+        say(!EyePolicy.givesTextByCopying("com.example.reader", learned: []) && EyePolicy.givesTextByCopying("com.example.reader", learned: ["com.example.reader"])
+            && !EyePolicy.givesTextByCopying(nil, learned: []), "an app not on the list gives text by copying only once it has", "")
+        let refused = EyePolicy.copyOnlyApps.filter { !EyePolicy.copyAllowed(appID: $0, category: nil, frameworks: []) }
+        say(refused.isEmpty, "every known copy-only app may be sent ⌘C (the copy guard isn't bypassed: it is asked first)", refused.sorted().joined(separator: " "))
+
         // The roles at a point, reduced.
         let deep = EyePolicy.Pointed(roles: ["AXTabGroup", "AXGroup", "AXTextArea", "AXGroup", "AXWebArea"])
         say(deep.role == "AXTextArea" && deep.inWebArea, "the roles at a point: the nearest that holds text, and whether a web page is among them", "\(deep)")

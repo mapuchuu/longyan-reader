@@ -55,13 +55,18 @@ struct ReadReport {
     var superseded = false
 
     /// Whether a second pass a moment later could do better: this one found no text, or the
-    /// selection with nothing around it, and a source passed for a reason that may not last
-    /// (`ReadMiss.retryable`: no focus yet, the app busy, the text around a range not ready).
+    /// selection with nothing around it (and Chinese in it: other text gets no card), and a
+    /// source passed for a reason that may not last (`ReadMiss.retryable`: no focus yet, the
+    /// app busy, the text around a range not ready). For the eye, an empty selection with
+    /// nothing found is one too: after a drag it is an app that hasn't set its selection yet.
     /// Not when the pass ended on its call count: the same elements would cost the same again.
-    var worthAnotherPass: Bool {
-        (selection.map { $0.origin.context == .none } ?? true) && calls < AXSession.callBudget
-            && steps.contains { $0.miss?.retryable == true }
+    func worthAnotherPass(for trigger: ReadOrigin.Trigger) -> Bool {
+        (selection.map { $0.origin.context == .none && $0.hasChinese } ?? true) && calls < AXSession.callBudget
+            && steps.contains { $0.miss?.retryable == true || (trigger == .eye && selection == nil && $0.miss == .emptySelection) }
     }
+
+    /// How much text came: none, the selection alone, or the selection with text around it.
+    var richness: Int { selection.map { $0.origin.context == .none ? 1 : 2 } ?? 0 }
 
     /// The same read with its text replaced (the eye drops a position it doesn't trust).
     func with(_ selection: Selection?) -> ReadReport {
@@ -72,8 +77,7 @@ struct ReadReport {
     /// better text (the one with more around it; this pass's when the second is no better).
     func followed(by second: ReadReport) -> ReadReport {
         let steps = self.steps + second.steps, ms = readMs + second.readMs
-        func rank(_ s: Selection?) -> Int { s.map { $0.origin.context == .none ? 1 : 2 } ?? 0 }
-        var best = rank(second.selection) > rank(selection) ? second.selection : selection
+        var best = second.richness > richness ? second.selection : selection
         if let s = best {
             var origin = s.origin
             origin.steps = steps; origin.tries = 2; origin.readMs = ms
@@ -232,7 +236,7 @@ enum SelectionReader {
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
             if ax.unanswered > 0 { note("no answer in time: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); break }
-            if ax.spent, !(source is SelectedOnlySource) { note("budget spent: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); continue }
+            if ax.spent, !(source is SelectedOnlySource) { note("budget spent: \(source.id.rawValue) not asked"); ax.passed(source.id, .overBudget); continue }
             let unanswered = ax.unanswered
             switch source.read(q, ax) {
             case .found(let read):
@@ -253,9 +257,10 @@ enum SelectionReader {
         }
         if found == nil, q.trigger == .hotkey {
             // Asked on a key press only, and bounded by their own limits (a page of lines), so
-            // the call count doesn't stop them. An app that isn't answering does.
+            // neither the call count nor the time a slow selection read took stops them: the
+            // shortcut is a request. An app that isn't answering does.
             for source in pointerSources {
-                if ax.outOfTime { ax.passed(source.id, .timeout); break }
+                if ax.unanswered > 0 { ax.passed(source.id, .timeout); break }
                 switch source.read(q, ax) {
                 case .found(let s): found = s
                 case .next(let miss): ax.passed(source.id, miss)
@@ -286,30 +291,52 @@ enum SelectionReader {
     /// was busy (`ReadReport.worthAnotherPass`); the better of the two is kept. For the eye the
     /// first pass is 0.12 s after mouse-up, so the second is at about 0.37 s. Never a third.
     ///
-    /// A press, key or scroll in between cancels the second pass. The shortcut then goes on
-    /// with the first; the eye gets `superseded`, since the selection it would sit by is one
-    /// the user has left.
+    /// A press, key or scroll in between cancels the second pass, and so does another app
+    /// coming forward (a switch of Space, Mission Control): the second pass reads the first's
+    /// app or nothing. The shortcut then goes on with the first; the eye gets `superseded`,
+    /// since the selection it would sit by is one the user has left.
     ///
-    /// `moved` and `pass` are the read check's way in: it says itself whether the user acted,
-    /// and makes its passes off the main thread.
+    /// Where a second pass after the same misses has twice given nothing more (an app that
+    /// never gives the text around a range, Notes with no focused element), it isn't waited
+    /// for again while that app runs.
+    ///
+    /// `moved`, `front` and `pass` are the read check's way in: it says itself whether the user
+    /// acted and which app is in front, and makes its passes off the main thread.
     @MainActor
     static func readRetrying(_ q: ReadQuery, wait: Duration = .milliseconds(250), moved: (() -> Bool)? = nil,
+                             front: () -> NSRunningApplication? = { NSWorkspace.shared.frontmostApplication },
                              pass: (ReadQuery) async -> ReadReport = { SelectionReader.read($0) }) async -> ReadReport {
         let inputBefore = inputCount()
+        let app = q.app ?? front()
         let first = await pass(q)
-        guard first.worthAnotherPass else { return first }
+        guard first.worthAnotherPass(for: q.trigger) else { return first }
+        let key = app.map { "\($0.processIdentifier) " + first.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ") }
+        if let key, (noBetter[key] ?? 0) >= 2 {
+            note("no second pass: twice it gave nothing more here")
+            return first
+        }
         let firstNotes = trace
         try? await Task.sleep(for: wait)
-        if moved?() ?? (inputCount() != inputBefore) {
-            note("no second pass: a press, key or scroll came first")
+        let switched = front()?.processIdentifier != app?.processIdentifier
+        if moved?() ?? (inputCount() != inputBefore) || switched {
+            note(switched ? "no second pass: another app came forward" : "no second pass: a press, key or scroll came first")
             var left = q.trigger == .eye ? first.with(nil) : first
             left.superseded = q.trigger == .eye
             return left
         }
-        let second = await pass(q)
+        var again = q
+        again.app = app
+        let second = await pass(again)
         trace = firstNotes + ["second pass"] + trace
+        if let key {
+            if noBetter.count > 100 { noBetter = [:] }
+            noBetter[key] = second.richness > first.richness ? nil : (noBetter[key] ?? 0) + 1
+        }
         return first.followed(by: second)
     }
+
+    /// Second passes that gave nothing more, by the app's process and the first pass's steps.
+    @MainActor private static var noBetter: [String: Int] = [:]
 
     // MARK: The eye over a selection no source could read
 
@@ -590,7 +617,7 @@ enum SelectionReader {
             let paragraphStart = AXTextMarkerRangeCopyStartMarker(around as! AXTextMarkerRange)
             let before = AXTextMarkerRangeCreate(kCFAllocatorDefault, paragraphStart, start)
             let prefix: String? = parameterized(e, "AXStringForTextMarkerRange", before)
-            if let found = Passages.nearest(selected, in: Array(text), to: prefix?.count) {
+            if let found = Passages.placed(selected, in: Array(text), before: prefix?.count) {
                 passageText = text
                 lo = found
                 context = .block
@@ -600,8 +627,9 @@ enum SelectionReader {
         var passage = Array(passageText)
         var source = ReadOrigin.Source.focused
         // In Chromium that paragraph is the one text node the selection starts in; and
-        // anywhere it can fail to hold the selection. Then the sentence is further up.
-        if ax.chromium || context == .none, !ax.spent, let block = climb(e, from: start, selected: selected, paragraph: passageText, spent: { ax.spent }) {
+        // anywhere it can fail to hold the selection. Then the sentence is further up. Not for
+        // a selection with no Chinese: it gets no card, and this runs on every mouse-up.
+        if ax.chromium || context == .none, !ax.spent, selected.contains(where: isCJK), let block = climb(e, from: start, selected: selected, paragraph: passageText, spent: { ax.spent }) {
             passage = block.passage
             lo = block.range.lowerBound
             context = .block
@@ -657,6 +685,8 @@ enum SelectionReader {
     private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession) -> ReadOutcome {
         guard let selected = ax.selectedText else { return .next(.noSelection) }
         if selected.isEmpty { return .next(.emptySelection) }
+        // No Chinese selected: no card, so the file isn't opened for its sentence.
+        guard selected.contains(where: isCJK) else { note("pdf: no Chinese selected"); return .next(.notText) }
         guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
               let path: String = attribute(window, kAXDocumentAttribute),
               let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return .next(.noDocument) }

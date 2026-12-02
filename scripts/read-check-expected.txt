@@ -10,7 +10,9 @@
   ok    the first element that adds anything already has line breaks: the line that holds the selection
   ok    a row that puts the name, the time and the message on one line is taken whole (the sentence is cut later)
   ok    the same words on two lines: the count of characters before says which
-  ok    with no count, the first
+  ok    with no count (the question failed), not the first of two: what the browser gave
+  ok    the same with 打 twice in one sentence
+  ok    with no count and the word there once: placed
   ok    the second of two 打 in one block
   ok    Windows line breaks
   ok    the browser gave the paragraph before: the line that does hold the selection
@@ -50,6 +52,9 @@
   ok    eye     the same, nothing at the point
   ok    no eye  the same app, the focus in its list of chats
   ok    no eye  the same app, no focused element and nothing at the point
+  ok    eye     Anki, before copying ever gave Chinese there (a known copy-only app)
+  ok    an app not on the list gives text by copying only once it has
+  ok    every known copy-only app may be sent ⌘C (the copy guard isn't bypassed: it is asked first)
   ok    the roles at a point: the nearest that holds text, and whether a web page is among them
   ok    no roles: nothing there
   ok    text and a web page end the walk up; a group doesn't
@@ -272,6 +277,16 @@ selection: 这【一行】有粗体字和别的。
   2 of 11 characters, source climb, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | climb: 1 levels, level 1 | web: 2 chars selected, context 11
   steps: climb:found | 13 calls | trigger eye
+== chromium: lines in one block, the same words twice, the count before it fails: not the first copy
+selection: 这【一行】有
+  2 of 4 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | climb: 1 levels, nothing more | web: 2 chars selected, context 4
+  steps: focused:found | 13 calls | trigger eye
+== chromium: an English word: no climb (no card for it, and this is every mouse-up)
+selection: 【library】
+  7 of 7 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | web: 7 chars selected, context 7
+  steps: focused:found | 8 calls | trigger eye
 == chromium: nine wrappers before the paragraph: the climb stops at eight
 selection: 【很深】
   2 of 2 characters, source focused, context block, bounds none, app LongyanReader
@@ -325,6 +340,11 @@ selection: 【海禁】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
   steps: focused:noRange selectedOnly:found | 14 calls | trigger eye
+== stand-in: Preview's PDF view, an English word selected: the file isn't opened
+selection: 【Reader】
+  6 of 6 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: no Chinese selected | selected text only, no context
+  steps: focused:noRange pdf:notText selectedOnly:found | 14 calls | trigger eye
 == retry: the text around the range can be read the second time
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader
@@ -340,6 +360,12 @@ selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | selected text only, no context
   steps: focused:emptySelection selectedOnly:found | 10 calls | trigger eye
+== retry: nothing selected yet the first time (the app is slow to set it): the eye looks again
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected
+  steps: focused:emptySelection selectedOnly:emptySelection focused:found | 22 calls | trigger eye | 2 tries
+== retry: read alone after a miss that may not last: a second pass for 关系 yes, for library no
 == retry: the app is busy the first time
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader
@@ -354,6 +380,14 @@ selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: a press, key or scroll came first | ax: no element at point
   steps: focused:noRange selectedOnly:found | 12 calls | trigger hotkey
+== retry: another app came forward before the second pass (the eye)
+superseded: the user moved on before the second pass
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: another app came forward
+  steps: focused:noRange selectedOnly:found | 12 calls | trigger -
+== retry: nothing selected yet, by the shortcut: no second pass (it reads the word under the pointer)
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | ax: no element at point
+  steps: focused:emptySelection selectedOnly:emptySelection pointer:noElement cell:noElement | 12 calls | trigger -
 == budget: a text element 20 levels down
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
@@ -363,7 +397,25 @@ selection: 【关系】
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | budget spent: pdf not asked | selected text only, no context
-  steps: focused:noRange pdf:timeout selectedOnly:found | 52 calls | trigger eye
+  steps: focused:noRange pdf:overBudget selectedOnly:found | 52 calls | trigger eye
+== budget: the shortcut after a slow selection read: the pointer is still asked
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | ax: no element at point
+  steps: focused:emptySelection selectedOnly:emptySelection pointer:noElement cell:noElement | 12 calls | trigger -
+== budget: the same where the PDF source would be next: skipped for the budget, not for no answer
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | budget spent: pdf not asked
+  steps: focused:emptySelection pdf:overBudget selectedOnly:emptySelection | 10 calls | trigger -
+== retry: no better a second time in the same app
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found focused:noRange selectedOnly:found | 24 calls | trigger eye | 2 tries
+== retry: no better twice: one pass now
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: twice it gave nothing more here
+  steps: focused:noRange selectedOnly:found | 12 calls | trigger eye
 == no window, so no focused element
 unreadable, no sign of text
   notes: no focused element in LongyanReader

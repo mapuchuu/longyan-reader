@@ -5,7 +5,9 @@ import Foundation
 /// must keep on random text. No dictionary and no model.
 package enum TextNormalizerCheck {
     /// The lines it printed, and how many checks failed.
-    package static func run() -> (report: [String], failures: Int) {
+    /// `timed`: also the checks that time the cleaning (`--normalize-check` only; core-check's
+    /// lines must be the same on every machine).
+    package static func run(timed: Bool = false) -> (report: [String], failures: Int) {
         var report: [String] = [], failures = 0
         func check(_ ok: Bool, _ what: String) {
             report.append((ok ? "ok    " : "FAIL  ") + what)
@@ -90,6 +92,12 @@ package enum TextNormalizerCheck {
         expect("【漢字かんじ】", "漢字かんじ", "kana is not pinyin")
         expect("【你nǐ】好hǎo", "你", passage: "你好", "a selection that ends in pinyin ends at its character")
         expect("你【nǐ】好hǎo", "", passage: "你好", "a selection of only the pinyin is empty")
+        expect("【我Wǒ是shì学xué生shēng】", "我是学生", passage: "我是学生", "a capital that starts the ruby goes with the rest")
+        // Names and places written in pinyin are content, not ruby (review 23, finding 2).
+        for line in ["他叫Lǐ Míng，她叫Wáng Fāng。", "我们在Chóngqìng吃了火锅，然后去Chéngdū。", "我的老师是Zhāng老师，他教我们Hànyǔ。",
+                     "我去了Běijīng和Shànghǎi，在北京Běijīng住de很好", "我姓Wáng，他姓Lǐ。", "我们学了lǎoshī和tóngxué。"] {
+            expect("【\(line)】", String(line.dropLast(line.hasSuffix("。") ? 1 : 0)), passage: line, "pinyin that says what no character does stays: \(line)")
+        }
         check(cleanedOf("【你nǐ好hǎo】") == [.ruby], "the ruby rule is the one named")
         let overRuby = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 2..<2, origin: .pointer)
         check(overRuby.range == 1..<1 && overRuby.passage[1] == "好", "pointing at pinyin lands on the next character")
@@ -144,6 +152,18 @@ package enum TextNormalizerCheck {
         kind("彼は【先生】です。这是中文。", .japanese, "and the other way round")
         let pointedKind = TextNormalizer.normalize(Array("手紙を書く"), range: 0..<0, origin: .pointer).kind
         check(pointedKind == .japanese, "a pointed character is judged by its sentence too")
+        // Mandarin with a loanword in kana (review 23, finding 1): never Japanese, as a whole
+        // line or at any of its characters pointed at.
+        let loanwords = ["他喜欢カラオケ。", "我们去唱カラオケ吧。", "朋友送我一本マンガ。", "妹妹买了ポケモン卡片。", "日本的おでん真好吃。", "他在家里看アニメ。",
+                         "这家店叫すき家。", "她最近迷上了コスプレ。", "他喜歡カラオケ。", "朋友送我一本漫畫和一些グッズ。", "下班后去居酒屋喝ビール。", "我買了一台ソニー的電視。"]
+        let calledJapanese = loanwords.filter { line in
+            let p = Array(line)
+            return TextNormalizer.normalize(p, range: 0..<p.count, origin: .focused).kind == .japanese
+                || p.indices.contains { isCJK(p[$0]) && TextNormalizer.normalize(p, range: $0..<$0, origin: .pointer).kind == .japanese }
+        }
+        check(calledJapanese.isEmpty, "Mandarin with a word in kana is not Japanese, selected or pointed at (\(calledJapanese.count) of \(loanwords.count) wrong\(calledJapanese.isEmpty ? "" : ": " + calledJapanese.joined(separator: " ")))")
+        kind("他喜欢【カラオケ】。", .noChinese, "a katakana word alone is not Chinese text")
+        kind("【東京の天気は晴れです】", .japanese, "Japanese with katakana and hiragana")
 
         // In title marks.
         func titled(_ text: String, _ want: Bool, _ what: String) { check(clean(text).inTitleMarks == want, what) }
@@ -261,6 +281,26 @@ package enum TextNormalizerCheck {
         check(newLost == 0, "no Chinese character is lost, selected or not (\(newLost) wrong)")
         check(newTwice == 0, "cleaning clean text changes nothing (\(newTwice) wrong)")
         if let firstNew { report.append("      first: " + firstNew) }
+
+        // 10. Long copied text (review 23, finding 4): 200,000 characters in 3,000 paragraphs,
+        // with Books' citation after them, clean in one pass over the text, and once per read.
+        let paragraph = "他们在会议上讨论了经济发展的问题，大家都很认真地听着，也提出了很多不同的想法和意见。会议一直开到很晚才结束。"
+        var long = ""
+        while long.count < 200_000 { long += paragraph + "\n\n" }
+        long += "Excerpt From\n活着\n余华\nThis material may be protected by copyright."
+        let longRead = Selection(passage: Array(long), range: 0..<long.count, bounds: nil, origin: ReadOrigin(source: .clipboard))
+        let clock = ContinuousClock()
+        var longClean: CleanText?
+        let once = clock.measure { longClean = TextNormalizer.normalize(longRead.passage, range: longRead.range, origin: .clipboard) }
+        check(longClean.map { !String($0.passage).contains("Excerpt From") && $0.passage.count > 199_000 } ?? false,
+              "the citation is cut after \(long.count) copied characters, and nothing before it")
+        _ = LookupPlan.cleaned(longRead)
+        let again = clock.measure { for _ in 0..<3 { _ = LookupPlan.worth(longRead) } }
+        if timed {
+            let ms = { (d: Duration) in Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
+            check(ms(once) < 50, String(format: "%d copied characters clean in under 50 ms (%.1f ms on this machine)", long.count, ms(once)))
+            check(ms(again) < 1, String(format: "the same read asked about three more times is not cleaned again (%.2f ms)", ms(again)))
+        }
         return (report, failures)
     }
 }
