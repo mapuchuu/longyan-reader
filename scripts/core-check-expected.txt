@@ -186,4 +186,4 @@ relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
 switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
 
 # text cleaning
-checks 123 ok, 0 failed
+checks 127 ok, 0 failed

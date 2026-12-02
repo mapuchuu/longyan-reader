@@ -863,6 +863,10 @@ enum CLI {
             print("\(lines) lines: " + names.map { "\($0.1) \(counts[$0.1] ?? 0)" }.joined(separator: ", "))
             print("\(lines) lines as selections: " + order.map { "\($0.rawValue) \(kinds[$0] ?? 0)" }.joined(separator: ", ") + "; in title marks \(titled)")
             print("\(points) characters pointed at: " + order.map { "\($0.rawValue) \(pointKinds[$0] ?? 0)" }.joined(separator: ", "))
+        case "--read-app" where args.count >= 3:
+            // --read-app <bundle id> [eye|hotkey] [x,y] [--show-text]: the real reader on a
+            // running app's selection, then the plan; lengths only unless --show-text (ReadApp.swift).
+            try await ReadApp.run(args)
         case "--read-check":
             // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
             print(await ReadCheck.run())

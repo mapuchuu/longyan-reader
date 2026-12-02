@@ -136,8 +136,16 @@ selection: 【关系】
   steps: focused:rangeOutside selectedOnly:found | 12 calls | trigger eye
 == a button
 unreadable, no sign of text
-  notes: focused AXButton in LongyanReader | web: no text-marker selection
-  steps: focused:noSelection selectedOnly:noSelection | 10 calls | trigger -
+  notes: focused AXButton in LongyanReader | the focus is no text: nothing asked
+  steps: focused:notText | 2 calls | trigger -
+== Finder-like: a drag over files in a list (the eye)
+unreadable, no sign of text
+  notes: focused AXList in LongyanReader | the focus is no text: nothing asked
+  steps: focused:notText | 2 calls | trigger -
+== Finder-like: the same, by the shortcut
+unreadable, no sign of text
+  notes: focused AXList in LongyanReader | the focus is no text: nothing asked | ax: no element at point
+  steps: focused:notText pointer:noElement cell:noElement | 4 calls | trigger -
 == web: a bold word (a whole inline node)
 selection: 我今天去【图书馆】看书，然后回家吃饭。
   3 of 17 characters, source focused, context block, bounds none, app LongyanReader
@@ -345,6 +353,10 @@ selection: 【Reader】
   6 of 6 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: no Chinese selected | selected text only, no context
   steps: focused:noRange pdf:notText selectedOnly:found | 14 calls | trigger eye
+== stand-in: Preview's PDF view with nothing selected: no eye
+nothing selected
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | pdf: no page has a selection
+  steps: focused:noSelection pdf:emptySelection selectedOnly:noSelection | 15 calls | trigger -
 == retry: the text around the range can be read the second time
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader
@@ -378,7 +390,7 @@ superseded: the user moved on before the second pass
 == retry: the same, by the shortcut
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
-  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: a press, key or scroll came first | ax: no element at point
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: a press, key or scroll came first
   steps: focused:noRange selectedOnly:found | 12 calls | trigger hotkey
 == retry: another app came forward before the second pass (the eye)
 superseded: the user moved on before the second pass
