@@ -98,9 +98,10 @@ enum ReadCheck {
 
         /// One read, off the main thread: this process must be free to answer its own questions.
         /// `retrying` goes through `readRetrying` (a short wait, so the check stays quick);
-        /// `acted` says the user pressed, typed or scrolled before the second pass.
+        /// `acted` says the user pressed, typed or scrolled before the second pass; `switched`,
+        /// that another app came forward (a switch of Space).
         func read(_ label: String, from start: AXUIElement? = nil, in app: NSRunningApplication? = nil, trigger: ReadOrigin.Trigger = .eye,
-                  wanted: String? = nil, appID: String? = nil, retrying: Bool = false, acted: Bool = false) async {
+                  wanted: String? = nil, appID: String? = nil, retrying: Bool = false, acted: Bool = false, switched: Bool = false) async {
             try? await Task.sleep(for: .milliseconds(150))
             // The shortcut's point is far off every screen, where there is no element.
             let q = ReadQuery(app: app ?? NSRunningApplication.current, trigger: trigger, point: trigger == .hotkey ? CGPoint(x: -9000, y: -9000) : nil,
@@ -108,7 +109,12 @@ enum ReadCheck {
             let report: ReadReport
             let began = DispatchTime.now().uptimeNanoseconds
             if retrying {
-                report = await SelectionReader.readRetrying(q, wait: .milliseconds(250), moved: { acted }) { q in await Self.offMain { SelectionReader.read(q) } }
+                // The app in front is the one read, unless another `switched` in before the second pass.
+                var passes = 0
+                report = await SelectionReader.readRetrying(q, wait: .milliseconds(250), moved: { acted }, front: { switched && passes > 0 ? nil : q.app }) { q in
+                    passes += 1
+                    return await Self.offMain { SelectionReader.read(q) }
+                }
             } else {
                 report = await Self.offMain { SelectionReader.read(q) }
             }
@@ -243,7 +249,7 @@ enum ReadCheck {
         window.representedURL = nil
 
         // One more pass a moment later, when the first was too early or the app was busy.
-        for kind in [StandIn.Kind.lateString, .rangeNoString, .emptyRange] {
+        for kind in [StandIn.Kind.lateString, .rangeNoString, .emptyRange, .lateSelection] {
             guard let e = await find(kAXTextAreaRole, identifier: kind.rawValue) else { out.append("== retry \(kind.rawValue): not found"); continue }
             standIns[kind.rawValue]?.arm()
             await read("retry: " + kind.retryLabel, from: e, retrying: true)
@@ -254,7 +260,7 @@ enum ReadCheck {
             return ReadReport(selection: s, steps: [ReadStep(source: .focused, miss: .noRange), ReadStep(source: .selectedOnly, miss: nil)],
                               tries: 1, readMs: 1, calls: 12, focusedRole: kAXTextAreaRole)
         }
-        out.append("== retry: read alone after a miss that may not last: a second pass for 关系 \(alone("关系").worthAnotherPass ? "yes" : "no"), for library \(alone("library").worthAnotherPass ? "yes" : "no")")
+        out.append("== retry: read alone after a miss that may not last: a second pass for 关系 \(alone("关系").worthAnotherPass(for: .eye) ? "yes" : "no"), for library \(alone("library").worthAnotherPass(for: .eye) ? "yes" : "no")")
         // The busy app: its first question gets no answer in time, and the pass ends there.
         let busy = Process()
         busy.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -278,6 +284,12 @@ enum ReadCheck {
             await read("retry: the user pressed, typed or scrolled before the second pass (the eye)", from: e, retrying: true, acted: true)
             standIns[StandIn.Kind.lateString.rawValue]?.arm()
             await read("retry: the same, by the shortcut", from: e, trigger: .hotkey, retrying: true, acted: true)
+            standIns[StandIn.Kind.lateString.rawValue]?.arm()
+            await read("retry: another app came forward before the second pass (the eye)", from: e, retrying: true, switched: true)
+        }
+        if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.lateSelection.rawValue) {
+            standIns[StandIn.Kind.lateSelection.rawValue]?.arm()
+            await read("retry: nothing selected yet, by the shortcut: no second pass (it reads the word under the pointer)", from: e, trigger: .hotkey, retrying: true)
         }
 
         // The budget: a text element twenty levels down costs forty calls to reach. Nothing
@@ -293,6 +305,13 @@ enum ReadCheck {
             await read("budget: the shortcut after a slow selection read: the pointer is still asked", from: e, trigger: .hotkey)
             await read("budget: the same where the PDF source would be next: skipped for the budget, not for no answer", from: e, appID: "com.apple.Preview")
         } else { out.append("== budget: no slow element") }
+
+        // Where a second pass has twice given nothing more after the same misses, it isn't
+        // waited for again (the first of the two was "no better the second time", above).
+        if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.rangeNoString.rawValue) {
+            await read("retry: no better a second time in the same app", from: e, retrying: true)
+            await read("retry: no better twice: one pass now", from: e, retrying: true)
+        } else { out.append("== retry: no rangeNoString element") }
 
         window.orderOut(nil)
         await read("no window, so no focused element")
@@ -424,7 +443,7 @@ private final class FocusWindow: NSWindow {
 private final class StandIn: NSView {
     enum Kind: String, CaseIterable {
         case selectedOnly, emptySelectedOnly, rangeNoString, rangeOnly, emptyRange, rangePastEnd
-        case lateString, slowOnce, slowEmpty
+        case lateString, slowOnce, slowEmpty, lateSelection
 
         /// The ones every read is tried on, in one pass.
         static let plain: [Kind] = [.selectedOnly, .emptySelectedOnly, .rangeNoString, .rangeOnly, .emptyRange, .rangePastEnd]
@@ -433,6 +452,7 @@ private final class StandIn: NSView {
             switch self {
             case .lateString: "the text around the range can be read the second time"
             case .slowOnce: "the app is busy the first time"
+            case .lateSelection: "nothing selected yet the first time (the app is slow to set it): the eye looks again"
             case .rangeNoString: "no better the second time"
             default: "no source passed for a reason that may not last, so one pass"
             }
@@ -449,6 +469,7 @@ private final class StandIn: NSView {
             case .lateString: "can't give the text around its range the first time it is asked"
             case .slowOnce: "takes 0.4 s over the first question"
             case .slowEmpty: "answers its range in 0.2 s, and nothing is selected"
+            case .lateSelection: "says nothing is selected for 0.3 s after a drag"
             }
         }
     }
@@ -456,7 +477,10 @@ private final class StandIn: NSView {
     let text = "他靠关系找到了工作。" as NSString
     /// Questions since `arm()`: the two kinds that fail once count them.
     private var asks = 0
-    func arm() { asks = 0 }
+    func arm() { asks = 0; armed = Date() }
+    private var armed = Date.distantPast
+    /// `lateSelection`: the app hasn't set its selection yet.
+    private var early: Bool { kind == .lateSelection && Date().timeIntervalSince(armed) < 0.3 }
 
     init(kind: Kind, frame: NSRect) {
         self.kind = kind
@@ -467,7 +491,7 @@ private final class StandIn: NSView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
-    override func accessibilitySelectedText() -> String? { kind == .emptySelectedOnly || kind == .slowEmpty ? "" : "关系" }
+    override func accessibilitySelectedText() -> String? { kind == .emptySelectedOnly || kind == .slowEmpty || early ? "" : "关系" }
     override func accessibilitySelectedTextRange() -> NSRange {
         if kind == .slowOnce {
             asks += 1
@@ -477,6 +501,7 @@ private final class StandIn: NSView {
         if kind == .slowEmpty { Thread.sleep(forTimeInterval: 0.2) }
         switch kind {
         case .emptyRange, .slowEmpty: return NSRange(location: 2, length: 0)
+        case .lateSelection where early: return NSRange(location: 2, length: 0)
         case .rangePastEnd: return NSRange(location: 8, length: 6)
         default: return NSRange(location: 2, length: 2)
         }
@@ -501,7 +526,7 @@ private final class StandIn: NSView {
         case .selectedOnly, .emptySelectedOnly: return selector == selected
         case .rangeNoString: return selector == range || selector == selected
         case .rangeOnly: return selector == range
-        case .emptyRange, .rangePastEnd, .lateString, .slowOnce, .slowEmpty: return [range, selected, string, count].contains(selector)
+        case .emptyRange, .rangePastEnd, .lateString, .slowOnce, .slowEmpty, .lateSelection: return [range, selected, string, count].contains(selector)
         }
     }
 }
@@ -604,12 +629,16 @@ private final class FakePage {
     private var selection: NSRange?
     /// A marker at the very start of a text node belongs to the node before it (00-known #3).
     private var startsGoBack = false
+    /// The question for the text before the selection fails (gets no answer).
+    private var failsBefore = false
 
     /// `selected` is the `occurrence`th copy of that text in the page. The reader starts from
     /// the page's element, or with `focusOnText` from a text node's parent, deep in the page.
-    init(_ label: String, _ nodes: [Node], select selected: String, occurrence: Int = 0, focusOnText: Bool = false, startsGoBack: Bool = false) {
+    init(_ label: String, _ nodes: [Node], select selected: String, occurrence: Int = 0, focusOnText: Bool = false, startsGoBack: Bool = false,
+         failsBefore: Bool = false) {
         self.label = label
         self.startsGoBack = startsGoBack
+        self.failsBefore = failsBefore
         spans[ObjectIdentifier(root)] = fill(root, nodes)
         var from = 0
         for _ in 0...occurrence {
@@ -623,7 +652,12 @@ private final class FakePage {
         start.values["AXIdentifier"] = { "start" }
 
         root.values["AXSelectedTextMarkerRange"] = { [unowned self] in self.selection.map(self.markers) }
-        root.asked["AXStringForTextMarkerRange"] = { [unowned self] in self.range($0).map(self.document.substring(with:)) }
+        root.asked["AXStringForTextMarkerRange"] = { [unowned self] in
+            guard let r = self.range($0) else { return nil }
+            // The text from a block's start to the selection's: the count that says which copy.
+            if self.failsBefore, let s = self.selection, r.length > 0, NSMaxRange(r) == s.location { return nil }
+            return self.document.substring(with: r)
+        }
         for name in ["AXParagraphTextMarkerRangeForTextMarker", "AXLineTextMarkerRangeForTextMarker"] {
             root.asked[name] = { [unowned self] in self.offset($0).flatMap(self.leaf(at:)).flatMap { self.spans[ObjectIdentifier($0)] }.map(self.markers) }
         }
@@ -732,6 +766,9 @@ private final class FakePage {
             FakePage("the second of two 火锅 in a chat", chat, select: "火锅", occurrence: 1),
             FakePage("lines in one block, the same words on two of them", [.block([.text("这一行有字。"), .br, .text("这一行有"), .inline([.text("粗体字")]),
                                                                               .text("和别的。"), .br, .text("下一行。")])], select: "一行", occurrence: 1),
+            FakePage("lines in one block, the same words twice, the count before it fails: not the first copy",
+                     [.block([.text("这一行有字。"), .br, .text("这一行有"), .inline([.text("粗体字")]), .text("和别的。"), .br, .text("下一行。")])],
+                     select: "一行", occurrence: 1, failsBefore: true),
             FakePage("an English word: no climb (no card for it, and this is every mouse-up)", [.block([.text("We went to the "), .inline([.text("library")]),
                                                                                                       .text(" after school.")])], select: "library"),
             FakePage("nine wrappers before the paragraph: the climb stops at eight", [.block([.text("前面"), .inline([.inline([.inline([.inline([.inline([.inline([.inline([.inline([

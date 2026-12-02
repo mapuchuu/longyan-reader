@@ -16,6 +16,16 @@ package enum Passages {
         return best
     }
 
+    /// Where `needle` is in `hay`, by the count of characters before it (`nearest`). Without
+    /// the count (the question for it failed) only when it is there once: the first of two
+    /// copies may be the wrong one (他打了我，我也打了他).
+    package static func placed(_ needle: String, in hay: [Character], before offset: Int?) -> Int? {
+        guard let first = nearest(needle, in: hay, to: offset) else { return nil }
+        guard offset == nil else { return first }
+        let rest = Array(hay[(first + 1)...])
+        return nearest(needle, in: rest, to: nil) == nil ? first : nil
+    }
+
     /// PDF text breaks lines mid-sentence. Join lines between Chinese characters without
     /// a space, and with one space otherwise.
     package static func joinLines(_ text: String) -> String {
@@ -94,7 +104,7 @@ package enum Passages {
             if !ends || chosen == nil { chosen = (level, chars) }
             if ends { break }
         }
-        guard let chosen, let at = nearest(selected, in: chosen.text, to: before(chosen.level)) else { return nil }
+        guard let chosen, let at = placed(selected, in: chosen.text, before: before(chosen.level)) else { return nil }
 
         // The line, or lines, the selection is on.
         let text = chosen.text, end = at + wanted.count
