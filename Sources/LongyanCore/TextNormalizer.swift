@@ -269,10 +269,14 @@ package enum TextNormalizer {
     private static let opening: Set<Character> = ["(", "（"], closing: Set<Character> = [")", "）"]
 
     /// Pages and books for beginners put pinyin over the characters, and apps read it as text
-    /// after each one (你nǐ好hǎo), so no word is found. A run of pinyin with a tone mark right
-    /// after a Chinese character goes, when the text has two or more such runs: one alone may
-    /// be a word someone wrote. In text that has them, a syllable written without a mark
-    /// (的de) goes too. Pinyin in brackets right after a character, 字(zì), always goes.
+    /// after each one (你nǐ好hǎo), so no word is found. Ruby is one syllable per character: a
+    /// run of words with one tone mark each, no more words than the characters right before
+    /// it, goes when the text has two or more such runs: one alone may be a word someone wrote.
+    /// A name or place written in pinyin (Lǐ Míng, Chóngqìng, Hànyǔ) is content, not ruby:
+    /// it says what no character beside it does, so a word of two syllables, and a capital
+    /// that starts more than one word, stay, and a run with a capital counts only in text
+    /// with two runs in small letters. In text that has ruby, a syllable written without
+    /// a mark (的de) goes too. Pinyin in brackets right after a character, 字(zì), always goes.
     static func dropRuby(_ text: [Kept]) -> [Kept] {
         guard text.contains(where: { !$0.c.isASCII && toneLetters.contains($0.c) }) else { return text }
         func at(_ i: Int) -> Character? { text.indices.contains(i) ? text[i].c : nil }
@@ -281,22 +285,29 @@ package enum TextNormalizer {
             guard let c = at(i) else { return false }
             return (c.isASCII && c.isLetter) || c == "ü" || c == "Ü" || toneLetters.contains(c)
         }
-        /// The pinyin word starting at `i`: where it ends, and whether it has a tone mark.
-        func word(_ i: Int) -> (end: Int, toned: Bool) {
-            var j = i, toned = false
+        /// The pinyin word starting at `i`: where it ends, and how many tone marks it has.
+        func word(_ i: Int) -> (end: Int, toned: Bool, marks: Int) {
+            var j = i, marks = 0
             while letter(j) || (j > i && (at(j) == "'" || at(j) == "’") && letter(j + 1)) {
-                if let c = at(j), toneLetters.contains(c) { toned = true }
+                if let c = at(j), toneLetters.contains(c) { marks += 1 }
                 j += 1
             }
-            return (j, toned)
+            return (j, marks > 0, marks)
         }
         /// Pinyin words one space apart, from `i`: where the run ends, or nil when this is not
         /// pinyin. Each word has a tone mark; in brackets (`loose`) one of them is enough.
+        /// Bare (not `loose`), each word is one syllable, and there are no more of them than
+        /// the characters right before the run: the run is their reading, nothing more.
         func run(_ i: Int, loose: Bool = false) -> Int? {
-            var end = i, toned = false
+            var end = i, toned = false, words = 0, capitals = 0
             while true {
                 let w = word(end)
                 guard w.end > end, w.toned || loose else { return nil }
+                if !loose {
+                    guard w.marks == 1 else { return nil }
+                    if at(end)?.isUppercase == true { capitals += 1 }
+                }
+                words += 1
                 toned = toned || w.toned
                 end = w.end
                 guard at(end) == " ", letter(end + 1), word(end + 1).toned || loose else { break }
@@ -304,6 +315,13 @@ package enum TextNormalizer {
             }
             // Part of something longer (a digit, a letter of another script): not pinyin.
             if let c = at(end), c.isNumber || (c.isLetter && !isCJK(c)) { return nil }
+            if !loose {
+                // A name: Lǐ Míng, Wáng Fāng.
+                if capitals > 0, words > 1 { return nil }
+                var characters = 0, j = i - 1
+                while chinese(j) { characters += 1; j -= 1 }
+                if words > characters { return nil }
+            }
             return toned ? end : nil
         }
         var bracketed: [Range<Int>] = [], bare: [Range<Int>] = []
@@ -321,7 +339,9 @@ package enum TextNormalizer {
             }
         }
         var gone = Set(bracketed.flatMap { Array($0) })
-        if bare.count >= 2 {
+        // A capital may start a sentence's ruby (我Wǒ), or be a surname (我姓Wáng，他姓Lǐ): it
+        // counts only beside two runs in small letters.
+        if bare.filter({ text[$0.lowerBound].c.isLowercase }).count >= 2 {
             gone.formUnion(bare.flatMap { Array($0) })
             // Syllables with no mark, right after a character and with nothing Latin after them.
             var i = 1

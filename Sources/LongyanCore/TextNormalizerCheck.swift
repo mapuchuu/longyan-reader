@@ -90,6 +90,12 @@ package enum TextNormalizerCheck {
         expect("【漢字かんじ】", "漢字かんじ", "kana is not pinyin")
         expect("【你nǐ】好hǎo", "你", passage: "你好", "a selection that ends in pinyin ends at its character")
         expect("你【nǐ】好hǎo", "", passage: "你好", "a selection of only the pinyin is empty")
+        expect("【我Wǒ是shì学xué生shēng】", "我是学生", passage: "我是学生", "a capital that starts the ruby goes with the rest")
+        // Names and places written in pinyin are content, not ruby (review 23, finding 2).
+        for line in ["他叫Lǐ Míng，她叫Wáng Fāng。", "我们在Chóngqìng吃了火锅，然后去Chéngdū。", "我的老师是Zhāng老师，他教我们Hànyǔ。",
+                     "我去了Běijīng和Shànghǎi，在北京Běijīng住de很好", "我姓Wáng，他姓Lǐ。", "我们学了lǎoshī和tóngxué。"] {
+            expect("【\(line)】", String(line.dropLast(line.hasSuffix("。") ? 1 : 0)), passage: line, "pinyin that says what no character does stays: \(line)")
+        }
         check(cleanedOf("【你nǐ好hǎo】") == [.ruby], "the ruby rule is the one named")
         let overRuby = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 2..<2, origin: .pointer)
         check(overRuby.range == 1..<1 && overRuby.passage[1] == "好", "pointing at pinyin lands on the next character")
