@@ -5,7 +5,9 @@ import LongyanCore
 /// change nothing about a request.
 ///   --bench FILE           one item per line: kind<TAB>text with the selection in 【】
 ///                          kinds: word, phrase (both open the card the app would open for the
-///                          selection), translate (the selection's translation alone).
+///                          selection), translate (the selection's translation alone), more (a
+///                          phrase card whose reader then asks for the next rows: PhrasePrep
+///                          as the app runs it, then `extend`; `picksFirst` is before that).
 ///                          A kind that starts with ! is a warm-up: run, and left out of the summary.
 ///   --bench-reload N FILE  lets the model go (or only its saved states, or nothing) and loads
 ///                          it again, N times each, timing the first card after
@@ -67,6 +69,7 @@ enum Bench {
         var out: [String: Any] = ["kind": item.kind, "chars": selection.range.count, "passage": selection.passage.count]
         var answers = ""
         _ = EmbeddedModel.takeCalls()
+        var earlier: [EmbeddedModel.Call] = []
         let t = Date()
         let kind = item.kind.replacingOccurrences(of: "!", with: "")
         if kind == "translate" {
@@ -74,6 +77,26 @@ enum Bench {
             out["ok"] = r != nil
             out["translation"] = r ?? ""
             answers = r ?? "-"
+        } else if kind == "more", !selection.isOneWord(dict: dict) {
+            out["card"] = "phrase"
+            let limit = ModelPolicy.current.rowLimit
+            let state = PhraseState(selection: selection, dict: dict)
+            let prep = PhrasePrep(selection, dict: dict)
+            state.follow(prep)
+            await prep.finished()
+            func numbers() -> [Int] { state.tokens.map { state.choices[$0.id]?.senseNumber ?? 0 } }
+            out["tokens"] = state.tokens.count
+            out["words"] = state.tokens.map(\.text)
+            out["rowsFirst"] = prep.rows.count
+            out["picksFirst"] = numbers()
+            earlier = EmbeddedModel.takeCalls()
+            out["callsFirst"] = earlier.count
+            prep.extend(to: 0..<(2 * limit))
+            await prep.finished()
+            out["rows"] = prep.rows.count
+            out["translation"] = state.translation ?? ""
+            out["picks"] = numbers()
+            answers = (state.translation ?? "-") + " | " + numbers().map(String.init).joined(separator: " ")
         } else if selection.isOneWord(dict: dict) {
             out["card"] = "word"
             let context = Segmenter.context(for: selection.range, in: selection.passage)
@@ -98,6 +121,7 @@ enum Bench {
             let tokens = Segmenter.phrase(selection.range, in: selection.passage, dict: dict)
             let ambiguous = PhraseState.ambiguous(tokens, in: selection.passage, dict: dict)
             out["tokens"] = tokens.count
+            out["words"] = tokens.map(\.text)
             out["ambiguous"] = ambiguous.count
             out["oneSense"] = tokens.filter { dict.senses(for: $0.text).count == 1 }.count
             out["noSense"] = tokens.filter { dict.senses(for: $0.text).isEmpty }.count
@@ -108,7 +132,8 @@ enum Bench {
             out["firstTextMs"] = firstText ?? -1
             out["translationMs"] = ms(t)
             var firstPick: Double?
-            let picks = await PhraseState.resolve(tokens, in: selection.passage, dict: dict, translation: tr, onPick: { _, _ in
+            // The rows the card shows, as PhrasePrep asks.
+            let picks = await PhraseState.resolve(tokens, in: selection.passage, dict: dict, translation: tr, rows: 0..<ModelPolicy.current.rowLimit, onPick: { _, _ in
                 if firstPick == nil { firstPick = ms(t) }
             })
             out["firstPickMs"] = firstPick ?? -1
@@ -118,7 +143,7 @@ enum Bench {
         }
         let total = ms(t)
         out["ms"] = total
-        let calls = EmbeddedModel.takeCalls()
+        let calls = earlier + EmbeddedModel.takeCalls()
         out["calls"] = calls.map { ["k": $0.kind.rawValue, "p": $0.promptTokens, "n": $0.newTokens, "o": $0.outTokens, "r": $0.reuse.rawValue,
                                     "pms": tenth($0.promptMs), "oms": tenth($0.outMs), "sms": tenth($0.saveMs)] as [String: Any] }
         return Result(line: out, calls: calls, answers: answers, ms: total)

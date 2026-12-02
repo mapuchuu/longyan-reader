@@ -82,9 +82,10 @@ package enum LocalModel {
         guard enabled else { return }
         guard ollamaAllowed || !EmbeddedModel.tooSlow else { return }
         if backend == .embedded {
-            // A pick's instructions, then a translation's (where prefixes are primed: Windows).
+            // A pick's instructions, then a translation's (where the policy primes them).
+            // (Whether the load worked comes back through the model's state: `modelChanged`.)
             EmbeddedModel.shared.warmUp(systems: [chooseAllInstructions, translationInstructions + (promptV2 ? " " + keepWords : "")])
-            checkWarmUp(); return
+            return
         }
         guard ollamaAllowed else { return }
         let due = lock.withLock {
@@ -126,7 +127,6 @@ package enum LocalModel {
     package static var problem: Problem? { lock.withLock { _problem } }
     /// Told of each change of `problem`, on any thread. Set by the Windows bridge.
     nonisolated(unsafe) package static var problemChanged: (@Sendable (Problem?) -> Void)?
-    private static var checkingWarmUp = false
 
     /// After a new download: forget the last problem, without telling.
     package static func forgetProblem() { lock.withLock { _problem = nil } }
@@ -151,24 +151,33 @@ package enum LocalModel {
         else if e.localizedDescription.contains("couldn't create a context") { note(.noMemory) }
     }
 
-    /// Whether a warm-up loaded the model, once it's done. memoryState() waits for the model's
-    /// queue, so this waits on a dispatch thread, not one of Swift's. Only when someone listens.
-    private static func checkWarmUp() {
-        guard problemChanged != nil else { return }
-        let start = lock.withLock { () -> Bool in
-            if checkingWarmUp { return false }
-            checkingWarmUp = true
-            return true
+    // MARK: The model's state, into the app's status
+
+    /// What the status last heard of the model: loading, a failed load's problem, or neither.
+    private static var _modelFact = ""
+
+    /// Called by the built-in model at each change of its state, on its queue. A load that
+    /// failed is noted as the problem it is (a damaged file, no memory) whoever asked for the
+    /// load, a warm-up included; a load that worked clears it. Then the app's status takes the
+    /// model's fact again: it says "Loading the reading model…" while a load runs, and the
+    /// problem's sentence after one failed (`AppStatus.Model`, `noPickReason`).
+    static func modelChanged(_ state: ModelState) {
+        let fact: String
+        switch state {
+        case .loading: fact = "loading"
+        case .unloaded(.failed(let p)): fact = p.rawValue
+        default: fact = ""
         }
-        guard start else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let loaded = EmbeddedModel.shared.memoryState().loaded
-            lock.withLock { checkingWarmUp = false }
-            if loaded { note(nil) }
-            else if EmbeddedModel.tooSlow { note(EmbeddedModel.emulated ? .needsArm64 : .tooSlow) }
-            else if EmbeddedModel.fileUnloadable { note(.unloadable) }
-            else if EmbeddedModel.modelPath != nil { note(.noMemory) }
+        let before = lock.withLock { () -> String in
+            let old = _modelFact
+            _modelFact = fact
+            return old
         }
+        if case .unloaded(.failed(let p)) = state { note(p) }
+        if state == .ready, before == "loading" { note(nil) }
+        // The status doesn't tell busy from ready: only these changes reach it.
+        guard fact != before else { return }
+        Task { @MainActor in StatusCenter.shared.set(model: StatusCenter.shared.fresh.model) }
     }
 
     // MARK: A model that doesn't answer

@@ -76,7 +76,18 @@ package struct ModelPolicy: Equatable, Sendable {
         package static func < (a: Intent, b: Intent) -> Bool { a.rawValue < b.rawValue }
     }
     package enum PressureLevel: Sendable { case warning, critical }
-    package enum Relief: Equatable, Sendable { case dropStates, unloadNow }
+    /// What goes when memory is short: the saved states; those and, when nothing has used the
+    /// model for this many seconds, the model too; or the model at once.
+    package enum Relief: Equatable, Sendable {
+        case dropStates, unloadIfIdle(TimeInterval), unloadNow
+        var text: String {
+            switch self {
+            case .dropStates: "dropStates"
+            case .unloadIfIdle(let idle): "unloadIfIdle \(idle == idle.rounded() ? String(Int(idle)) : String(idle))"
+            case .unloadNow: "unloadNow"
+            }
+        }
+    }
 
     /// The weakest intent that may load the model: the eye being shown, everywhere.
     package private(set) var loadAt: Intent
@@ -96,31 +107,48 @@ package struct ModelPolicy: Equatable, Sendable {
     package private(set) var cardTimeout: TimeInterval
     /// The longest selection (characters) that gets a card; longer ones get a hint.
     package private(set) var selectionLimit: Int
-    /// The rows a phrase card shows.
+    /// The rows a phrase card shows, and so the rows whose words it asks the model about.
     package private(set) var rowLimit: Int
+    /// How many words a phrase card's first pick request asks about; 8, a full request,
+    /// everywhere today. A request's time is mostly reading its senses, so with fewer the
+    /// first rows come sooner: with 3, a 15-word phrase's first rows wait for about 330 new
+    /// tokens where they waited for about 680. But which words are asked together moves
+    /// picks: with 3, 29 of 251 rows changed on those phrases (5 of 95 on 5-word ones), the
+    /// graded sets scoring the same. So it is off until someone has graded the difference.
+    package private(set) var firstPick: Int
 
     /// llama's n_threads and n_threads_batch.
     package private(set) var threads: Int32
     package private(set) var threadsBatch: Int32
-    /// Whether each kind of request's instructions are read in ahead of the first card, and a
-    /// prompt may start from the longest kept start it begins with.
+    /// Whether each kind of request's instructions are kept as a start of their own: read in
+    /// ahead of the first card when the model has nothing else to do, else kept by the first
+    /// request of their kind as it reads them.
     package private(set) var primesPrefixes: Bool
     /// The shortest fixed start (tokens) worth keeping a state for.
     package private(set) var prefixMin: Int
-    /// Saved states kept: of fixed prompt starts, and of whole prompts.
+    /// Saved states kept: of fixed prompt starts (`PrefixStore`), and of whole prompts (0: none
+    /// is saved).
     package private(set) var keptPrefixes: Int
     package private(set) var keptPrompts: Int
 
-    /// The model is let go after this long unused, in seconds (.infinity: never).
+    /// The model is let go this long after a reader last asked it for something (or after its
+    /// load, when nobody has), in seconds (.infinity: never). Work started on a guess before a
+    /// click doesn't keep it.
     package private(set) var idleUnload: TimeInterval
+    /// After memory pressure took the model, in seconds: for this long only a card the reader
+    /// asks for loads it again (not an eye, not work before a click); and once it is loaded
+    /// again, for this long a warning leaves it be, so a Mac that warns all day doesn't load
+    /// the model for every lookup. A critical notice always takes it.
+    package private(set) var pressureHoldOff: TimeInterval
     private var onWarning: Relief
     private var onCritical: Relief
     /// What to give up when the system says memory is short.
     package func relief(_ level: PressureLevel) -> Relief { level == .critical ? onCritical : onWarning }
 
     /// The table. Each line's values are for gpuRoomy, gpuTight, cpu, other, in that order.
-    /// These are the values each platform had before there was a table: the Mac's in the two
-    /// GPU columns and in `other` (Ollama is the Mac's), the Windows app's in `cpu`.
+    /// Where nothing says otherwise these are the values each platform had before there was a
+    /// table: the Mac's in the two GPU columns and in `other` (Ollama is the Mac's), the
+    /// Windows app's in `cpu`.
     package init(_ profile: MachineProfile) {
         func by<T>(_ gpuRoomy: T, _ gpuTight: T, _ cpu: T, _ other: T) -> T {
             switch profile.kind { case .gpuRoomy: gpuRoomy; case .gpuTight: gpuTight; case .cpu: cpu; case .other: other }
@@ -136,16 +164,33 @@ package struct ModelPolicy: Equatable, Sendable {
         cardTimeout    = by(20,                 20,                 120,                60)
         selectionLimit = by(400,                400,                400,                400)
         rowLimit       = by(24,                 24,                 24,                 24)
+        // (On a PC a request of 5 to 8 words took 24 to 39 s before its first row showed: the
+        // cpu column is where a smaller first request would go.)
+        firstPick      = by(8,                  8,                  8,                  8)
         // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
         threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
         threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
-        primesPrefixes = by(false,              false,              true,               false)
-        prefixMin      = by(64,                 64,                 16,                 64)
-        keptPrefixes   = by(2,                  2,                  2,                  2)
-        keptPrompts    = by(2,                  2,                  2,                  2)
-        idleUnload     = by(300,                300,                300,                300)
-        onWarning      = by(.dropStates,        .dropStates,        .dropStates,        .dropStates)
+        // Every machine that runs the model keeps each kind of request's instructions (about
+        // 50 tokens): a fifth of a word card's prompt isn't read again. Read apart from the
+        // rest, the last digits of the numbers can differ and a near tie can go the other way.
+        primesPrefixes = by(true,               true,               true,               false)
+        prefixMin      = by(16,                 16,                 16,                 64)
+        // Where the instructions are primed there are three starts to keep: a pick's
+        // instructions, a translation's, and a translation's with its worked examples.
+        keptPrefixes   = by(3,                  3,                  3,                  2)
+        // Whole prompts on a PC: none. A state is 58 MB or more and costs time to copy out on
+        // every request, and none was ever read back there (0 of about 60 requests, 230 to
+        // 244 MB held). None on a tight Mac either: with three starts kept, two more states
+        // would make 296 MB where there were 187; without them it is 166.
+        keptPrompts    = by(2,                  0,                  0,                  2)
+        // Loaded, the model pins 2.5 GB on a Mac that macOS can't take back: two minutes on a
+        // tight one. On a PC the weights are file cache the system can drop, and a reload
+        // costs a full-price first card (12 to 20 s): fifteen minutes where there is room.
+        idleUnload     = by(300,                120,                profile.memoryGB >= 16 ? 900 : 300, 300)
+        // A warning used to free the saved states only. Nothing sends one on a PC yet.
+        onWarning      = by(.unloadIfIdle(20),  .unloadIfIdle(20),  .dropStates,        .unloadIfIdle(20))
         onCritical     = by(.unloadNow,         .unloadNow,         .unloadNow,         .unloadNow)
+        pressureHoldOff = by(60,                60,                 60,                 60)
     }
 
     /// The policy in use: this machine's profile, with the test switches applied.
@@ -153,25 +198,34 @@ package struct ModelPolicy: Equatable, Sendable {
 
     /// The switches that change one line for a test run:
     /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
-    /// LONGYAN_PREFIX_MIN, LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
-    /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds.
+    /// LONGYAN_PREFIX_MIN, LONGYAN_KEPT_PROMPTS (whole-prompt states kept; 0: none saved),
+    /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
+    /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds,
+    /// LONGYAN_PRESSURE_IDLE=seconds (how long unused before a warning takes the model, where
+    /// one can), LONGYAN_PRESSURE_HOLDOFF=seconds,
+    /// LONGYAN_FIRST_PICK=words (a phrase card's first pick request).
     package func overridden(by env: [String: String]) -> ModelPolicy {
         var p = self
         if env["LONGYAN_PRIME"] == "1" { p.primesPrefixes = true; p.prefixMin = 16 }
         if env["LONGYAN_PRIME"] == "0" { p.primesPrefixes = false; p.prefixMin = 64 }
         if let v = env["LONGYAN_PREFIX_MIN"].flatMap(Int.init) { p.prefixMin = v }
+        if let v = env["LONGYAN_KEPT_PROMPTS"].flatMap(Int.init) { p.keptPrompts = max(0, v) }
         if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { p.threads = t; p.threadsBatch = t }
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
         if let v = env["LONGYAN_CARD_TIMEOUT"].flatMap(Double.init), v > 0 { p.cardTimeout = v }
+        if let v = env["LONGYAN_PRESSURE_IDLE"].flatMap(Double.init), v >= 0, case .unloadIfIdle = p.onWarning { p.onWarning = .unloadIfIdle(v) }
+        if let v = env["LONGYAN_PRESSURE_HOLDOFF"].flatMap(Double.init), v >= 0 { p.pressureHoldOff = v }
+        if let v = env["LONGYAN_FIRST_PICK"].flatMap(Int.init), v > 0 { p.firstPick = v }
         return p
     }
 
     /// The lines that are numbers, by name: what `number(_:)` answers and the table prints.
     private var numbers: [(name: String, value: Double)] {
-        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
+        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)), ("firstPick", Double(firstPick)),
          ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
-         ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
+         ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload),
+         ("pressureHoldOff", pressureHoldOff)]
     }
 
     /// One line of the table by name, for an app that isn't Swift (the bridge's `ly_policy`).
@@ -185,8 +239,8 @@ package struct ModelPolicy: Equatable, Sendable {
             if n.name == "prefixMin" { out.append(("primesPrefixes", primesPrefixes ? "yes" : "no")) }
             out.append((n.name, text(n.value)))
         }
-        out.append(("relief(warning)", "\(onWarning)"))
-        out.append(("relief(critical)", "\(onCritical)"))
+        out.append(("relief(warning)", onWarning.text))
+        out.append(("relief(critical)", onCritical.text))
         return out
     }
 }

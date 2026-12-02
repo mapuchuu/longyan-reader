@@ -158,11 +158,13 @@ extension AppStatus {
         /// The system's own picker can run.
         package var systemPicker = false
         package var download: Download = .idle
+        /// The built-in model is loading right now (`EmbeddedModel.state`).
+        package var loading = false
 
         package init(enabled: Bool = true, hasFile: Bool = false, fileUnloadable: Bool = false, problem: LocalModel.Problem? = nil,
-                     served: Bool = false, systemPicker: Bool = false, download: Download = .idle) {
+                     served: Bool = false, systemPicker: Bool = false, download: Download = .idle, loading: Bool = false) {
             self.enabled = enabled; self.hasFile = hasFile; self.fileUnloadable = fileUnloadable; self.problem = problem
-            self.served = served; self.systemPicker = systemPicker; self.download = download
+            self.served = served; self.systemPicker = systemPicker; self.download = download; self.loading = loading
         }
 
         /// Read now. `LocalModel.isAvailable()` should have run since anything changed, for `served`.
@@ -170,7 +172,8 @@ extension AppStatus {
             let hasFile = EmbeddedModel.modelPath != nil
             return ModelSignals(enabled: LocalModel.enabled, hasFile: hasFile, fileUnloadable: EmbeddedModel.fileUnloadable,
                                 problem: LocalModel.problem, served: !hasFile && LocalModel.lastKnownAvailable,
-                                systemPicker: Platform.sensePicker?.isAvailable ?? false, download: download)
+                                systemPicker: Platform.sensePicker?.isAvailable ?? false, download: download,
+                                loading: EmbeddedModel.shared.state == .loading)
         }
     }
 }
@@ -187,7 +190,7 @@ extension AppStatus.Model {
         if case .failed(let why) = s.download, !s.hasFile || s.fileUnloadable || s.problem == .unloadable { self = .downloadFailed(why); return }
         if s.fileUnloadable || s.problem == .unloadable { self = .unloadable; return }
         guard s.hasFile else { self = s.served ? .ready : s.systemPicker ? .systemFallback : .missing; return }
-        self = s.problem == .noMemory ? .lowMemory : .ready
+        self = s.loading ? .loading : s.problem == .noMemory ? .lowMemory : .ready
     }
 }
 

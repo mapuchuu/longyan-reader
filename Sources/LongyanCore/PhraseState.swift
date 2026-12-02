@@ -143,8 +143,9 @@ package final class PhraseState {
     package func isGuess(_ token: PhraseToken) -> Bool { failures[token.id] != nil && choices[token.id] == nil }
 
     /// Whether this row is still waiting for its sense (its gloss and pinyin aren't final yet).
+    /// A row already told it gets no pick isn't waiting again while later rows are picked.
     package func pending(_ token: PhraseToken) -> Bool {
-        resolving && choices[token.id] == nil && (senses[token.id]?.count ?? 0) > 1 && grammarEntry(token) == nil
+        resolving && choices[token.id] == nil && failures[token.id] == nil && (senses[token.id]?.count ?? 0) > 1 && grammarEntry(token) == nil
     }
 
     /// Words worth asking the model about: those with more than one dictionary sense
@@ -157,26 +158,38 @@ package final class PhraseState {
     /// each row already resolved instead of changing when the reader opens it.
     /// Words left without a pick are passed to `onMiss` with why, so their rows show the
     /// dictionary-order guess as a guess.
+    /// `rows`: the rows (positions in `tokens`) the card wants picks for: the ones it shows
+    /// (`ModelPolicy.rowLimit`), then more when it shows more (`PhrasePrep.extend`). Nil: all.
+    /// The words are grouped into requests exactly as when all are asked, and a request is
+    /// made when its first word is in `rows`. So a row's pick doesn't depend on how many rows
+    /// were asked for (which words share a request moves picks), no request is made twice,
+    /// and the last request may pick a few words past the rows.
     package static func resolve(_ tokens: [PhraseToken], in passage: [Character], dict: CEDict, translation: String? = nil,
+                        rows: Range<Int>? = nil,
                         onPick: @MainActor (Int, SenseChoice) -> Void = { _, _ in },
                         onMiss: @MainActor (Int, String) -> Void = { _, _ in }) async -> [Int: SenseChoice] {
         guard SenseChooser.canChoose else { return [:] }
         var out: [Int: SenseChoice] = [:]
         var noFit: Set<Int> = []
+        let position = Dictionary(tokens.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        func wanted(_ t: PhraseToken) -> Bool { rows.map { $0.contains(position[t.id] ?? 0) } ?? true }
         // The words the model is asked about. A cue or a position rule settles the others here.
         var words: [PhraseToken] = []
         for t in tokens {
             switch SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
             case .rule(let choice):
+                guard wanted(t) else { break }
                 out[t.id] = choice
                 onPick(t.id, choice)
             case .ask: words.append(t)
             case .noSenses, .grammar, .only, .alone: break
             }
         }
+        // The words of the requests made this time: the ones that get a pick or a reason.
+        var asked: [PhraseToken] = []
         func reportMisses() {
             let status = StatusCenter.shared.fresh
-            for t in words where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .unanswered)) }
+            for t in asked where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .unanswered)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -193,11 +206,24 @@ package final class PhraseState {
                     selectionMarked = true
                 }
             }
-            var answered = false
+            // 8 words a request. Where the policy's first request is smaller, the first eight
+            // go in two: the first few alone, so their rows show sooner, then the rest of the
+            // eight (unless that would be a single word). The requests after are the same
+            // either way.
+            let first = ModelPolicy.current.firstPick
+            var sizes = (1..<8).contains(first) && words.count > first + 1 ? [first, 8 - first] : []
+            var chunks: [[PhraseToken]] = []
             var start = 0
             while start < words.count {
-                let chunk = Array(words[start..<min(start + 8, words.count)])
-                start += chunk.count
+                chunks.append(Array(words[start..<min(start + (sizes.isEmpty ? 8 : sizes.removeFirst()), words.count)]))
+                start += chunks.last!.count
+            }
+            chunks.removeAll { !wanted($0[0]) }
+            // Nothing of these rows starts a request: their words were asked with earlier rows.
+            if chunks.isEmpty { return out }
+            asked = chunks.flatMap { $0 }
+            var answered = false
+            for chunk in chunks {
                 let lists = chunk.map { (word: $0.text, senses: dict.senses(for: $0.text).forModel) }
                 func choice(_ i: Int, _ n: Int) -> SenseChoice {
                     SenseChoice(senseNumber: n, meaningHere: headlineGloss(lists[i].senses[n - 1]))
@@ -215,8 +241,13 @@ package final class PhraseState {
                 reportMisses()
                 return out
             }
+            words = asked
+        } else {
+            // Apple's model takes a word at a time, so the rows' own words are all there is to ask.
+            words.removeAll { !wanted($0) }
         }
         words.removeAll { out[$0.id] != nil }
+        asked = words
         // Apple's model: one word at a time, concurrently. Answers are passed on in reading
         // order (each once the words before it are in), so the rows still fill in from the top.
         return await withTaskGroup(of: (Int, SenseChoice?).self) { group in
@@ -406,16 +437,30 @@ package final class PhrasePrep {
     package private(set) var translationMs = 0
     /// Called after every piece of progress.
     var onChange: () -> Void = {}
-    private var task: Task<Void, Never>?
+    /// The first work, then one task for each time the card showed more rows; each waits for
+    /// the one before it.
+    private var tasks: [Task<Void, Never>] = []
+    private var task: Task<Void, Never>? { tasks.last }
+    private let tokens: [PhraseToken]
+    private let dict: CEDict
+    private let picksMeanings: Bool
+    /// The rows whose words have been asked about, or will be by the work under way: at first
+    /// the rows a card shows.
+    package private(set) var rows: Range<Int>
 
     package init(_ selection: Selection, dict: CEDict) {
         text = selection.text
         passage = selection.passage
         let tokens = Segmenter.phrase(selection.range, in: selection.passage, dict: dict)
-        task = Task { [weak self] in await self?.run(selection, tokens: tokens, dict: dict) }
+        self.tokens = tokens
+        self.dict = dict
+        picksMeanings = selection.origin.kind.picksMeanings
+        rows = 0..<min(tokens.count, ModelPolicy.current.rowLimit)
+        let first = rows
+        tasks = [Task { [weak self] in await self?.run(selection, rows: first) }]
     }
 
-    private func run(_ selection: Selection, tokens: [PhraseToken], dict: CEDict) async {
+    private func run(_ selection: Selection, rows first: Range<Int>) async {
         let started = Date()
         // The local model translates slang and idioms far better than Apple's translator;
         // Apple's is the fallback when Ollama isn't running.
@@ -435,15 +480,40 @@ package final class PhrasePrep {
         guard !Task.isCancelled else { return }
         // Japanese: the rows keep the dictionary's first meaning. There is none to pick.
         guard selection.origin.kind.picksMeanings else { done = true; onChange(); return }
-        _ = await PhraseState.resolve(tokens, in: selection.passage, dict: dict, translation: translation, onPick: { [weak self] id, choice in
+        await pick(rows: first)
+    }
+
+    /// Asks about the words of `rows`, then says the work is done unless more has been asked
+    /// for since.
+    private func pick(rows asked: Range<Int>) async {
+        _ = await PhraseState.resolve(tokens, in: passage, dict: dict, translation: translation, rows: asked, onPick: { [weak self] id, choice in
             self?.picks[id] = choice
             self?.onChange()
         }, onMiss: { [weak self] id, why in
             self?.misses[id] = why
             self?.onChange()
         })
+        guard asked.upperBound == rows.upperBound else { return }
         done = true
         onChange()
+    }
+
+    /// The card now shows the rows up to `shown`'s end: the words of those not asked about
+    /// yet are picked, after whatever is still under way. The reader asked for these, so the
+    /// request isn't work on a guess. Rows already asked about aren't asked again.
+    package func extend(to shown: Range<Int>) {
+        let end = min(shown.upperBound, tokens.count)
+        guard end > rows.upperBound, picksMeanings, !(task?.isCancelled ?? true) else { return }
+        let more = rows.upperBound..<end
+        rows = rows.lowerBound..<end
+        let earlier = task
+        done = false
+        onChange()
+        tasks.append(Task { [weak self] in
+            await earlier?.value
+            guard !Task.isCancelled else { return }
+            await self?.pick(rows: more)
+        })
     }
 
     package func matches(_ selection: Selection) -> Bool { selection.text == text && selection.passage == passage }
@@ -452,5 +522,5 @@ package final class PhrasePrep {
         while !done, !(task?.isCancelled ?? false), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
-    package func cancel() { task?.cancel() }
+    package func cancel() { tasks.forEach { $0.cancel() } }
 }

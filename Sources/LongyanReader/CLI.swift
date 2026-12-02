@@ -30,21 +30,30 @@ enum CLI {
     }
 
     /// --pressure FILE [wait]: translates the 【】 lines of FILE, then checks what memory pressure
-    /// frees. Without `wait` it runs the handler's work directly (warning, then critical) and
-    /// translates again after each; with `wait` it waits for macOS's own notices
-    /// (`sudo memory_pressure -S -l warn`, then `-l critical`) and reports each change.
+    /// and the idle clock free, and that the answers are the same after each.
+    /// Without `wait` it runs the handler's work directly, as if macOS had sent the notice, in
+    /// the cases below, and says for each whether the model did what the policy says
+    /// (`ModelPolicy`: relief(warning), pressureHoldOff, idleUnload). The waits are real, so
+    /// with the table's own values (20 s unused, 60 s hold-off) it takes about three minutes;
+    /// LONGYAN_PRESSURE_IDLE and LONGYAN_PRESSURE_HOLDOFF shorten them. The idle clock's
+    /// cases run when LONGYAN_IDLE_UNLOAD is 2 to 10 seconds.
+    /// With `wait` it waits for macOS's own notices (`sudo memory_pressure -S -l warn`, then
+    /// `-l critical`) and reports each change.
     @MainActor private static func pressureTest(_ args: [String]) async throws {
         let dict = try CEDict.load()
         let lines = try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n").map(String.init)
+        func selections() -> [Selection] {
+            lines.compactMap { s in
+                let passage = Array(s.replacingOccurrences(of: "【", with: "").replacingOccurrences(of: "】", with: ""))
+                guard let a = s.firstIndex(of: "【"), let b = s.firstIndex(of: "】") else { return nil }
+                let lo = s.distance(from: s.startIndex, to: a), hi = s.distance(from: s.startIndex, to: b) - 1
+                return Selection(passage: passage, range: Segmenter.wholeWords(lo..<hi, in: passage, dict: dict), bounds: nil, source: .focused, appName: nil)
+            }
+        }
         func translateAll() async -> [String] {
             var out: [String] = []
-            for s in lines {
-                let raw = s.replacingOccurrences(of: "【", with: "").replacingOccurrences(of: "】", with: "")
-                let passage = Array(raw)
-                guard let a = s.firstIndex(of: "【"), let b = s.firstIndex(of: "】") else { continue }
-                let lo = s.distance(from: s.startIndex, to: a), hi = s.distance(from: s.startIndex, to: b) - 1
-                let r = Segmenter.wholeWords(lo..<hi, in: passage, dict: dict)
-                out.append((try? await LocalModel.translate(String(passage[r]), context: Segmenter.translationContext(for: r, in: passage), dict: dict)) ?? "")
+            for s in selections() {
+                out.append((try? await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)) ?? "")
             }
             return out
         }
@@ -53,31 +62,189 @@ enum CLI {
             let kr = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
             return kr == KERN_SUCCESS ? (Double(info.phys_footprint) / 1e6, Double(info.resident_size) / 1e6) : (-1, -1)
         }
-        func show(_ label: String) -> String {
-            let m = EmbeddedModel.shared.memoryState()
+        /// The model's queue has nothing in hand (memoryState waits for it), off the main thread.
+        func modelIdle() async -> (loaded: Bool, states: Int, stateMB: Double) {
+            await withCheckedContinuation { c in DispatchQueue.global().async { c.resume(returning: EmbeddedModel.shared.memoryState()) } }
+        }
+        func show(_ label: String) async -> String {
+            let m = await modelIdle()
             let mem = memoryMB()
-            let line = String(format: "%@: model %@, %d saved states (%.0f MB), footprint %.0f MB, resident %.0f MB", label, m.loaded ? "loaded" : "not loaded", m.states, m.stateMB, mem.footprint, mem.resident)
+            let line = String(format: "%@: model %@ (%@), %d saved states (%.0f MB), footprint %.0f MB, resident %.0f MB", label, m.loaded ? "loaded" : "not loaded",
+                              EmbeddedModel.shared.state.text, m.states, m.stateMB, mem.footprint, mem.resident)
             FileHandle.standardError.write(Data((line + "\n").utf8)); return line
         }
+        // The model's states as it publishes them, so each case can print the path it took;
+        // and what the app's status made of them (the menu's top line reads it).
+        let seen = StateLog()
+        EmbeddedModel.onStateChange = { seen.add($0) }
+        var statuses: [String] = []
+        StatusCenter.shared.onChange = { status in
+            let line = status.sentence ?? "(\(status.model.code): no line)"
+            if statuses.last != line { statuses.append(line) }
+        }
+
+        StatusCenter.shared.set(dictionary: .ready(entries: dict.entryCount))
+        // A warm-up alone, as an eye makes it: the load's outcome reaches the status with no
+        // request made. A file that won't load ends the run here, with its reason.
+        _ = await LocalModel.isAvailable()
+        LocalModel.warmUp()
+        let warmed = await modelIdle()
+        try await Task.sleep(for: .milliseconds(100))
+        print("#warm-up\tmodel \(EmbeddedModel.shared.state.text)\tstates: \(seen.take())\tstatus said: \(statuses.isEmpty ? "nothing" : statuses.joined(separator: " > "))")
+        guard warmed.loaded else { print("pressure: the model didn't load"); return }
+
         let first = await translateAll()
-        _ = show("after \(lines.count) translations")
+        _ = await show("after \(lines.count) translations")
         if args.count > 3, args[3] == "wait" {
             if ProcessInfo.processInfo.environment["LONGYAN_IDLE_UNLOAD"] != "0" { print("set LONGYAN_IDLE_UNLOAD=0, or the idle unload looks like pressure") }
             FileHandle.standardError.write(Data("waiting for memory pressure (ctrl-C to stop)\n".utf8))
             var last = ""
             while true {
                 try await Task.sleep(for: .seconds(1))
-                let m = EmbeddedModel.shared.memoryState()
+                let m = await modelIdle()
                 let now = "\(m.loaded) \(m.states)"
-                if now != last { if !last.isEmpty { _ = show("changed at \(Date().formatted(date: .omitted, time: .standard))") }; last = now }
+                if now != last { if !last.isEmpty { _ = await show("changed at \(Date().formatted(date: .omitted, time: .standard))") }; last = now }
             }
         }
-        for critical in [false, true] {
-            EmbeddedModel.shared.simulatePressure(critical: critical)
-            _ = show(critical ? "after critical" : "after warning")
+
+        let policy = ModelPolicy.current
+        let warning = policy.relief(.warning), holdOff = policy.pressureHoldOff
+        print("#pressure\tprofile \(MachineProfile.current.kind.rawValue)\twarning: \(policy.lines.first { $0.name == "relief(warning)" }?.value ?? "?")\thold-off \(Int(holdOff)) s"
+              + "\tidle unload \(policy.idleUnload.isFinite ? "\(Int(policy.idleUnload)) s" : "never")")
+        var failed = 0
+        /// One case: what the model should be, what it is, the states it went through.
+        func expect(_ name: String, loaded: Bool, states: Int? = nil) async {
+            let m = await modelIdle()
+            let ok = m.loaded == loaded && (states == nil || m.states == states!)
+            if !ok { failed += 1 }
+            print("\(ok ? "ok    " : "FAILED")\t\(name)\tmodel \(m.loaded ? "loaded" : "not loaded") (\(EmbeddedModel.shared.state.text)), \(m.states) saved states"
+                  + "\texpected \(loaded ? "loaded" : "not loaded")\(states.map { ", \($0) saved states" } ?? "")\tstates: \(seen.take())")
+        }
+        func same(_ name: String) async {
             let again = await translateAll()
-            _ = show("translated again")
-            print("answers \(again == first ? "identical" : "differ: \(zip(first, again).filter { $0 != $1 }.count) of \(first.count)")")
+            if again != first { failed += 1 }
+            print("\(again == first ? "ok    " : "FAILED")\t\(name)\tanswers \(again == first ? "identical" : "differ: \(zip(first, again).filter { $0 != $1 }.count) of \(first.count)")\tstates: \(seen.take())")
+        }
+        func wait(_ seconds: Double, _ why: String) async {
+            FileHandle.standardError.write(Data(String(format: "waiting %.0f s: %@\n", seconds, why).utf8))
+            try? await Task.sleep(for: .seconds(seconds))
+        }
+        _ = seen.take()
+
+        // The idle clock's cases need a clock of a few seconds, which would let the model go in
+        // the middle of the pressure cases' waits: one or the other in a run.
+        let idleCases = policy.idleUnload >= 2 && policy.idleUnload <= 10
+        if !idleCases {
+        // 1. A warning while the reader is mid-lookup: the saved states go, the model stays.
+        EmbeddedModel.shared.simulatePressure(critical: false)
+        await expect("warning just after use", loaded: true, states: 0)
+        await same("translated again")
+
+        if case .unloadIfIdle(let idle) = warning {
+            // 2. A warning when nothing has used the model for a while: the model goes.
+            await wait(idle + 1, "until the model counts as unused")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("warning after \(Int(idle)) s unused", loaded: false, states: 0)
+            // 3. In the hold-off an eye, and the pointer on it, load nothing and start nothing.
+            if holdOff >= 3, let s = selections().first {
+                let before = EmbeddedModel.jobCounts
+                CardWork.shared.eyeShown(s, dict: dict)
+                CardWork.shared.eyeHovered()
+                LocalModel.warmUp()
+                try? await Task.sleep(for: .seconds(1))
+                let after = EmbeddedModel.jobCounts
+                await expect("an eye in the hold-off (requests asked: \(after.asked - before.asked))", loaded: false)
+                if after.asked != before.asked { failed += 1; print("FAILED\twork started before a click in the hold-off") }
+                CardWork.shared.eyeGone()
+            }
+            // 4. A card the reader asks for loads it, with the same answers.
+            await same("a card asked for in the hold-off")
+            await expect("after that card", loaded: true)
+            // 5. Loaded again after pressure: a second warning, though unused long enough, leaves it.
+            if holdOff > idle + 2 {
+                await wait(idle + 1, "until the model counts as unused again")
+                EmbeddedModel.shared.simulatePressure(critical: false)
+                await expect("a second warning inside the hold-off", loaded: true, states: 0)
+                await same("translated again")
+            }
+            // 6. Past the hold-off: a warning takes an unused model again, and now an eye may load it.
+            await wait(max(holdOff, idle) + 1, "until the hold-off since that load is over")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("a warning after the hold-off", loaded: false, states: 0)
+            await wait(holdOff + 0.5, "until an eye may load the model")
+            LocalModel.warmUp()
+            await expect("an eye's warm-up after the hold-off", loaded: true)
+            await same("translated again")
+        } else {
+            // This profile's warning frees the saved states only, however long the model is unused.
+            await wait(3, "a pause, as if unused")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("warning after a pause (this profile drops states only)", loaded: true, states: 0)
+            await same("translated again")
+        }
+
+        // 7. Critical: the model goes at once, mid-use or not.
+        EmbeddedModel.shared.simulatePressure(critical: true)
+        await expect("critical just after use", loaded: false, states: 0)
+        await same("translated again")
+        print("skipped\tidle clock cases (a run of their own: LONGYAN_IDLE_UNLOAD=4)")
+        }
+
+        // 8. The idle clock counts from what a reader asked for, not from work on a guess.
+        if idleCases, let s = selections().first {
+            let idle = policy.idleUnload
+            _ = await translateAll()                       // asked: the clock starts
+            let asked = Date()
+            _ = seen.take()
+            // Work on a guess every second until the clock has run out: it doesn't keep the model.
+            var letGo = false
+            while Date().timeIntervalSince(asked) < idle + 3, !letGo {
+                _ = try? await ModelJob.$level.withValue(.prepared) {
+                    try await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+                }
+                try? await Task.sleep(for: .seconds(1))
+                letGo = EmbeddedModel.shared.state == .unloaded(.idle)
+            }
+            let took = Date().timeIntervalSince(asked)
+            if !letGo { failed += 1 }
+            print("\(letGo ? "ok    " : "FAILED")\tidle clock: work on a guess every second since the last thing asked\tmodel \(EmbeddedModel.shared.state.text) after \(Int(took.rounded())) s"
+                  + "\texpected let go, idle, \(Int(idle)) to \(Int(idle) + 1) s after\tstates: \(seen.take())")
+            await same("translated again")
+            // Asked for every second: the model stays past the clock.
+            let from = Date()
+            while Date().timeIntervalSince(from) < idle + 2 {
+                _ = try? await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+                try? await Task.sleep(for: .seconds(1))
+            }
+            await expect("idle clock: asked every second for \(Int(idle) + 2) s", loaded: true)
+            print("skipped\tpressure cases (a run of their own, without a short LONGYAN_IDLE_UNLOAD)")
+        }
+        print(failed == 0 ? "pressure: passed" : "pressure: \(failed) FAILED")
+    }
+
+    /// The model's states as published, for --pressure: "loading > ready > busy > ready".
+    private final class StateLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [(word: String, times: Int)] = []
+        func add(_ s: ModelState) {
+            lock.withLock {
+                let word = s.isBusy ? "busy" : s.text
+                if states.last?.word == word { return }
+                // A run of requests, ready between each, is one "busy ×n".
+                if word == "busy", states.count >= 2, states[states.count - 1].word == "ready", states[states.count - 2].word == "busy" {
+                    states.removeLast()
+                    states[states.count - 1].times += 1
+                    return
+                }
+                states.append((word, 1))
+            }
+        }
+        func take() -> String {
+            lock.withLock {
+                let t = states.isEmpty ? "no change" : states.map { $0.times > 1 ? "\($0.word) ×\($0.times)" : $0.word }.joined(separator: " > ")
+                states = []
+                return t
+            }
         }
     }
 
@@ -111,6 +278,11 @@ enum CLI {
         switch args[1] {
         case "--pressure" where args.count >= 3:
             try await pressureTest(args)
+        case "--prefix-check":
+            // The kept prompt starts' rules (PrefixStore), on made-up starts: no model.
+            let failed = PrefixStore.check()
+            for f in failed { print("FAILED  \(f)") }
+            print(failed.isEmpty ? "prefix check: passed" : "prefix check: \(failed.count) failed")
         case "--download":
             // With LONGYAN_DOWNLOAD_TEST=folder. `--download N` stops after N seconds and starts
             // again, to test resuming.

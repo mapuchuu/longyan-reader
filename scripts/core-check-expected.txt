@@ -171,16 +171,18 @@ wordHold	0.4	0.4	0.4	0.4	0.4
 cardTimeout	20	20	120	120	60
 selectionLimit	400	400	400	400	400
 rowLimit	24	24	24	24	24
+firstPick	8	8	8	8	8
 threads	8	6	3	8	6
 threadsBatch	8	6	3	15	6
-primesPrefixes	no	no	yes	yes	no
-prefixMin	64	64	16	16	64
-keptPrefixes	2	2	2	2	2
-keptPrompts	2	2	2	2	2
-idleUnload	300	300	300	300	300
-relief(warning)	dropStates	dropStates	dropStates	dropStates	dropStates
+primesPrefixes	yes	yes	yes	yes	no
+prefixMin	16	16	16	16	64
+keptPrefixes	3	3	3	3	2
+keptPrompts	2	0	0	0	2
+idleUnload	300	120	300	900	300
+pressureHoldOff	60	60	60	60	60
+relief(warning)	unloadIfIdle 20	unloadIfIdle 20	dropStates	dropStates	unloadIfIdle 20
 relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
-switches on gpuRoomy: threads 3, threadsBatch 5, primesPrefixes yes, prefixMin 16, idleUnload never
+switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
 
 # text cleaning
 checks 112 ok, 0 failed
