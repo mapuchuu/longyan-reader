@@ -72,7 +72,9 @@ import Foundation
     package func eyeShown(_ read: Selection?, dict: CEDict) {
         eye += 1
         waiting = nil
-        guard let read else { return }
+        // This eye moved the count on, so the last eye's timer won't stop its work: this one does,
+        // as late as that one would have. A selection that can't be read starts nothing of its own.
+        guard let read else { after(ModelPolicy.current.abandonAfter) { $0.dropPrepared() }; return }
         waiting = (read, dict)
         loadAsked = false
         reach(.shown)
