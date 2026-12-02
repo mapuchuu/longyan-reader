@@ -91,9 +91,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shownPhrasePrep = nil
     }
 
-    /// Longer selections get a hint instead of a card (the selection button doesn't appear for
-    /// them either): a card for a page of text would take minutes of model time.
-    static let maxSelection = 400
     private var localModelReady = false
 
     // A quit during the model's first load would otherwise exit under it (see `shutdown`).
@@ -190,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard f.count == 3, let lo = Int(f[1]), let hi = Int(f[2]) else { return }
                 let screen = NSScreen.main?.visibleFrame ?? .zero
                 let anchor = NSRect(x: screen.midX - 200, y: screen.minY + 70, width: 60, height: 20)
-                self.show(Selection(passage: Array(f[0]), range: lo..<hi, bounds: nil, source: .accessibility, appName: "Demo"), near: anchor)
+                self.show(Selection(passage: Array(f[0]), range: lo..<hi, bounds: nil, source: .focused, appName: "Demo"), near: anchor)
                 return
             }
             if arg == "press" { self.popup.hangFromTop(); return }
@@ -235,8 +232,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 let c = TextCapture.at(CGPoint(x: f[0], y: f[1]))
                 let ms = Int(Date().timeIntervalSince(started) * 1000)
-                let word = c.flatMap { c in self.dict.flatMap { Segmenter.word(at: c.index, in: c.passage, dict: $0)?.word } }
-                let out = c.map { "index \($0.index) of \($0.passage.count), word \(word ?? "-"), \(ms) ms" } ?? "nothing, \(ms) ms"
+                let word = c.flatMap { c in self.dict.flatMap { Segmenter.word(at: c.range.lowerBound, in: c.passage, dict: $0)?.word } }
+                let out = c.map { "index \($0.range.lowerBound) of \($0.passage.count), word \(word ?? "-"), \(ms) ms" } ?? "nothing, \(ms) ms"
                 try? (out + "\ntrace: " + TextCapture.trace.joined(separator: " | "))
                     .write(to: Log.directory.appendingPathComponent("ax-probe.txt"), atomically: true, encoding: .utf8)
                 return
@@ -247,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard f.count == 3, let lo = Int(f[1]), let hi = Int(f[2]) else { return }
                 let screen = NSScreen.main?.visibleFrame ?? .zero
                 let anchor = NSRect(x: screen.midX - 200, y: screen.midY + 260, width: 60, height: 20)
-                self.show(Selection(passage: Array(f[0]), range: lo..<hi, bounds: nil, source: .accessibility, appName: "Demo"), near: anchor)
+                self.show(Selection(passage: Array(f[0]), range: lo..<hi, bounds: nil, source: .focused, appName: "Demo"), near: anchor)
                 return
             }
             if arg.hasPrefix("expand:") {
@@ -283,7 +280,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let screen = NSScreen.main?.visibleFrame ?? .zero
                     let anchor = NSRect(x: screen.midX - 180, y: screen.midY + 200, width: 60, height: 20)
                     let passage = Array("最近工作太卷了，我想躺平。")
-                    let selection = Selection(passage: passage, range: 5..<6, bounds: nil, source: .accessibility, appName: "Demo")
+                    let selection = Selection(passage: passage, range: 5..<6, bounds: nil, source: .focused, appName: "Demo")
                     self.show(selection, near: anchor)
                     for (label, wait) in [("after 0.1 s", 0.1), ("after 0.3 s", 0.2), ("after 0.6 s", 0.3), ("after 1.0 s", 0.4), ("after 2.5 s (answer in)", 1.5)] {
                         try? await Task.sleep(for: .seconds(wait))
@@ -306,7 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Run the real selection reader against that app; log shape, not content.
                 switch SelectionReader.readAccessibility(from: app) {
                 case .selection(let s):
-                    report = "selection: \(s.range.count) chars, passage \(s.passage.count) chars, bounds \(s.bounds.map { "\($0)" } ?? "none"), source \(s.source.rawValue)"
+                    report = "selection: \(s.range.count) chars, passage \(s.passage.count) chars, bounds \(s.bounds.map { "\($0)" } ?? "none"), source \(s.origin.source.rawValue)"
                 case .nothingSelected: report = "nothing selected"
                 case .unreadable: report = "unreadable"
                 }
@@ -687,25 +684,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // say so, instead of "highlight some Chinese text" when they already have.
         guard AXIsProcessTrusted() else { Onboarding.shared.show(); return }
         LocalModel.warmUp()
-        if case .selection(let s) = SelectionReader.readAccessibility(), s.trimmed().hasChinese {
-            show(s.trimmed(), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
+        if case .selection(let s) = SelectionReader.readAccessibility(), LookupPlan.worth(s) != .noChinese {
+            show(s.triggered(by: .hotkey), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
             return
         }
         // Nothing readable is selected: the word under the cursor, else whatever copying finds.
-        if let captured = TextCapture.at(Self.mouseInCGSpace()) {
-            showWord(captured)
+        if let pointed = TextCapture.at(Self.mouseInCGSpace()) {
+            show(pointed, near: Self.mouseBox)
             return
         }
         if let cell = TextCapture.cell(at: Self.mouseInCGSpace()) {
             let passage = Array(cell.text)
             let s = Selection(passage: passage, range: 0..<passage.count, bounds: cell.frame.width > 0 ? cell.frame : nil,
-                              source: .accessibility, appName: cell.appName).trimmed()
+                              origin: ReadOrigin(trigger: .pointer, source: .cell, context: .block, app: cell.appName))
             show(s, near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
             return
         }
         Task {
-            if let s = await SelectionReader.readByCopying()?.trimmed(), s.hasChinese {
-                show(s, near: Self.mouseBox)
+            if let s = await SelectionReader.readByCopying(), LookupPlan.worth(s) != .noChinese {
+                show(s.triggered(by: .hotkey), near: Self.mouseBox)
             } else {
                 hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: Self.mouseBox)
                 Log.write(["event": "miss", "trace": SelectionReader.trace + TextCapture.trace,
@@ -726,23 +723,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Calling a service brings this app to the front, so read the app the text came from.
         let source = NSWorkspace.shared.frontmostApplication.flatMap { $0 == NSRunningApplication.current ? nil : $0 } ?? lastOtherApp
         if AXIsProcessTrusted(), case .selection(let s) = SelectionReader.readAccessibility(from: source),
-           s.text.trimmingCharacters(in: .whitespacesAndNewlines) == wanted, s.trimmed().hasChinese {
-            show(s.trimmed(), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
+           s.text.trimmingCharacters(in: .whitespacesAndNewlines) == wanted, LookupPlan.worth(s) != .noChinese {
+            show(s.triggered(by: .service), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
             return
         }
         let passage = Array(text)
-        let s = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .service,
-                          appName: source?.localizedName).trimmed()
-        guard s.hasChinese else { hint("No Chinese text in the selection", near: Self.mouseBox); return }
+        let s = Selection(passage: passage, range: 0..<passage.count, bounds: nil,
+                          origin: ReadOrigin(trigger: .service, source: .service, context: .none, app: source?.localizedName))
+        guard LookupPlan.worth(s) != .noChinese else { hint(LookupPlan.Refusal.noChinese.hint, near: Self.mouseBox); return }
         show(s, near: Self.mouseBox)
     }
 
     private func chipClicked(_ selection: Selection?, chipFrame: NSRect) async {
         Trace.begin(.eye)
         var selection = selection
-        if selection == nil { selection = await SelectionReader.readByCopying()?.trimmed() }
-        guard let s = selection, s.hasChinese else {
-            hint("No Chinese text in the selection", near: chipFrame)
+        if selection == nil { selection = await SelectionReader.readByCopying() }
+        guard let s = selection, LookupPlan.worth(s) != .noChinese else {
+            hint(LookupPlan.Refusal.noChinese.hint, near: chipFrame)
             Log.write(["event": "miss", "trace": SelectionReader.trace,
                        "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
             return
@@ -752,43 +749,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Lookup
 
-    /// One dictionary word gets the word card; anything longer gets the phrase card.
-    func show(_ selection: Selection, near anchor: NSRect) {
-        Trace.reading(selection)
+    /// Opens what `LookupPlan` says the text is: one dictionary word gets the word card,
+    /// anything longer the phrase card, and text with no card a hint saying why. `read` is as
+    /// its reader gave it; with an empty range it is the word under the pointer.
+    func show(_ read: Selection, near anchor: NSRect) {
+        Trace.reading(LookupPlan.cleaned(read))
         guard let dict else { hint("Dictionary still loading…", near: anchor); return }
-        guard selection.range.count <= Self.maxSelection else {
-            hint("That's a lot of text: select a sentence or two", near: anchor)
-            return
-        }
-        let selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            let context = Segmenter.context(for: selection.range, in: selection.passage)
-            showWord(context, appName: selection.appName, near: anchor, alone: selection.isAlone, copied: selection.source != .accessibility)
-        } else {
-            showPhrase(selection, dict: dict, near: anchor)
+        switch LookupPlan.make(read, dict: dict) {
+        case .word(let context, let origin): showWord(context, origin: origin, near: anchor)
+        case .phrase(let selection): showPhrase(selection, dict: dict, near: anchor)
+        case .refused(.noWordHere): hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: anchor)
+        case .refused(let why): hint(why.hint, near: anchor)
         }
     }
 
-    private func showWord(_ captured: CapturedText) {
-        Trace.reading(pointerIn: captured.passage.count)
-        guard let dict else { hint("Dictionary still loading…", near: Self.mouseBox); return }
-        guard let context = Segmenter.word(at: captured.index, in: captured.passage, dict: dict) else {
-            hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: Self.mouseBox)
-            return
-        }
-        showWord(context, appName: captured.appName, near: Self.mouseBox)
-    }
-
-    private func showWord(_ context: WordInContext, appName: String?, near anchor: NSRect, alone: Bool = false, copied: Bool = false) {
+    private func showWord(_ context: WordInContext, origin: ReadOrigin, near anchor: NSRect) {
         guard let dict else { return }
-        let opening = LookupState.opening(context, dict: dict, alone: alone, copied: copied)
+        let appName = origin.app
+        let opening = LookupState.opening(context, dict: dict, origin: origin)
         let state = opening.state, senses = state.senses, modelReady = opening.modelReady, partPick = opening.partPick
         state.onLayoutChange = { [weak self] in Task { await self?.relayout() } }
         if let whole = opening.whole {
             state.openPartOf = { [weak self] in
                 self?.popup.nextOpensInPlace()
                 Trace.begin(.partOf)
-                self?.showWord(whole, appName: appName, near: anchor)
+                // The word is read from the passage on the card, whatever came with the character.
+                self?.showWord(whole, origin: ReadOrigin(trigger: .partOf, source: origin.source, context: .block, app: origin.app), near: anchor)
             }
         }
         lastLookupState = state
@@ -897,10 +883,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Replaced by a newer card: kept only if it got as far as a translation.
             guard !Task.isCancelled || state.translation != nil else { return }
             Log.write(["event": "phrase", "text": selection.text, "words": state.tokens.map(\.text),
-                       "translation": state.translation ?? "", "app": selection.appName ?? "",
-                       "source": selection.source.rawValue, "resolved": state.choices.count,
+                       "translation": state.translation ?? "", "app": selection.origin.app ?? "",
+                       "source": Self.historySource(selection.origin.source), "resolved": state.choices.count,
                        "readyAtClick": readyAtClick, "translationMs": prep.translationMs,
                        "ms": Int(Date().timeIntervalSince(started) * 1000)])
+        }
+    }
+
+    /// How the text was read, in the three names History has always stored.
+    private static func historySource(_ source: ReadOrigin.Source) -> String {
+        switch source {
+        case .clipboard: "clipboard"
+        case .service: "service"
+        default: "accessibility"
         }
     }
 
@@ -909,12 +904,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Starts a card's work for a fresh selection, before the reader clicks.
-    func prepare(_ selection: Selection) {
+    func prepare(_ read: Selection) {
         AnkiLink.shared.check()   // so the card knows whether to offer Add to Anki
         guard let dict else { return }
-        let selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            let context = Segmenter.context(for: selection.range, in: selection.passage)
+        let selection: Selection
+        switch LookupPlan.make(read, dict: dict) {
+        case .refused: return
+        case .phrase(let s): selection = s
+        case .word(let context, _):
             let key = Self.wordKey(context)
             let senses = dict.senses(for: context.word)
             guard wordPrep?.key != key, SenseChooser.canChoose, !senses.isEmpty,

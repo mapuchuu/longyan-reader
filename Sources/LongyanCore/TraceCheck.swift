@@ -56,14 +56,14 @@ package enum TraceCheck {
         Trace.reset()
         try? fm.removeItem(at: folder)
         let passage = Array("他靠关系找到了工作。我等一下再给你打电话，好吗？")
-        func word(_ lo: Int, _ hi: Int, source: Selection.Source = .accessibility, in p: [Character]? = nil) -> Selection {
+        func word(_ lo: Int, _ hi: Int, source: ReadOrigin.Source = .focused, in p: [Character]? = nil) -> Selection {
             Selection(passage: p ?? passage, range: lo..<hi, bounds: nil, source: source, appName: "微信")
         }
         func openWord(_ s: Selection, _ trigger: TraceLine.Trigger, answer: Int? = 1) {
             Trace.begin(trigger)
             Trace.reading(s)
             let s = s.wholeWords(dict: dict)
-            let state = LookupState.opening(Segmenter.context(for: s.range, in: s.passage), dict: dict, alone: s.isAlone, copied: s.source != .accessibility).state
+            let state = LookupState.opening(Segmenter.context(for: s.range, in: s.passage), dict: dict, origin: s.wordOrigin).state
             Trace.opened(state)
             if state.phase == .choosing, let answer { state.receive(SenseChoice(senseNumber: min(answer, max(1, state.senses.count)), meaningHere: "这里的意思")) }
         }

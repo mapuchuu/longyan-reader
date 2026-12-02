@@ -58,11 +58,10 @@ final class SelectionChip {
             guard AXIsProcessTrusted() else { return }
             switch SelectionReader.readAccessibility() {
             case .selection(let s):
-                let t = s.trimmed()
-                guard !t.range.isEmpty, t.hasChinese, t.range.count <= AppDelegate.maxSelection else { return }
+                guard LookupPlan.worth(s) == nil else { return }
                 // A position far from where the mouse let go isn't where the selection is.
-                let near = t.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
-                let placed = near ? t : t.withoutBounds()
+                let near = s.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
+                let placed = near ? s : s.withoutBounds()
                 self.show(at: upPoint, selectionBounds: placed.bounds, selection: placed)
             case .unreadable:
                 // The app won't say what's selected; offer the chip and copy on click. Not

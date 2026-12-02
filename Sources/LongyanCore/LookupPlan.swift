@@ -1,0 +1,64 @@
+import Foundation
+
+/// What a selection opens: a word card, a phrase card, or nothing and why. The one place
+/// that decides it, for every trigger on both platforms.
+package enum LookupPlan {
+    /// One dictionary word (or a single character). `origin.context` is settled for the card:
+    /// anything but `block` means no sentence came with the word.
+    case word(WordInContext, origin: ReadOrigin)
+    /// Anything longer, trimmed and widened to whole words.
+    case phrase(Selection)
+    case refused(Refusal)
+
+    package enum Refusal: String, Sendable {
+        case noChinese, tooLong, noWordHere
+
+        /// The hint shown in the card's place.
+        package var hint: String {
+            switch self {
+            case .noChinese, .noWordHere: "No Chinese text in the selection"
+            case .tooLong: "That's a lot of text: select a sentence or two"
+            }
+        }
+    }
+
+    /// Longer selections get a hint instead of a card (the selection button doesn't appear for
+    /// them either): a card for a page of text would take minutes of model time.
+    package static let maxSelection = 400
+
+    package static func make(_ read: Selection, dict: CEDict) -> LookupPlan {
+        if read.isPointed {
+            guard let context = Segmenter.word(at: read.range.lowerBound, in: read.passage, dict: dict) else { return .refused(.noWordHere) }
+            return .word(context, origin: read.origin)
+        }
+        let clean = read.trimmed()
+        if let refusal = refusal(clean) { return .refused(refusal) }
+        let selection = clean.wholeWords(dict: dict)
+        guard selection.isOneWord(dict: dict) else { return .phrase(selection) }
+        return .word(Segmenter.context(for: selection.range, in: selection.passage), origin: selection.wordOrigin)
+    }
+
+    /// For the eye, before the dictionary may be loaded: is this worth offering?
+    package static func worth(_ read: Selection) -> Refusal? { refusal(read.trimmed()) }
+
+    /// The selection as `make` looks at it, for the trace's sizes.
+    package static func cleaned(_ read: Selection) -> Selection { read.isPointed ? read : read.trimmed() }
+
+    private static func refusal(_ clean: Selection) -> Refusal? {
+        guard clean.hasChinese else { return .noChinese }
+        return clean.range.count <= maxSelection ? nil : .tooLong
+    }
+}
+
+package extension Selection {
+    /// Nothing selected: the word at `range.lowerBound`, where the pointer is.
+    var isPointed: Bool { range.isEmpty && origin.source == .pointer }
+
+    /// The origin with its context settled for a word card on this selection: `whole` when the
+    /// word is all the text that was read, `none` when the reader had only the selection.
+    var wordOrigin: ReadOrigin {
+        var o = origin
+        o.context = !isAlone ? .block : o.context == .none ? .none : .whole
+        return o
+    }
+}

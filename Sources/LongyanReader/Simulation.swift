@@ -55,7 +55,7 @@ extension AppDelegate {
         let screen = NSScreen.main?.visibleFrame ?? .zero
         let anchor = NSRect(x: screen.midX - 180, y: screen.midY + 220, width: 60, height: 20)
         func word(_ text: String, _ index: Int, _ length: Int = 1) -> Selection {
-            Selection(passage: Array(text), range: index..<(index + length), bounds: nil, source: .accessibility, appName: "Simulation")
+            Selection(passage: Array(text), range: index..<(index + length), bounds: nil, source: .focused, appName: "Simulation")
         }
         func sample() -> String {
             popup.surfaceSample().map { String(format: "alpha %.2f brightness %.2f", $0.alpha, $0.brightness) } ?? "none"
@@ -457,7 +457,7 @@ extension AppDelegate {
         // 5c. Text that wraps mid-word reads as one line; a blank line stays a break.
         let wrapped = word("是跟着师\n父看看学学", 0, 10).trimmed()
         check(wrapped.text == "是跟着师父看看学学", "a line break inside a word is removed (\(wrapped.text))")
-        let inner = Selection(passage: Array("前面的话。跟着师\n父学，后面"), range: 5..<11, bounds: nil, source: .accessibility, appName: nil).trimmed()
+        let inner = Selection(passage: Array("前面的话。跟着师\n父学，后面"), range: 5..<11, bounds: nil, source: .focused, appName: nil).trimmed()
         check(inner.text == "跟着师父学", "the selection stays on the same words after unwrapping (\(inner.text))")
         let paragraphs = word("第一段。\n\n第二段。", 0, 10).trimmed()
         check(paragraphs.text.contains("\n\n"), "a blank line stays a paragraph break")
@@ -600,7 +600,7 @@ extension AppDelegate {
             check(false, "a card for 好 with both readings")
         }
         if let backTo {
-            show(Selection(passage: backTo.passage, range: backTo.wordRange, bounds: nil, source: .accessibility, appName: "Simulation"), near: anchor)
+            show(Selection(passage: backTo.passage, range: backTo.wordRange, bounds: nil, source: .focused, appName: "Simulation"), near: anchor)
             await wait(0.3)
             check(Speaker.shared.speaking == nil, "the next card stops the reading")
             await wait(1.2)

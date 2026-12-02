@@ -221,14 +221,18 @@ package enum Trace {
         if trigger != .partOf { read = nil }
     }
 
-    /// Its text was read: only the sizes are kept.
+    /// Its text was read: only the sizes are kept. `selection` is as the card will see it
+    /// (`LookupPlan.cleaned`); with nothing selected it is the word under the pointer.
     package static func reading(_ selection: Selection) {
-        let source: TraceLine.Source = switch selection.source {
-        case .accessibility: .accessibility
+        if selection.isPointed { reading(pointerIn: selection.passage.count); return }
+        let source: TraceLine.Source = switch selection.origin.source {
         case .clipboard: .clipboard
         case .service: .service
+        case .pointer: .pointer
+        case .focused, .pointed, .window, .climb, .pdf, .selectedOnly, .cell: .accessibility
         }
-        let context: TraceLine.Context = !selection.isAlone ? .block : selection.source == .accessibility ? .whole : .none
+        // The reader's own word for it when it had only the selection.
+        let context: TraceLine.Context = !selection.isAlone ? .block : selection.origin.context == .none ? .none : .whole
         read = Read(source: source, context: context, sel: selection.range.count, ctx: selection.passage.count)
     }
 
@@ -246,7 +250,9 @@ package enum Trace {
         if line.ctx == 0 { line.ctx = passage.count }
         // The card's own word, which a sloppy selection was widened to or the pointer was on.
         let alone = !passage.indices.contains { !range.contains($0) && (isCJK(passage[$0]) || passage[$0].isLetter) }
-        line.context = !alone ? .block : line.source == .clipboard || line.source == .service ? TraceLine.Context.none : .whole
+        // Read as the selection only: copied, from Services, or an app that gave no more.
+        let selectionOnly = line.source == .clipboard || line.source == .service || (line.source == .accessibility && line.context == .none)
+        line.context = !alone ? .block : selectionOnly ? TraceLine.Context.none : .whole
         line.senses = state.senses.count
         let key = placeKey(state.context.passage, state.context.wordRange)
         hold(line) { state.phase != .choosing } finish: { line in

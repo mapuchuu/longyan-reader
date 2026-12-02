@@ -171,16 +171,22 @@ package extension LookupState {
 
 package extension LookupState {
     /// What a word card opens with. Without a model to pick, the everyday meaning goes first
-    /// and the card says why it's in dictionary order. Copied text (the ⌘C fallback) is only
-    /// the word itself (`alone`; `copied` when it came from ⌘C): with no sentence a pick would
-    /// be a guess shown as an answer, so dictionary order then too. A lone character inside a longer word (彻 in 彻底) also
+    /// and the card says why it's in dictionary order. A word that came with no sentence
+    /// (`origin.context` is not `block`) stays in dictionary order too: a pick would be a
+    /// guess shown as an answer. A lone character inside a longer word (彻 in 彻底) also
     /// shows that word: a word with one meaning, or one a cue settles, at once; otherwise
     /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
-    /// Why a word with no sentence around it is in dictionary order. Only copied text (the ⌘C
-    /// fallback) means the app kept the sentence back; otherwise the word was all the text there
-    /// was, as in a chat message or a note holding one idiom.
-    static func aloneReason(copied: Bool) -> String {
-        copied ? "this app doesn't share the sentence" : "there's no sentence around it"
+    /// Why a word with no sentence around it is in dictionary order, from how it was read:
+    /// the word was all the text there was (a chat message, a note holding one idiom); the app
+    /// hands over only what is selected (copied, or the Services menu); or there was more
+    /// and the reader got only the selection.
+    static func aloneReason(_ origin: ReadOrigin) -> String {
+        switch (origin.context, origin.source) {
+        case (.whole, _): "there's no sentence around it"
+        case (.none, .clipboard), (.none, .service): "this app doesn't share the sentence"
+        case (.none, _): "couldn't read the sentence around it here"
+        case (.block, _): ""      // not word-only
+        }
     }
 
     struct Opening {
@@ -193,7 +199,8 @@ package extension LookupState {
         package let partPick: (context: WordInContext, senses: [Sense])?
     }
 
-    static func opening(_ context: WordInContext, dict: CEDict, alone: Bool = false, copied: Bool = false) -> Opening {
+    static func opening(_ context: WordInContext, dict: CEDict, origin: ReadOrigin = ReadOrigin(source: .focused)) -> Opening {
+        let alone = origin.context != .block
         var senses = dict.senses(for: context.word)
         let grammar = GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound)
         let modelReady = SenseChooser.canChoose && !senses.isEmpty && grammar == nil && !(alone && senses.count > 1)
@@ -202,7 +209,7 @@ package extension LookupState {
             senses.insert(senses.remove(at: i), at: 0)
         }
         let why = senses.isEmpty ? Gloss.notInDictionary
-            : alone && senses.count > 1 ? Self.aloneReason(copied: copied) : SenseChooser.noPickerReason
+            : alone && senses.count > 1 ? Self.aloneReason(origin) : SenseChooser.noPickerReason
         let state = LookupState(context: context, senses: senses, phase: modelReady ? .choosing : .dictionaryOnly(why))
         var whole: WordInContext?
         var partPick: (context: WordInContext, senses: [Sense])?

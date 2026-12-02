@@ -42,7 +42,7 @@ enum Bench {
             let lo = f[1].distance(from: f[1].startIndex, to: a), hi = f[1].distance(from: f[1].startIndex, to: b) - 1
             let passage = Array(f[1].replacingOccurrences(of: "【", with: "").replacingOccurrences(of: "】", with: ""))
             guard lo < hi, hi <= passage.count else { return nil }
-            return Item(kind: f[0], selection: Selection(passage: passage, range: lo..<hi, bounds: nil, source: .accessibility, appName: nil).trimmed())
+            return Item(kind: f[0], selection: Selection(passage: passage, range: lo..<hi, bounds: nil, source: .focused, appName: nil).trimmed())
         }
     }
 
@@ -70,7 +70,7 @@ enum Bench {
         } else if selection.isOneWord(dict: dict) {
             out["card"] = "word"
             let context = Segmenter.context(for: selection.range, in: selection.passage)
-            let opening = LookupState.opening(context, dict: dict, alone: selection.isAlone)
+            let opening = LookupState.opening(context, dict: dict, origin: selection.wordOrigin)
             out["word"] = context.word
             out["senses"] = opening.state.senses.count
             out["modelReady"] = opening.modelReady

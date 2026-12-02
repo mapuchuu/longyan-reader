@@ -2,14 +2,6 @@ import AppKit
 import ApplicationServices
 import LongyanCore
 
-/// Text around a screen point, and which character the point is on.
-/// Used when ⌃⌥L is pressed with nothing selected.
-struct CapturedText {
-    let passage: [Character]
-    let index: Int
-    let appName: String?
-}
-
 /// Screen points here use the global CoreGraphics space: origin at the top-left
 /// of the primary display, y growing downward (what Accessibility expects).
 enum TextCapture {
@@ -17,7 +9,9 @@ enum TextCapture {
     static var trace: [String] = []
     private static func note(_ s: String) { trace.append(s) }
 
-    static func at(_ point: CGPoint) -> CapturedText? {
+    /// Text around a screen point, with an empty range at the character the point is on.
+    /// Used when ⌃⌥L is pressed with nothing selected.
+    static func at(_ point: CGPoint) -> Selection? {
         trace = []
         return accessibility(at: point)
     }
@@ -57,7 +51,7 @@ enum TextCapture {
 
     // MARK: Accessibility: exact text when the app exposes it.
 
-    static func accessibility(at point: CGPoint) -> CapturedText? {
+    static func accessibility(at point: CGPoint) -> Selection? {
         guard AXIsProcessTrusted() else { note("ax: not trusted"); return nil }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.4)
@@ -117,7 +111,8 @@ enum TextCapture {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         let app = NSRunningApplication(processIdentifier: pid)?.localizedName
-        return CapturedText(passage: passage, index: index, appName: app)
+        return Selection(passage: passage, range: index..<index, bounds: nil,
+                         origin: ReadOrigin(trigger: .pointer, source: .pointer, context: .block, app: app))
     }
 
     /// Pages has no range-for-position, but it does give each line's range and each range's

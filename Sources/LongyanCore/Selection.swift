@@ -2,28 +2,37 @@ import Foundation
 
 /// Text the user highlighted, with the text around it when the app exposes it.
 package struct Selection {
-    /// Where the text came from: read with Accessibility, copied with ⌘C, or handed over by the
-    /// Services menu (the selected text only, like copying).
-    package enum Source: String { case accessibility, clipboard, service }
     package let passage: [Character]
-    package let range: Range<Int>          // the selection, as character offsets into passage
+    package let range: Range<Int>          // the selection, as character offsets into passage;
+                                           // empty: the word at range.lowerBound (the pointer)
     package let bounds: CGRect?            // selection on screen, CoreGraphics space (top-left origin)
-    package let source: Source
-    package let appName: String?
+    /// Where the text came from, how much came with it, and the app it was read in.
+    package let origin: ReadOrigin
 
     /// The range is clamped to the passage: apps report selections in UTF-16 units, and an
     /// edge inside a character (CRLF, an emoji sequence) leaves fewer characters than counted.
-    package init(passage: [Character], range: Range<Int>, bounds: CGRect?, source: Source, appName: String?) {
+    package init(passage: [Character], range: Range<Int>, bounds: CGRect?, origin: ReadOrigin) {
         let lo = min(max(0, range.lowerBound), passage.count)
         self.passage = passage
         self.range = lo..<min(max(lo, range.upperBound), passage.count)
-        self.bounds = bounds; self.source = source; self.appName = appName
+        self.bounds = bounds; self.origin = origin
+    }
+
+    /// Text from `source` with the context that source gives, for tools, demos and tests.
+    package init(passage: [Character], range: Range<Int>, bounds: CGRect?, source: ReadOrigin.Source, appName: String?) {
+        self.init(passage: passage, range: range, bounds: bounds, origin: ReadOrigin(source: source, app: appName))
     }
 
     package var text: String { String(passage[range]) }
 
     package func withoutBounds() -> Selection {
-        Selection(passage: passage, range: range, bounds: nil, source: source, appName: appName)
+        Selection(passage: passage, range: range, bounds: nil, origin: origin)
+    }
+    /// The same text, asked for by `trigger`.
+    package func triggered(by trigger: ReadOrigin.Trigger) -> Selection {
+        var o = origin
+        o.trigger = trigger
+        return Selection(passage: passage, range: range, bounds: bounds, origin: o)
     }
     package var hasChinese: Bool { passage[range].contains(where: isCJK) }
 
@@ -35,13 +44,13 @@ package struct Selection {
         func keep(_ c: Character) -> Bool { isCJK(c) || c.isLetter || c.isNumber }
         while lo < hi, !keep(s.passage[lo]) { lo += 1 }
         while hi > lo, !keep(s.passage[hi - 1]) { hi -= 1 }
-        return Selection(passage: s.passage, range: lo..<hi, bounds: bounds, source: source, appName: appName)
+        return Selection(passage: s.passage, range: lo..<hi, bounds: bounds, origin: origin)
     }
 
     /// The selection widened to whole words, so a sloppy drag (平【台大促】) reads as 平台大促.
     package func wholeWords(dict: CEDict) -> Selection {
         let r = Segmenter.wholeWords(range, in: passage, dict: dict)
-        return r == range ? self : Selection(passage: passage, range: r, bounds: bounds, source: source, appName: appName)
+        return r == range ? self : Selection(passage: passage, range: r, bounds: bounds, origin: origin)
     }
 
     /// Text in PDFs and narrow columns wraps mid-word (跟着师⏎父), which splits words and makes
@@ -80,7 +89,7 @@ package struct Selection {
             if range.upperBound >= kept, range.upperBound <= end { hi = min(hi, kept) }
             i = end
         }
-        return Selection(passage: out, range: lo..<max(lo, hi), bounds: bounds, source: source, appName: appName)
+        return Selection(passage: out, range: lo..<max(lo, hi), bounds: bounds, origin: origin)
     }
 }
 
