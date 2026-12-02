@@ -22,6 +22,8 @@ final class SelectionChip {
     var onClick: (Selection?, NSRect) -> Void = { _, _ in }
     /// Called when the button appears for a readable selection, so work can start early.
     var onShow: (Selection) -> Void = { _ in }
+    /// Called when something was just selected and nothing can be read: Accessibility is off.
+    var onNoAccess: () -> Void = {}
 
     private var panel: NSPanel?
     private var pending: Selection?
@@ -54,8 +56,8 @@ final class SelectionChip {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
             guard let self else { return }
             // Without Accessibility every selection looks unreadable: no chip, rather than one
-            // that can only fail (⌃⌥L explains what's missing).
-            guard AXIsProcessTrusted() else { return }
+            // that can only fail (the app says what's missing, once: `onNoAccess`).
+            guard AXIsProcessTrusted() else { self.onNoAccess(); return }
             switch SelectionReader.readAccessibility() {
             case .selection(let s):
                 guard LookupPlan.worth(s) == nil else { return }

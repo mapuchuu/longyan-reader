@@ -479,7 +479,7 @@ private func wordKey(_ context: WordInContext) -> String {
     switch phase {
     case .choosing: return "Reading the sentence…"
     case .dictionaryOnly(let why): return why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
-    case .failed: return "Dictionary order · couldn't tell which meaning fits here"
+    case .failed(let why): return "Dictionary order · \(why)"
     case .chosen: return viaTranslation ? "Picked to match the translation" : nil
     }
 }

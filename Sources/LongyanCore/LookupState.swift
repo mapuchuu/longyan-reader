@@ -173,8 +173,8 @@ package extension LookupState {
     /// Why a word with no sentence around it is in dictionary order, from how it was read:
     /// the word was all the text there was (a chat message, a note holding one idiom); the app
     /// hands over only what is selected (copied, or the Services menu); or there was more
-    /// and the reader got only the selection.
-    static func aloneReason(_ origin: ReadOrigin) -> String {
+    /// and the reader got only the selection. A card gets it through `AppStatus.noPickLine`.
+    nonisolated static func aloneReason(_ origin: ReadOrigin) -> String {
         switch (origin.context, origin.source) {
         case (.whole, _): "there's no sentence around it"
         case (.none, .clipboard), (.none, .service): "this app doesn't share the sentence"
@@ -206,19 +206,21 @@ package extension LookupState {
         var senses = dict.senses(for: context.word)
         let settled = SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses, alone: alone)
         let modelReady = SenseChooser.canChoose && settled.startsPick
-        var why = SenseChooser.noPickerReason, known: SenseChoice?, fixedLine = false
+        // Why the card has no pick, when it has none: worded in one place (`AppStatus.noPickLine`).
+        var why = AppStatus.NoPick.noModel, known: SenseChoice?, fixedLine = false, inDictionary = true
         switch settled {
-        case .noSenses: why = Gloss.notInDictionary
+        case .noSenses: inDictionary = false
         case .grammar: fixedLine = true   // `init` sets its line
         case .only(let choice): known = choice
-        case .alone: why = Self.aloneReason(origin)
+        case .alone: why = .alone(origin)
         case .rule, .ask: break
         }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.
         if !modelReady, !fixedLine, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
             senses.insert(senses.remove(at: i), at: 0)
         }
-        let state = LookupState(context: context, senses: senses, phase: modelReady ? .choosing : .dictionaryOnly(why))
+        let state = LookupState(context: context, senses: senses, phase: modelReady ? .choosing
+            : .dictionaryOnly(inDictionary ? StatusCenter.shared.fresh.noPickLine(why) : Gloss.notInDictionary))
         // One meaning: the card opens complete, with or without a model. There is no order to explain.
         if let known {
             state.suggested = known
@@ -245,10 +247,11 @@ package extension LookupState {
         return Opening(state: state, modelReady: modelReady, whole: whole, partPick: partPick)
     }
 
-    /// The model couldn't pick: the card stays in dictionary order and says why.
+    /// The model couldn't pick: the card stays in dictionary order and says why, in the
+    /// status's words. The error's own text goes no further than here.
     func pickFailed(_ error: Error) {
-        phase = error is NoSenseFits ? .dictionaryOnly("none of the listed meanings fit this sentence")
-            : .failed(String(describing: error).prefix(80).description)
+        let status = StatusCenter.shared.fresh
+        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit)) : .failed(status.noPickLine(.noAnswer))
     }
 
     /// The meaning of the word a lone character belongs to arrived (`Opening.partPick`).

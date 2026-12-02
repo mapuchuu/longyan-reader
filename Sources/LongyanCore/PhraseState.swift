@@ -173,10 +173,8 @@ package final class PhraseState {
             }
         }
         func reportMisses() {
-            for t in words where out[t.id] == nil {
-                onMiss(t.id, noFit.contains(t.id) ? "Dictionary order · none of the listed meanings fit this sentence"
-                                                  : "Dictionary order · couldn't tell which meaning fits here")
-            }
+            let status = StatusCenter.shared.fresh
+            for t in words where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .noAnswer)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -362,7 +360,7 @@ package final class PhraseState {
                     CardMotion.animate { choices[token.id] = choice }
                 }
             } catch {
-                failures[token.id] = "Dictionary order · couldn't tell which meaning fits here"
+                failures[token.id] = StatusCenter.shared.fresh.noPickStatus(.noAnswer)
             }
             choosing.remove(token.id)
             onLayoutChange()
@@ -427,7 +425,7 @@ package final class PhrasePrep {
         } else {
             translation = nil   // a stream that broke off mustn't stay up as the translation
             do { translation = try await Translator.translate(selection.text) }
-            catch { translationError = error.localizedDescription }
+            catch { translationError = StatusCenter.shared.fresh.noTranslationLine }   // never the error's own text
         }
         translationDone = true
         translationMs = Int(Date().timeIntervalSince(started) * 1000)
