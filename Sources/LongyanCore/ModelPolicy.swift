@@ -96,8 +96,15 @@ package struct ModelPolicy: Equatable, Sendable {
     package private(set) var cardTimeout: TimeInterval
     /// The longest selection (characters) that gets a card; longer ones get a hint.
     package private(set) var selectionLimit: Int
-    /// The rows a phrase card shows.
+    /// The rows a phrase card shows, and so the rows whose words it asks the model about.
     package private(set) var rowLimit: Int
+    /// How many words a phrase card's first pick request asks about; 8, a full request,
+    /// everywhere today. A request's time is mostly reading its senses, so with fewer the
+    /// first rows come sooner: with 3, a 15-word phrase's first rows wait for about 330 new
+    /// tokens where they waited for about 680. But which words are asked together moves
+    /// picks: with 3, 29 of 251 rows changed on those phrases (5 of 95 on 5-word ones), the
+    /// graded sets scoring the same. So it is off until someone has graded the difference.
+    package private(set) var firstPick: Int
 
     /// llama's n_threads and n_threads_batch.
     package private(set) var threads: Int32
@@ -139,6 +146,9 @@ package struct ModelPolicy: Equatable, Sendable {
         cardTimeout    = by(20,                 20,                 120,                60)
         selectionLimit = by(400,                400,                400,                400)
         rowLimit       = by(24,                 24,                 24,                 24)
+        // (On a PC a request of 5 to 8 words took 24 to 39 s before its first row showed: the
+        // cpu column is where a smaller first request would go.)
+        firstPick      = by(8,                  8,                  8,                  8)
         // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
         threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
         threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
@@ -167,7 +177,8 @@ package struct ModelPolicy: Equatable, Sendable {
     /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
     /// LONGYAN_PREFIX_MIN, LONGYAN_KEPT_PROMPTS (whole-prompt states kept; 0: none saved),
     /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
-    /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds.
+    /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds,
+    /// LONGYAN_FIRST_PICK=words (a phrase card's first pick request).
     package func overridden(by env: [String: String]) -> ModelPolicy {
         var p = self
         if env["LONGYAN_PRIME"] == "1" { p.primesPrefixes = true; p.prefixMin = 16 }
@@ -178,12 +189,13 @@ package struct ModelPolicy: Equatable, Sendable {
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
         if let v = env["LONGYAN_CARD_TIMEOUT"].flatMap(Double.init), v > 0 { p.cardTimeout = v }
+        if let v = env["LONGYAN_FIRST_PICK"].flatMap(Int.init), v > 0 { p.firstPick = v }
         return p
     }
 
     /// The lines that are numbers, by name: what `number(_:)` answers and the table prints.
     private var numbers: [(name: String, value: Double)] {
-        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
+        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)), ("firstPick", Double(firstPick)),
          ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
          ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
     }
