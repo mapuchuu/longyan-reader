@@ -12,7 +12,8 @@ Corpus lines: a space is a boundary a learner needs, "_" one that may or may not
 (看_完, 这_个), "␣" a real space in the text. Punctuation always separates. A unit is wrong in
 phrase mode when a row cuts inside it or runs across its edge; a character is wrong in click
 mode when the word it opens does. Also counted: characters of one word that open different
-words (i/i+1), and clicks that disagree with the phrase rows. Failures go to out.json.
+words (i/i+1), and clicks that open neither the phrase row over them nor a part of it
+(老实 in the row 老实说 is a part). Failures go to out.json.
 
 Marking: a unit is what a learner should look up as one thing to get the right entry. Where
 both cuts lead to a right entry both pass (verb + complement, number + measure, a compound
@@ -115,7 +116,7 @@ def main(files):
                 if not good: cbad.append((i,raw[i],w))
                 # phrase token covering i
                 pt=[t for t in tr if t[0]<=i<t[1]]
-                if pt and pt[0] not in cands: pc.append((raw[i],w,raw[pt[0][0]:pt[0][1]]))
+                if pt and not any(pt[0][0]<=a and b<=pt[0][1] for a,b in cands): pc.append((raw[i],w,raw[pt[0][0]:pt[0][1]]))
             for i,c in enumerate(chosen):
                 if c is None: continue
                 for j in range(c[0],c[1]):
@@ -145,7 +146,7 @@ def rows(folder):
         row('split-click-'+name, total(res,'chars')-total(res,'cl_bad'), total(res,'chars'))
     # Sentences whose phrase rows are the same on the Mac's tokenizer and the Windows one.
     row('split-mac-vs-win', sum(x==y for c in a for x,y in zip(a[c]['rows'],t[c]['rows'])), total(a,'sent'))
-    # Characters whose click opens the phrase row over them (Apple's tokenizer).
+    # Characters whose click opens the phrase row over them or a part of it (Apple's tokenizer).
     row('split-click-vs-rows', total(a,'chars')-total(a,'phclick'), total(a,'chars'))
 if __name__=='__main__':
     if len(sys.argv)>1 and sys.argv[1]=='--rows':

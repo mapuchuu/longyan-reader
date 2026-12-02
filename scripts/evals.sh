@@ -14,7 +14,7 @@
 #
 # The split-* rows score the word splitter on notes/splitter-corpus (scripts/splitter-check.py):
 # phrase rows and clicks, on Apple's tokenizer and on the Windows app's (LONGYAN_BREAKER=tagger),
-# how many sentences the two split the same, and how many clicks open the row over them.
+# how many sentences the two split the same, and how many clicks open the row over them or a part of it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

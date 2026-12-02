@@ -41,6 +41,18 @@ package struct Split: Sendable {
             .map { n, r in PhraseToken(id: n, text: String(passage[r]), range: r) }
     }
 
+    /// What a click on the character at `index` opens. It reads the split and has no rules of
+    /// its own: the piece under the character, or the whole unit when that is an idiom (a merged
+    /// word of four or more characters) or when the piece is a lone character of a merged word
+    /// (打 in 打工人). So a click opens a row of the phrase card or a named part of one (老实 in
+    /// 老实说). Nil when the character isn't Chinese or the split left it out.
+    package func target(at index: Int) -> Range<Int>? {
+        guard passage.indices.contains(index), isCJK(passage[index]),
+              let piece = pieces.first(where: { $0.range.contains(index) })?.range else { return nil }
+        if let unit = units.first(where: { $0.contains(index) }), unit.count >= 4 || (piece.count == 1 && unit.count >= 3) { return unit }
+        return piece
+    }
+
     /// `range` widened to the whole of a word it cuts in half. An edge stays put when the stretch
     /// would take in a grammar character, or move more than `maxStretch` characters.
     package func snap(_ range: Range<Int>, maxStretch: Int = 3) -> Range<Int> {
