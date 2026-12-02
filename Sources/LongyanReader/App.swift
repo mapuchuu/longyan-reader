@@ -21,8 +21,10 @@ enum Main {
         }
         // One copy at a time: a second (say, one opened from Downloads while the Applications
         // copy runs) would add a second eye and menu, and two writers can lose history lines.
+        // The copy that is running is told, so opening the app again shows its window, not nothing.
         if let id = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
+            DistributedNotificationCenter.default().postNotificationName(AppDelegate.openedAgain, object: nil, userInfo: nil, deliverImmediately: true)
             return
         }
         let app = NSApplication.shared
@@ -98,6 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         EmbeddedModel.shared.shutdown()
     }
 
+    /// Posted by a second copy as it steps aside for this one (`Main.main`). It carries nothing.
+    static let openedAgain = Notification.Name("com.mapuchuu.longyanreader.opened-again")
+
+    /// Opened again while it runs (Finder, the Dock, Spotlight, `open -a`). A menu bar app has
+    /// no window to bring forward, and its icon can be hidden behind the notch: show the window
+    /// that says it is running and where its menu is.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Onboarding.shared.show(.running)
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessibility calls wait up to about 6 s by default for an app that doesn't answer, and
         // they run on the main thread: the default for every element, not just each app's own.
@@ -133,9 +146,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         // ⌃⌥L: look up the selection, or the word under the mouse when nothing is selected.
-        hotKey = HotKey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey, id: 1) { [weak self] in
+        let hotKey = HotKey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey, id: 1) { [weak self] in
             Task { @MainActor in self?.hotKeyPressed() }
         }
+        self.hotKey = hotKey
+        // The shortcut can't be changed on the Mac yet: a failed registration is said in the menu's top line.
+        StatusFeed.shortcut(registered: hotKey.registered)
+        DistributedNotificationCenter.default().addObserver(forName: Self.openedAgain, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Onboarding.shared.show(.running) }
+        }
+        Onboarding.shared.openHistory = { [weak self] in self?.showHistory() }
 
         // Look Up in Longyan, in the right-click menu (and Services). NSUpdateDynamicServices
         // makes a new install's item appear without logging out.
@@ -146,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSUpdateDynamicServices()
 
         chip.onShow = { [weak self] selection in self?.prepare(selection) }
+        // Text was selected and Accessibility is off: the window says so, once per launch.
+        chip.onNoAccess = { Onboarding.shared.selectionWithoutAccess() }
         chip.onClick = { [weak self] selection, chipFrame in
             Task { @MainActor in await self?.chipClicked(selection, chipFrame: chipFrame) }
         }
@@ -590,7 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
     @objc private func openAccessibility() {
-        if AXIsProcessTrusted() { Onboarding.openAccessibilitySettings() } else { Onboarding.shared.show() }
+        if AXIsProcessTrusted() { Onboarding.openAccessibilitySettings() } else { Onboarding.shared.show(.access) }
     }
     @objc private func showAbout() { About.show() }
     @objc private func checkForUpdates() { Updates.checkNow() }
@@ -690,12 +712,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return NSRect(x: p.x - 20, y: p.y - 10, width: 40, height: 20)
     }
 
+    /// The hint when ⌃⌥L found nothing to look up. It doesn't offer pointing at a word: that
+    /// works in some apps and in no web page (Safari, Chrome, anything built on them).
+    private static let nothingToRead = "Highlight Chinese text, then press ⌃⌥L"
+
     private func hotKeyPressed() {
         chip.hide()
         Trace.begin(.hotkey)
         // Without Accessibility nothing can be read (and the ⌘C fallback is dropped too):
         // say so, instead of "highlight some Chinese text" when they already have.
-        guard AXIsProcessTrusted() else { Onboarding.shared.show(); return }
+        guard AXIsProcessTrusted() else { Onboarding.shared.show(.access); return }
         LocalModel.warmUp()
         if case .selection(let s) = SelectionReader.readAccessibility(), LookupPlan.worth(s) != .noChinese {
             show(s.triggered(by: .hotkey), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
@@ -717,7 +743,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let s = await SelectionReader.readByCopying(), LookupPlan.worth(s) != .noChinese {
                 show(s.triggered(by: .hotkey), near: Self.mouseBox)
             } else {
-                hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: Self.mouseBox)
+                hint(Self.nothingToRead, near: Self.mouseBox)
                 Log.write(["event": "miss", "trace": SelectionReader.trace + TextCapture.trace,
                            "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
             }
@@ -772,7 +798,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): showWord(context, origin: origin, near: anchor)
         case .phrase(let selection): showPhrase(selection, dict: dict, near: anchor)
-        case .refused(.noWordHere): hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: anchor)
+        case .refused(.noWordHere): hint(Self.nothingToRead, near: anchor)
         case .refused(let why): hint(why.hint, near: anchor)
         }
     }

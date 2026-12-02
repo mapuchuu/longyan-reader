@@ -475,6 +475,8 @@ enum CLI {
             print("found at \(r): …" + String(text[lo..<r.lowerBound]) + "【" + String(text[r]) + "】" + String(text[r.upperBound..<hi]) + "…")
         case "--render-onboarding" where args.count >= 4:
             // --render-onboarding <access|checking|offer|nospace|downloading|verifying|failed|done|ollama|file> out.png
+            // and the window's later uses: running (opened again; with LONGYAN_STATUS=<state>, in that
+            // state), running-noaccess, noaccess (a selection got no eye)
             try await renderOnboarding(args[2], to: URL(fileURLWithPath: args[3]))
         case "--render-tone-colors" where args.count >= 3:
             try await writePNG(ToneColorsView().background(Color(nsColor: .windowBackgroundColor)), to: URL(fileURLWithPath: args[2]))
@@ -935,7 +937,12 @@ enum CLI {
 
     @MainActor
     static func renderOnboarding(_ state: String, to url: URL) async throws {
+        let ready = AppStatus(dictionary: .ready(entries: 0), shortcut: .ok(StatusFeed.shortcutKeys))
+        let status = AppStatus.forcedName.flatMap { AppStatus.forced($0, on: ready) } ?? ready
         let m: OnboardingModel = switch state {
+            case "running": .init(trusted: true, download: .idle, found: true, purpose: .running, status: status)
+            case "running-noaccess": .init(trusted: false, download: .idle, found: true, purpose: .running, status: AppStatus.forced("no-accessibility", on: ready))
+            case "noaccess": .init(trusted: false, download: .idle, found: nil, purpose: .access)
             case "access": .init(trusted: false, download: .idle, found: nil)
             case "checking": .init(trusted: true, download: .idle, found: nil)
             case "nospace": .init(trusted: true, download: .idle, found: false, spaceProblem: "needs 3.7 GB free and the disk has 2.1 GB")

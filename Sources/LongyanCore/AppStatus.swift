@@ -38,7 +38,7 @@ package struct AppStatus: Sendable, Equatable {
         /// Apple Intelligence off).
         case noSystemModel
     }
-    /// The lookup shortcut, by its keys ("⌃⌥L"). Fed from step 4c on.
+    /// The lookup shortcut, by its keys ("⌃⌥L"). `taken`: registering it failed.
     package enum Shortcut: Sendable, Equatable { case ok(String), taken(String) }
 
     package var reading: Reading = .ok
@@ -124,8 +124,14 @@ package struct AppStatus: Sendable, Equatable {
         case .verifying: return "Checking the downloaded reading model…"
         case .modelLoading: return "Loading the reading model…"
         case .shortcutTaken:
-            guard case .taken(let keys) = shortcut, !keys.isEmpty else { return "Another app uses the lookup shortcut, so it doesn't work." }
-            return "Another app uses \(keys), so the shortcut doesn't work."
+            // What to do differs: the Mac's shortcut is fixed in 1.2, the Windows app's is in its Settings.
+            var keys = "the lookup shortcut"
+            if case .taken(let k) = shortcut, !k.isEmpty { keys = k }
+            #if os(Windows)
+            return "Another app uses \(keys): choose another shortcut in Settings."
+            #else
+            return "Another app uses \(keys): change it in that app, or click the eye instead."
+            #endif
         case .dictionaryLoading: return "Still starting up: try again in a second."
         case .systemFallback: return "Apple's model is picking meanings: the reading model isn't downloaded."
         }

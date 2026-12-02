@@ -33,11 +33,18 @@ enum StatusFeed {
             case .idle, .done: .idle
             }
         s.model = AppStatus.Model(.now(download: download))
-        // The Mac's shortcut is fixed. Whether it registered isn't known yet (HotKey drops the answer).
-        if s.shortcut == .ok("") { s.shortcut = .ok("⌃⌥L") }
+        // The Mac's shortcut is fixed; `shortcut(registered:)` says whether it took.
+        if s.shortcut == .ok("") { s.shortcut = .ok(shortcutKeys) }
         // LONGYAN_STATUS=<state> shows that state whatever is true (AppStatus.forcedName).
         if let name = AppStatus.forcedName, let f = AppStatus.forced(name, on: s) { s = f }
         StatusCenter.shared.set(s)
+    }
+
+    static let shortcutKeys = "⌃⌥L"
+
+    /// Whether macOS took the lookup shortcut when the app asked for it at launch.
+    static func shortcut(registered: Bool) {
+        StatusCenter.shared.set(shortcut: registered ? .ok(shortcutKeys) : .taken(shortcutKeys))
     }
 
     /// LONGYAN_NO_APPLE=1: as on macOS 15, where Apple's model and translator can't run. For
