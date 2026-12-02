@@ -39,7 +39,7 @@ package enum LookupPlan {
     }
 
     /// For the eye, before the dictionary may be loaded: is this worth offering?
-    package static func worth(_ read: Selection) -> Refusal? { refusal(cleaned(read)) }
+    package static func worth(_ read: Selection) -> Refusal? { refusal(cleaned(read), pinyinMayRemain: true) }
 
     /// The selection as `make` looks at it: the text cleaned (`TextNormalizer`) and the range
     /// on the same characters. This is the only call of the normaliser. Pinyin over the
@@ -80,9 +80,20 @@ package enum LookupPlan {
     /// The last text `cleaned` cleaned: what it was given, and what came of it.
     private static let lastClean = Locked<(passage: [Character], range: Range<Int>, source: ReadOrigin.Source, readings: Bool, text: CleanText)?>(nil)
 
-    private static func refusal(_ clean: Selection) -> Refusal? {
+    /// Without the dictionary, pinyin printed over the characters is still in the text, so the
+    /// eye's length test leaves Latin letters and spaces out: an annotated passage the card
+    /// would take (its pinyin removed) must not be refused at the eye for the pinyin's length.
+    private static func refusal(_ clean: Selection, pinyinMayRemain: Bool = false) -> Refusal? {
         guard clean.hasChinese else { return .noChinese }
-        return clean.range.count <= maxSelection ? nil : .tooLong
+        var count = clean.range.count
+        if pinyinMayRemain, count > maxSelection {
+            count = 0
+            for c in clean.passage[clean.range] {   // stops as soon as it is too long: a whole book costs nothing
+                let latin = c.isWhitespace || (c.isLetter && (c.unicodeScalars.first?.value ?? 0x3000) < 0x250)
+                if !latin { count += 1; if count > maxSelection { break } }
+            }
+        }
+        return count <= maxSelection ? nil : .tooLong
     }
 }
 

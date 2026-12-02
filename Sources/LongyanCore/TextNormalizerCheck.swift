@@ -315,6 +315,16 @@ package enum TextNormalizerCheck {
 
         // 10. Long copied text (review 23, finding 4): 200,000 characters in 3,000 paragraphs,
         // with Books' citation after them, clean in one pass over the text, and once per read.
+        // The eye's length test comes before the dictionary, so pinyin over the characters is
+        // still in the text: an annotated passage the card takes must not be refused for it.
+        var annotated = ""
+        while annotated.count < 420 { annotated += "我们 wǒmen 今天 jīntiān 去 qù 公园 gōngyuán 散步 sànbù。" }
+        let annotatedRead = Selection(passage: Array(annotated), range: 0..<annotated.count, bounds: nil, origin: ReadOrigin(source: .focused))
+        check(annotated.count > LookupPlan.maxSelection && LookupPlan.worth(annotatedRead) == nil,
+              "\(annotated.count) characters with pinyin over them are offered the eye (about a third are Chinese)")
+        let plain = String(repeating: "我们今天去公园散步。", count: 60)
+        check(LookupPlan.worth(Selection(passage: Array(plain), range: 0..<plain.count, bounds: nil, origin: ReadOrigin(source: .focused))) == .tooLong,
+              "\(plain.count) Chinese characters are still too long for the eye")
         let paragraph = "他们在会议上讨论了经济发展的问题，大家都很认真地听着，也提出了很多不同的想法和意见。会议一直开到很晚才结束。"
         var long = ""
         while long.count < 200_000 { long += paragraph + "\n\n" }
