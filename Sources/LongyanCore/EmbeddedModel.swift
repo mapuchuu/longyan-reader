@@ -245,11 +245,74 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// primed (`primesPrefixes`), their state is read in now, so a card reads only its own part.
     func warmUp(systems: [String] = []) {
         queue.async {
+            let restore = Self.lowerThisThread()
+            defer { restore() }
             // A warm-up is a guess that a card will be asked for: not enough to take the memory
             // back just after the system was short of it.
             guard !self.heldOff, (try? self.loadIfNeeded()) != nil, Self.primesPrefixes else { return }
             for text in systems { if !self.prime(text) { break } }
         }
+    }
+
+    // MARK: The model's threads at the policy's priority
+
+    /// The CPU's threads for the model, kept for as long as the context, when the policy wants
+    /// them below normal (`ModelPolicy.lowPriority`): ggml makes its threads anew for each step
+    /// at normal priority unless it is given a pool of its own, made at a priority. One pool for
+    /// replies and one for reading a prompt, when their thread counts differ. Empty otherwise.
+    private var threadPools: [OpaquePointer] = []
+
+    /// The CPU backend's own `ggml_threadpool_new` / `_free`: on Windows the backend is a DLL
+    /// ggml chooses at load (one per kind of CPU), so they are asked of it, not linked.
+    private static func poolFunctions() -> (new: @convention(c) (UnsafeMutablePointer<ggml_threadpool_params>?) -> OpaquePointer?,
+                                            free: @convention(c) (OpaquePointer?) -> Void)? {
+        guard let cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), let reg = ggml_backend_dev_backend_reg(cpu),
+              let new = ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_new"),
+              let free = ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_free") else { return nil }
+        return (unsafeBitCast(new, to: (@convention(c) (UnsafeMutablePointer<ggml_threadpool_params>?) -> OpaquePointer?).self),
+                unsafeBitCast(free, to: (@convention(c) (OpaquePointer?) -> Void).self))
+    }
+
+    /// Gives the context pools of threads below normal priority, where the policy says so. If
+    /// the backend won't make them, ggml's own threads (normal priority) do the work as before.
+    private func attachThreads(_ c: OpaquePointer) {
+        guard ModelPolicy.current.lowPriority, threadPools.isEmpty, let fn = Self.poolFunctions() else { return }
+        func pool(_ n: Int32) -> OpaquePointer? {
+            var p = ggml_threadpool_params_default(n)
+            p.prio = GGML_SCHED_PRIO_LOW
+            return fn.new(&p)
+        }
+        let n = llama_n_threads(c), nBatch = llama_n_threads_batch(c)
+        guard let replies = pool(n) else { return }
+        threadPools = [replies]
+        var reading: OpaquePointer?
+        if nBatch != n, let b = pool(nBatch) { threadPools.append(b); reading = b }
+        llama_attach_threadpool(c, replies, reading)   // (nil: replies' pool for both)
+        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
+            FileHandle.standardError.write(Data("timing: model threads below normal priority, pools of \(n) and \(nBatch)\n".utf8))
+        }
+    }
+
+    /// After the context that used them is freed.
+    private func freeThreads() {
+        guard !threadPools.isEmpty, let fn = Self.poolFunctions() else { threadPools = []; return }
+        threadPools.forEach { fn.free($0) }
+        threadPools = []
+    }
+
+    /// On Windows, where the policy wants the model's threads below normal: the queue's thread
+    /// too, for as long as a job of the model's runs on it (it does a share of each step). The
+    /// returned closure puts it back as it was, so the system's other work on that thread
+    /// isn't left lower. Elsewhere it does nothing (macOS has no lower priority for these).
+    private static func lowerThisThread() -> () -> Void {
+        #if os(Windows)
+        guard ModelPolicy.current.lowPriority else { return {} }
+        let thread = GetCurrentThread(), was = GetThreadPriority(thread)
+        _ = SetThreadPriority(thread, -1)   // THREAD_PRIORITY_BELOW_NORMAL
+        return { _ = SetThreadPriority(thread, was) }
+        #else
+        return {}
+        #endif
     }
 
     /// Requests queued and not yet started: priming gives way to them.
@@ -406,6 +469,7 @@ package final class EmbeddedModel: @unchecked Sendable {
             #endif
         }
         model = m; ctx = c; vocab = llama_model_get_vocab(m)
+        attachThreads(c)
         Self.count { $0.loads += 1 }
         if case .pressure = unloadedBy { reloadedAfterPressure = Date() }
         set(.ready)
@@ -539,6 +603,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         let loaded = ctx != nil || model != nil
         if loaded { set(.unloading) }
         if let ctx { llama_free(ctx) }
+        freeThreads()
         if let model { llama_model_free(model) }
         ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes.removeAll()
         #if os(Windows)
@@ -563,6 +628,8 @@ package final class EmbeddedModel: @unchecked Sendable {
             queued()
             queue.async {
                 self.started()
+                let restore = Self.lowerThisThread()
+                defer { restore() }
                 var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
@@ -801,6 +868,8 @@ package final class EmbeddedModel: @unchecked Sendable {
             queued()
             queue.async {
                 self.started()
+                let restore = Self.lowerThisThread()
+                defer { restore() }
                 var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
