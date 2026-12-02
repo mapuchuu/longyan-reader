@@ -49,32 +49,15 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// The tokens now in the context, so a request that starts the same way (the system
     /// prompt, the worked examples) only reads what's new.
     private var cached: [llama_token] = []
-    /// A saved state, in pages of its own that go straight back to the system when it's dropped.
-    /// (In Swift arrays, freed 58 MB blocks stayed with the process: 4 kept states grew to ~700 MB.)
-    private final class Snapshot {
-        let tokens: [llama_token]
-        let count: Int
-        let bytes: UnsafeMutableRawPointer
-        init?(tokens: [llama_token], count: Int) {
-            #if os(Windows)
-            guard let p = VirtualAlloc(nil, SIZE_T(count), DWORD(MEM_COMMIT | MEM_RESERVE), DWORD(PAGE_READWRITE)) else { return nil }
-            #else
-            guard let p = mmap(nil, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), p != MAP_FAILED else { return nil }
-            #endif
-            self.tokens = tokens; self.count = count; bytes = p
-        }
-        #if os(Windows)
-        deinit { VirtualFree(bytes, 0, DWORD(MEM_RELEASE)) }
-        #else
-        deinit { munmap(bytes, count) }
-        #endif
-    }
+    /// A saved state of the model (PrefixStore.swift).
+    private typealias Snapshot = SavedState
     private var snapshots: [Snapshot] = []
     /// Each is 58–81 MB (Qwen 3.5 4B's recurrent state is ~53 MB, plus ~0.03 MB a prompt token).
     /// In every test, each reuse was of the latest one; two cover a card's pick and translation.
+    /// Where the policy keeps none (`keptPrompts` 0), none is saved.
     private static var maxSnapshots: Int { ModelPolicy.current.keptPrompts }
     /// The states after each kind of prompt's fixed start (a pick's, a translation's).
-    private var prefixes: [Snapshot] = []
+    private var prefixes = PrefixStore()
     private static var maxPrefixes: Int { ModelPolicy.current.keptPrefixes }
     static let contextSize: UInt32 = 2048
 
@@ -147,7 +130,7 @@ package final class EmbeddedModel: @unchecked Sendable {
     package func benchStopInsideWasTaken() -> Bool { let taken = !stopInsideNext.isSet; stopInsideNext.clear(); return taken }
     private let stopInsideNext = StopFlag()
     /// For --bench-reload: drops the saved states, as a memory warning does.
-    package func benchDropStates() { queue.sync { self.snapshots = []; self.prefixes = [] } }
+    package func benchDropStates() { queue.sync { self.snapshots = []; self.prefixes.removeAll() } }
     /// For --bench's header: the loaded model and context, in numbers.
     package func benchInfo() -> String {
         queue.sync {
@@ -208,9 +191,11 @@ package final class EmbeddedModel: @unchecked Sendable {
     private func started() { waitingLock.withLock { waiting -= 1 } }
 
     /// On a CPU, where reading a prompt is most of a card's time, the state after each kind of
-    /// request's instructions is kept even when they're short, and made ahead of the first card
-    /// (warmUp), and a prompt reuses the longest kept start it begins with. On the Mac's GPU those
-    /// ~50 tokens take ~15 ms, so it keeps its own rule (only starts of 64 tokens or more).
+    /// request's instructions is kept even when they're short: made ahead of the first card
+    /// when the model is free (warmUp), else by the first request of the kind as it reads them
+    /// (`read`). On the Mac's GPU those ~50 tokens take ~15 ms, so it keeps its own rule (only
+    /// starts of 64 tokens or more). Everywhere a prompt starts from the longest kept start it
+    /// begins with (`PrefixStore`).
     /// Reading the instructions apart from the rest changes the last digits of the numbers on
     /// the CPU, and with them a near tie now and then, but toward the Mac's answers: in the speed
     /// job 1 of 27 bridge cards and 2 of 184 eval picks differ from the Mac's with it, 3 and 3
@@ -222,7 +207,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         guard let ctx, let model, llama_model_is_hybrid(model) || llama_model_is_recurrent(model) else { return false }
         if waitingLock.withLock({ waiting }) > 0 { return false }
         let tokens = tokenize("<|im_start|>system\n\(system)<|im_end|>\n")
-        guard tokens.count >= Self.prefixMin, !prefixes.contains(where: { $0.tokens == tokens }) else { return true }
+        guard tokens.count >= Self.prefixMin, Self.maxPrefixes > 0, !prefixes.holds(tokens) else { return true }
         let started = Date()
         // While this is set, a request that joins the queue stops the read (`shouldStop`).
         runLock.withLock { priming = true }
@@ -231,10 +216,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         cached = []
         do { try decode(tokens, startingAt: 0) } catch { cached = []; return false }
         if shouldStop() { llama_memory_clear(llama_get_memory(ctx), true); cached = []; return false }
-        if let p = save(tokens) {
-            prefixes.append(p)
-            if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
-        }
+        if let p = save(tokens) { prefixes.keep(p, pinned: true, limit: Self.maxPrefixes) }
         llama_memory_clear(llama_get_memory(ctx), true)
         cached = []
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
@@ -399,7 +381,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
             FileHandle.standardError.write(Data("memory pressure: \(level == .critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard))\n".utf8))
         }
-        snapshots = []; prefixes = []
+        snapshots = []; prefixes.removeAll()
         if ModelPolicy.current.relief(level) == .unloadNow, ctx != nil { free() }
     }
 
@@ -408,7 +390,7 @@ package final class EmbeddedModel: @unchecked Sendable {
 
     /// For --pressure: whether the model is loaded, and the saved states it holds.
     package func memoryState() -> (loaded: Bool, states: Int, stateMB: Double) {
-        queue.sync { (ctx != nil, snapshots.count + prefixes.count, Double((snapshots + prefixes).reduce(0) { $0 + $1.count }) / 1e6) }
+        queue.sync { (ctx != nil, snapshots.count + prefixes.count, Double(snapshots.reduce(prefixes.bytes) { $0 + $1.count }) / 1e6) }
     }
 
     /// Quitting: waits out a load or request in progress (a request stops at its next token),
@@ -431,7 +413,7 @@ package final class EmbeddedModel: @unchecked Sendable {
     private func free() {
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
-        ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes = []
+        ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes.removeAll()
         #if os(Windows)
         if onGPU { onGPU = false; Self.markGPU(false) }
         #endif
@@ -536,42 +518,46 @@ package final class EmbeddedModel: @unchecked Sendable {
                 // too, and a new passage reads only its own turn.
                 let starts = body.indices.filter { body[$0] == imStart }
                 let cut = starts.count >= 2 ? starts[starts.count - 2] : 0
-                // Where prefixes are primed, the system turn alone may be kept, and a prompt with
-                // worked examples after it starts from that.
-                let fits: (Snapshot) -> Bool = Self.primesPrefixes
-                    ? { $0.tokens.count <= cut && body.starts(with: $0.tokens) }
-                    : { $0.tokens.count == cut && body.starts(with: $0.tokens) }
-                let found = prefixes.indices.filter { fits(prefixes[$0]) }.max { prefixes[$0].tokens.count < prefixes[$1].tokens.count }
-                if cut >= Self.prefixMin, let i = found, restore(prefixes[i]) {
-                    prefixes.append(prefixes.remove(at: i))
-                    cached = prefixes.last!.tokens
+                // The longest kept start this prompt begins with.
+                if let found = prefixes.longest(in: body, upTo: cut), restore(found) {
+                    prefixes.used(found)
+                    cached = found.tokens
                     keep = cached.count
                     lastReuse = .prefix
                     if timing { FileHandle.standardError.write(Data("prefix hit: \(keep) tokens\n".utf8)) }
-                } else if cut >= Self.prefixMin {
-                    llama_memory_clear(memory, true)
-                    try decode(Array(body[..<cut]), startingAt: 0)
-                    if shouldStop() { try stopRead() }
-                    let saveStarted = Date()
-                    if let p = save(Array(body[..<cut])) {
-                        prefixes.append(p)
-                        if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
-                    }
-                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
                 } else {
                     llama_memory_clear(memory, true)
                 }
+                // Then the fixed starts it has that aren't kept yet: the model reads up to each
+                // and its state is kept. Everywhere, the whole fixed start (`cut`). Where the
+                // instructions are primed, also the instructions alone (the system turn), which
+                // every request of the kind starts from: so the first card of a load leaves
+                // them kept as it goes, at no cost in tokens, whether or not a warm-up read
+                // them in ahead (on a PC it rarely had: the card was waiting by then).
+                var marks: [(end: Int, pinned: Bool)] = []
+                if Self.primesPrefixes, starts.count >= 3, starts[0] == 0 { marks.append((starts[1], true)) }
+                if marks.last?.end != cut { marks.append((cut, false)) }
+                for mark in marks where Self.maxPrefixes > 0 && mark.end - cached.count >= Self.prefixMin {
+                    try decode(Array(body[cached.count..<mark.end]), startingAt: cached.count)
+                    if shouldStop() { try stopRead() }
+                    let saveStarted = Date()
+                    if let p = save(Array(body[..<mark.end])) {
+                        prefixes.keep(p, pinned: mark.pinned, limit: Self.maxPrefixes)
+                        if timing { FileHandle.standardError.write(Data("prefix kept: \(mark.end) tokens (kept now: \(prefixes.summary))\n".utf8)) }
+                    }
+                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
+                }
                 try decode(Array(body[cached.count...]), startingAt: cached.count)
                 if shouldStop() { try stopRead() }
+                // The whole prompt's state, where the policy keeps any (`keptPrompts`).
                 let saveStarted = Date()
-                if let snap = save(body) {
+                if Self.maxSnapshots > 0, let snap = save(body) {
                     lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
                     snapshots.append(snap)
                     if snapshots.count > Self.maxSnapshots { snapshots.removeFirst() }
                     if timing {
-                        let all = snapshots + prefixes
                         FileHandle.standardError.write(Data(String(format: "snapshot: %d tokens, %.1f MB; %d kept, %.1f MB\n", body.count,
-                            Double(snap.count) / 1e6, all.count, Double(all.reduce(0) { $0 + $1.count }) / 1e6).utf8))
+                            Double(snap.count) / 1e6, snapshots.count + prefixes.count, Double(snapshots.reduce(prefixes.bytes) { $0 + $1.count }) / 1e6).utf8))
                     }
                 }
             }
@@ -1134,7 +1120,7 @@ extension EmbeddedModel {
 
     /// A pick read from scratch (no kept states), timed. On the queue.
     private func timedPick(_ messages: [[String: String]], _ steps: [(text: String, count: Int)]) throws -> (numbers: [Int], confidence: [Double], ms: Double, tokens: Int) {
-        snapshots = []; prefixes = []; cached = []
+        snapshots = []; prefixes.removeAll(); cached = []
         if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
         let started = Date()
         let digits = (0...9).map { tokenize(String($0)) }

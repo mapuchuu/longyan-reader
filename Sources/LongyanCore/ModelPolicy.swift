@@ -102,12 +102,14 @@ package struct ModelPolicy: Equatable, Sendable {
     /// llama's n_threads and n_threads_batch.
     package private(set) var threads: Int32
     package private(set) var threadsBatch: Int32
-    /// Whether each kind of request's instructions are read in ahead of the first card, and a
-    /// prompt may start from the longest kept start it begins with.
+    /// Whether each kind of request's instructions are kept as a start of their own: read in
+    /// ahead of the first card when the model has nothing else to do, else kept by the first
+    /// request of their kind as it reads them.
     package private(set) var primesPrefixes: Bool
     /// The shortest fixed start (tokens) worth keeping a state for.
     package private(set) var prefixMin: Int
-    /// Saved states kept: of fixed prompt starts, and of whole prompts.
+    /// Saved states kept: of fixed prompt starts (`PrefixStore`), and of whole prompts (0: none
+    /// is saved).
     package private(set) var keptPrefixes: Int
     package private(set) var keptPrompts: Int
 
@@ -119,8 +121,9 @@ package struct ModelPolicy: Equatable, Sendable {
     package func relief(_ level: PressureLevel) -> Relief { level == .critical ? onCritical : onWarning }
 
     /// The table. Each line's values are for gpuRoomy, gpuTight, cpu, other, in that order.
-    /// These are the values each platform had before there was a table: the Mac's in the two
-    /// GPU columns and in `other` (Ollama is the Mac's), the Windows app's in `cpu`.
+    /// Where nothing says otherwise these are the values each platform had before there was a
+    /// table: the Mac's in the two GPU columns and in `other` (Ollama is the Mac's), the
+    /// Windows app's in `cpu`.
     package init(_ profile: MachineProfile) {
         func by<T>(_ gpuRoomy: T, _ gpuTight: T, _ cpu: T, _ other: T) -> T {
             switch profile.kind { case .gpuRoomy: gpuRoomy; case .gpuTight: gpuTight; case .cpu: cpu; case .other: other }
@@ -141,8 +144,13 @@ package struct ModelPolicy: Equatable, Sendable {
         threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
         primesPrefixes = by(false,              false,              true,               false)
         prefixMin      = by(64,                 64,                 16,                 64)
-        keptPrefixes   = by(2,                  2,                  2,                  2)
-        keptPrompts    = by(2,                  2,                  2,                  2)
+        // Where the instructions are primed there are three starts to keep: a pick's
+        // instructions, a translation's, and a translation's with its worked examples.
+        keptPrefixes   = by(2,                  2,                  3,                  2)
+        // Whole prompts on a PC: none. A state is 58 MB or more and costs time to copy out on
+        // every request, and none was ever read back there (0 of about 60 requests, 230 to
+        // 244 MB held).
+        keptPrompts    = by(2,                  2,                  0,                  2)
         idleUnload     = by(300,                300,                300,                300)
         onWarning      = by(.dropStates,        .dropStates,        .dropStates,        .dropStates)
         onCritical     = by(.unloadNow,         .unloadNow,         .unloadNow,         .unloadNow)

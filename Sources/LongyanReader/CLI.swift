@@ -111,6 +111,11 @@ enum CLI {
         switch args[1] {
         case "--pressure" where args.count >= 3:
             try await pressureTest(args)
+        case "--prefix-check":
+            // The kept prompt starts' rules (PrefixStore), on made-up starts: no model.
+            let failed = PrefixStore.check()
+            for f in failed { print("FAILED  \(f)") }
+            print(failed.isEmpty ? "prefix check: passed" : "prefix check: \(failed.count) failed")
         case "--download":
             // With LONGYAN_DOWNLOAD_TEST=folder. `--download N` stops after N seconds and starts
             // again, to test resuming.
