@@ -164,8 +164,8 @@ memory unreadable, gpu, 8 fast threads -> other, 0 GB, 8 threads
 threads unreadable, none, 0 fast threads -> other, 16 GB, 1 threads
 line	gpuRoomy (18 threads)	gpuTight (8 threads)	cpu (4 threads)	cpu (16 threads)	other (8 threads)
 loadAt	shown	shown	shown	shown	shown
-prepareAt	shown	shown	dwelt	dwelt	shown
-dwell	0	0	0.3	0.3	0
+prepareAt	shown	shown	hovered	hovered	shown
+dwell	0	0	0	0	0
 abandonAfter	0.5	0.5	0	0	0.5
 wordHold	0.4	0.4	0.4	0.4	0.4
 cardTimeout	20	20	120	120	60
@@ -174,6 +174,7 @@ rowLimit	24	24	24	24	24
 firstPick	8	8	8	8	8
 threads	8	6	3	8	6
 threadsBatch	8	6	3	15	6
+lowPriority	no	no	yes	yes	no
 primesPrefixes	yes	yes	yes	yes	no
 prefixMin	16	16	16	16	64
 keptPrefixes	3	3	3	3	2

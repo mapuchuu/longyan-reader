@@ -490,7 +490,7 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
         let first = tasks.first
         tasks.append(Task { @MainActor in
             await first?.value
-            guard !Task.isCancelled, cards[id] != nil else { return }
+            guard !Task.isCancelled, cards[id] != nil, !state.modelGaveUp else { return }
             // Kept as the word's prepared answer, so opening the word doesn't ask again.
             let pick = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
             cardPicks[id, default: []].append(pick)

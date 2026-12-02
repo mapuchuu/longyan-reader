@@ -133,9 +133,11 @@ package enum LocalModel {
 
     private static func note(_ p: Problem?) {
         let changed = lock.withLock { () -> Bool in
-            if p == nil { _timedOut = false }   // it answered, or loaded
+            // It answered or loaded, or failed in some other way: the last timeout isn't the reason now.
+            setTimedOut(false)
             guard _problem != p else { return false }
             _problem = p
+            _flagChanges += 1
             return true
         }
         // A file that won't load stays that way: cards stop waiting for it.
@@ -145,6 +147,8 @@ package enum LocalModel {
 
     /// A request to the built-in model failed: was it the load?
     private static func note(_ error: Error) {
+        // A failure that isn't a timeout or a cancel is the reason now, not an earlier timeout.
+        if !(error is TimedOut), !(error is CancellationError) { lock.withLock { setTimedOut(false) } }
         let e = error as NSError
         guard e.domain == "LongyanReader", e.code == 7 else { return }
         if EmbeddedModel.fileUnloadable || e.localizedDescription.contains("couldn't load") { note(.unloadable) }
@@ -186,6 +190,13 @@ package enum LocalModel {
     /// `cardTimeout`.
     package struct TimedOut: Error {}
     private static var _timedOut = false
+    /// Changes of `problem` and `timedOut` since the process began, for --card-work.
+    private static var _flagChanges = 0
+    package static var flagChanges: Int { lock.withLock { _flagChanges } }
+    /// Under `lock`.
+    private static func setTimedOut(_ on: Bool) {
+        if _timedOut != on { _timedOut = on; _flagChanges += 1 }
+    }
     /// Whether the latest request to the built-in model was given up on. Its next answer
     /// clears it. A card that got no pick asks this to say why (`AppStatus.NoPick.unanswered`).
     package static var timedOut: Bool { lock.withLock { _timedOut } }
@@ -194,8 +205,11 @@ package enum LocalModel {
     private final class Heard: @unchecked Sendable {
         private let lock = NSLock()
         private var at = Date()
+        private var over = false
         func now() { lock.withLock { at = Date() } }
         var age: TimeInterval { lock.withLock { Date().timeIntervalSince(at) } }
+        /// True for the first of the two ends to ask: the reply ending, or the time running out.
+        func first() -> Bool { lock.withLock { defer { over = true }; return !over } }
     }
 
     /// `reply`, given up on when nothing new has come from it for the policy's `cardTimeout`:
@@ -211,8 +225,8 @@ package enum LocalModel {
             let pump = Task {
                 do {
                     for try await piece in reply { heard.now(); out.yield(piece) }
-                    out.finish()
-                } catch { out.finish(throwing: error) }
+                    if heard.first() { out.finish() }
+                } catch { if heard.first() { out.finish(throwing: error) } }
             }
             let watch = Task {
                 // Asleep until the time would be up; awake only to find something came meanwhile.
@@ -221,7 +235,9 @@ package enum LocalModel {
                     if left <= 0 { break }
                     try await Task.sleep(for: .seconds(left))
                 }
-                lock.withLock { _timedOut = true }
+                // A reply that ended just as the time ran out answered: no timeout.
+                guard heard.first() else { return }
+                lock.withLock { setTimedOut(true) }
                 out.finish(throwing: TimedOut())
                 pump.cancel()
             }
@@ -412,6 +428,9 @@ package enum LocalModel {
                 await onPick(i, p.number)
             }
         } catch { note(error); throw error }
+        // A cancelled reader's loop ends as if the reply were over: that is a cancel, not a
+        // short reply, and it says nothing about whether the model works.
+        try Task.checkCancellation()
         note(nil)
         guard picks.count == words.count else { throw unexpected("\(picks.count) of \(words.count) picks") }
         return picks
@@ -560,6 +579,7 @@ package enum LocalModel {
                     if t != text { text = t; await onText(text) }
                 }
             } catch { note(error); throw error }
+            try Task.checkCancellation()   // (as in `pickByScoring`)
             note(nil)
             return text
         }

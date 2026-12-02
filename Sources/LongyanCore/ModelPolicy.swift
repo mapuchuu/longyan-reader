@@ -120,6 +120,12 @@ package struct ModelPolicy: Equatable, Sendable {
     /// llama's n_threads and n_threads_batch.
     package private(set) var threads: Int32
     package private(set) var threadsBatch: Int32
+    /// Whether the model's threads run below normal priority, so the reader's other programs
+    /// come first while a card is made (EmbeddedModel.attachThreads). On a PC, other work ran at
+    /// 2.4 times its time during a card at normal priority, 1.2 times below it, and the card
+    /// lost nothing when the PC was otherwise free (report 16). No Mac: macOS has no lower
+    /// priority for them, and the GPU does the work there.
+    package private(set) var lowPriority: Bool
     /// Whether each kind of request's instructions are kept as a start of their own: read in
     /// ahead of the first card when the model has nothing else to do, else kept by the first
     /// request of their kind as it reads them.
@@ -157,8 +163,11 @@ package struct ModelPolicy: Equatable, Sendable {
         let n = profile.fastThreads
         //                  gpuRoomy            gpuTight            cpu                 other
         loadAt         = by(.shown,             .shown,             .shown,             .shown)
-        prepareAt      = by(.shown,             .shown,             .dwelt,             .shown)
-        dwell          = by(0,                  0,                  0.3,                0)
+        // On a CPU a card's work holds most of the PC for 4 to 60 s, and most selections are
+        // made to copy: it starts when the pointer reaches the eye, or at a click or the
+        // shortcut. The load still starts with the eye, so the first card doesn't wait for it.
+        prepareAt      = by(.shown,             .shown,             .hovered,           .shown)
+        dwell          = by(0,                  0,                  0,                  0)
         abandonAfter   = by(0.5,                0.5,                0,                  0.5)
         wordHold       = by(0.4,                0.4,                0.4,                0.4)
         cardTimeout    = by(20,                 20,                 120,                60)
@@ -168,8 +177,11 @@ package struct ModelPolicy: Equatable, Sendable {
         // cpu column is where a smaller first request would go.)
         firstPick      = by(8,                  8,                  8,                  8)
         // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
+        // Not fewer on a small PC: 2 threads of 4 read a prompt 6 to 22% slower (reports 21, 16),
+        // and the low priority below already keeps other programs responsive during a card.
         threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
         threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
+        lowPriority    = by(false,              false,              true,               false)
         // Every machine that runs the model keeps each kind of request's instructions (about
         // 50 tokens): a fifth of a word card's prompt isn't read again. Read apart from the
         // rest, the last digits of the numbers can differ and a near tie can go the other way.
@@ -199,7 +211,7 @@ package struct ModelPolicy: Equatable, Sendable {
     /// The switches that change one line for a test run:
     /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
     /// LONGYAN_PREFIX_MIN, LONGYAN_KEPT_PROMPTS (whole-prompt states kept; 0: none saved),
-    /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
+    /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH, LONGYAN_LOW_PRIORITY=1 or 0,
     /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds,
     /// LONGYAN_PRESSURE_IDLE=seconds (how long unused before a warning takes the model, where
     /// one can), LONGYAN_PRESSURE_HOLDOFF=seconds,
@@ -212,6 +224,7 @@ package struct ModelPolicy: Equatable, Sendable {
         if let v = env["LONGYAN_KEPT_PROMPTS"].flatMap(Int.init) { p.keptPrompts = max(0, v) }
         if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { p.threads = t; p.threadsBatch = t }
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
+        if let v = env["LONGYAN_LOW_PRIORITY"] { p.lowPriority = v == "1" }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
         if let v = env["LONGYAN_CARD_TIMEOUT"].flatMap(Double.init), v > 0 { p.cardTimeout = v }
         if let v = env["LONGYAN_PRESSURE_IDLE"].flatMap(Double.init), v >= 0, case .unloadIfIdle = p.onWarning { p.onWarning = .unloadIfIdle(v) }
@@ -238,6 +251,7 @@ package struct ModelPolicy: Equatable, Sendable {
         for n in numbers {
             if n.name == "prefixMin" { out.append(("primesPrefixes", primesPrefixes ? "yes" : "no")) }
             out.append((n.name, text(n.value)))
+            if n.name == "threadsBatch" { out.append(("lowPriority", lowPriority ? "yes" : "no")) }
         }
         out.append(("relief(warning)", onWarning.text))
         out.append(("relief(critical)", onCritical.text))

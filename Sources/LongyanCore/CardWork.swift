@@ -31,6 +31,14 @@ import Foundation
         "\(context.wordRange)|\(String(context.passage))"
     }
 
+    /// A pick kept in `wordPrep` that fails is no answer to hand on: it leaves, so the next card
+    /// for that word (a click on the eye, "part of") asks again instead of failing at once.
+    private func forgetIfItFails(_ task: Task<SenseChoice, Error>) {
+        Task { @MainActor [weak self] in
+            if case .failure = await task.result, self?.wordPrep?.task == task { self?.wordPrep = nil }
+        }
+    }
+
     /// Stops a pick no open card is using.
     private func dropUnused(_ task: Task<SenseChoice, Error>?) {
         guard let task, uses[task] == nil else { return }
@@ -64,7 +72,9 @@ import Foundation
     package func eyeShown(_ read: Selection?, dict: CEDict) {
         eye += 1
         waiting = nil
-        guard let read else { return }
+        // This eye moved the count on, so the last eye's timer won't stop its work: this one does,
+        // as late as that one would have. A selection that can't be read starts nothing of its own.
+        guard let read else { after(ModelPolicy.current.abandonAfter) { $0.dropPrepared() }; return }
         waiting = (read, dict)
         loadAsked = false
         reach(.shown)
@@ -115,7 +125,8 @@ import Foundation
             dropPrepared()
             let senses = dict.senses(for: context.word)
             guard SenseChooser.canChoose, origin.kind.picksMeanings,
-                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
+                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses,
+                                      alone: origin.context != .block).startsPick else { return }
             // The model is told this is work on a guess (`JobLevel.prepared`), until a card takes it.
             let ticket = JobTicket()
             wordPrep = (key, Task {
@@ -123,6 +134,7 @@ import Foundation
                     try await ModelJob.$ticket.withValue(ticket) { try await SenseChooser.choose(for: context, senses: senses) }
                 }
             }, ticket)
+            forgetIfItFails(wordPrep!.task)
         case .phrase(let selection):
             if phrasePrep?.matches(selection) == true { return }
             dropPrepared()
@@ -186,6 +198,7 @@ import Foundation
         uses[task, default: 0] += 1
         let old = wordPrep?.task
         wordPrep = (Self.key(context), task, nil)
+        forgetIfItFails(task)
         dropUnused(old)
     }
 

@@ -165,6 +165,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSUpdateDynamicServices()
 
         chip.onShow = { [weak self] selection in self?.prepare(selection) }
+        // A card that closes stops its work, as on Windows (`ly_close`): the next card mustn't
+        // wait behind it. A pinned card doesn't close on a click elsewhere, so it keeps its work.
+        popup.onClose = { [weak self] in self?.cancelCardWork() }
         // A drag with Accessibility off opens no window: it may not be a text selection at all.
         // The menu's top line says what's missing, and ⌃⌥L and launch show the window.
         chip.onClick = { [weak self] read, chipFrame in
@@ -881,7 +884,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 record["ms"] = Int(Date().timeIntervalSince(started) * 1000)
                 await relayout()
             }
-            if let partPick, !Task.isCancelled {
+            if let partPick, !Task.isCancelled, !state.modelGaveUp {
                 // Kept as the word's prepared answer, so opening the word doesn't ask again.
                 let task = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
                 CardWork.shared.keepForLater(partPick.context, task)

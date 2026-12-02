@@ -37,6 +37,8 @@ package final class LookupState {
 
     /// Set once the reader picks a meaning; a model answer arriving later doesn't replace it.
     package private(set) var userPicked = false
+    /// The card's pick timed out (`pickFailed`): nothing more is asked of the model for it.
+    package internal(set) var modelGaveUp = false
     /// The model's own answer, kept so the reader can go back to it.
     package var suggested: SenseChoice?
     /// Called when the reader changes the meaning (for History).
@@ -242,12 +244,14 @@ package extension LookupState {
         case .grammar: fixedLine = true   // `init` sets its line
         case .only(let choice): known = choice
         case .alone: why = .alone(origin)
-        case .rule, .ask: break
+        // A cue or a rule needs no model: with none to pick, its answer is the card's.
+        case .rule(let choice): if !SenseChooser.canChoose { known = choice }
+        case .ask: break
         }
         // The text not being Mandarin matters more than why there is no pick.
         if kind.cardLine != nil { why = .notMandarin(kind) }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.
-        if !modelReady, !fixedLine, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
+        if !modelReady, !fixedLine, known == nil, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
             senses.insert(senses.remove(at: i), at: 0)
         }
         let noPick = Phase.dictionaryOnly(inDictionary ? StatusCenter.shared.fresh.noPickLine(why) : Gloss.notInDictionary)
@@ -287,9 +291,12 @@ package extension LookupState {
 
     /// The model couldn't pick: the card stays in dictionary order and says why, in the
     /// status's words. The error's own text goes no further than here.
+    /// A timed-out pick also ends the card's model work: its "part of" pick isn't asked.
     func pickFailed(_ error: Error) {
         let status = StatusCenter.shared.fresh
-        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit)) : .failed(status.noPickLine(.unanswered))
+        modelGaveUp = error is LocalModel.TimedOut
+        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit))
+            : .failed(status.noPickLine(modelGaveUp ? .timedOut : .unanswered))
     }
 
     /// The meaning of the word a lone character belongs to arrived (`Opening.partPick`).
