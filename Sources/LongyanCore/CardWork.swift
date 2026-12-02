@@ -31,6 +31,14 @@ import Foundation
         "\(context.wordRange)|\(String(context.passage))"
     }
 
+    /// A pick kept in `wordPrep` that fails is no answer to hand on: it leaves, so the next card
+    /// for that word (a click on the eye, "part of") asks again instead of failing at once.
+    private func forgetIfItFails(_ task: Task<SenseChoice, Error>) {
+        Task { @MainActor [weak self] in
+            if case .failure = await task.result, self?.wordPrep?.task == task { self?.wordPrep = nil }
+        }
+    }
+
     /// Stops a pick no open card is using.
     private func dropUnused(_ task: Task<SenseChoice, Error>?) {
         guard let task, uses[task] == nil else { return }
@@ -124,6 +132,7 @@ import Foundation
                     try await ModelJob.$ticket.withValue(ticket) { try await SenseChooser.choose(for: context, senses: senses) }
                 }
             }, ticket)
+            forgetIfItFails(wordPrep!.task)
         case .phrase(let selection):
             if phrasePrep?.matches(selection) == true { return }
             dropPrepared()
@@ -187,6 +196,7 @@ import Foundation
         uses[task, default: 0] += 1
         let old = wordPrep?.task
         wordPrep = (Self.key(context), task, nil)
+        forgetIfItFails(task)
         dropUnused(old)
     }
 
