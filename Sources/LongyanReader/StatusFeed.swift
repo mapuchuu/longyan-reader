@@ -7,10 +7,6 @@ import SwiftUI
 /// knows (Accessibility, the download, the app in front) into StatusCenter.
 @MainActor
 enum StatusFeed {
-    /// LONGYAN_STATUS=<state> shows that state whatever is true, to look at each one:
-    /// `--status all` lists the words.
-    private static let forced = ProcessInfo.processInfo.environment["LONGYAN_STATUS"]
-
     /// For the running app: keeps the status current as the download moves and as apps change.
     static func start() {
         ModelDownloader.shared.observe { refresh() }
@@ -39,8 +35,28 @@ enum StatusFeed {
         s.model = AppStatus.Model(.now(download: download))
         // The Mac's shortcut is fixed. Whether it registered isn't known yet (HotKey drops the answer).
         if s.shortcut == .ok("") { s.shortcut = .ok("⌃⌥L") }
-        if let forced, let f = AppStatus.forced(forced, on: s) { s = f }
+        // LONGYAN_STATUS=<state> shows that state whatever is true (AppStatus.forcedName).
+        if let name = AppStatus.forcedName, let f = AppStatus.forced(name, on: s) { s = f }
         StatusCenter.shared.set(s)
+    }
+
+    /// LONGYAN_NO_APPLE=1: as on macOS 15, where Apple's model and translator can't run. For
+    /// looking at those cards, lines and windows on a newer Mac; nothing sets it for a reader.
+    nonisolated static func emulateOldMacIfAsked() {
+        guard ProcessInfo.processInfo.environment["LONGYAN_NO_APPLE"] == "1" else { return }
+        struct NoPicker: SystemSensePicker {
+            var isAvailable: Bool { false }
+            var unavailableReason: String { "needs macOS 26" }
+            func choose(passage: String, word: String, senses: [Sense]) async throws -> SenseChoice { throw CancellationError() }
+            func reconsider(_ choice: SenseChoice, context: WordInContext, senses: [Sense]) async -> SenseChoice { choice }
+        }
+        struct NoTranslator: SystemTranslator {
+            func translate(_ text: String) async throws -> String {
+                throw NSError(domain: "LongyanReader", code: 8, userInfo: [NSLocalizedDescriptionKey: "Apple's translator needs macOS 26"])
+            }
+        }
+        Platform.sensePicker = NoPicker()
+        Platform.translator = NoTranslator()
     }
 
     /// The app in front wouldn't say what was selected and copying found nothing either.

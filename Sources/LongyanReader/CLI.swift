@@ -972,6 +972,17 @@ enum CLI {
             let back = try? JSONDecoder().decode(AppStatus.self, from: Data(statusJSON(s).utf8))
             if back != s { print("  MISMATCH: read back as \(back.map(statusJSON) ?? "nothing")") }
         }
+        // What a card says in each state when it has no pick or no translation (AppStatus.noPickLine).
+        for h in AppStatus.Headline.allCases {
+            guard let s = AppStatus.forced(h.rawValue) else { continue }
+            print("card\t\(h.rawValue)\tDictionary order · \(s.noPickLine(.noModel))\t\(s.noPickStatus(.noAnswer))\tNo translation · \(s.noTranslationLine)")
+        }
+        for (name, origin) in [("the word is all the text", ReadOrigin(source: .focused, context: .whole)),
+                               ("copied", ReadOrigin(source: .clipboard, context: ReadOrigin.Context.none)),
+                               ("only the selection was read", ReadOrigin(source: .focused, context: ReadOrigin.Context.none))] {
+            print("card\t\(name)\t\(now.noPickStatus(.alone(origin)))")
+        }
+        print("card\tnone fit\t\(now.noPickStatus(.noneFit))")
         // The model's fact from each mix of today's signals.
         typealias M = AppStatus.ModelSignals
         let cases: [(String, M)] = [
@@ -982,11 +993,12 @@ enum CLI {
             ("file here, an old download failed", M(hasFile: true, download: .failed("x"))),
             ("no file", M()),
             ("no file, Ollama has it", M(served: true)),
-            ("no file, the system's picker works", M(systemPicker: true)),
+            ("no file, Apple's model works", M(systemPicker: true)),
             ("no file, download failed", M(download: .failed("x"))),
             ("no file, downloading", M(download: .downloading(0.5))),
             ("no file, checking the download", M(download: .verifying)),
-            ("Apple's Model Only chosen", M(enabled: false, hasFile: true)),
+            ("Apple's Model Only chosen, Apple's model works", M(enabled: false, hasFile: true, systemPicker: true)),
+            ("Apple's Model Only chosen, Apple's model can't run", M(enabled: false, hasFile: true)),
             ("PC too slow", M(hasFile: true, problem: .tooSlow)),
             ("x64 app on an ARM PC", M(hasFile: true, problem: .needsArm64)),
         ]

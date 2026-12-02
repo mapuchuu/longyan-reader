@@ -30,8 +30,13 @@ package struct AppStatus: Sendable, Equatable {
         case unloadable
         /// Windows: the PC is too slow, or it's an ARM PC running the x64 app.
         case tooSlow, needsArm64
-        /// The system's own model is in use, by choice or because the reading model isn't here.
+        /// The system's own model picks, by the reader's choice ("Apple's Model Only").
         case systemModel
+        /// The system's own model picks because the reading model isn't downloaded.
+        case systemFallback
+        /// The reader chose the system's model only, and it can't run here (macOS 15, or
+        /// Apple Intelligence off).
+        case noSystemModel
     }
     /// The lookup shortcut, by its keys ("⌃⌥L"). Fed from step 4c on.
     package enum Shortcut: Sendable, Equatable { case ok(String), taken(String) }
@@ -58,16 +63,18 @@ package struct AppStatus: Sendable, Equatable {
         case tooSlow = "too-slow"
         case needsArm64 = "needs-arm64"
         case modelMissing = "model-missing"
+        case noSystemModel = "no-system-model"
         case downloading
         case verifying
         case modelLoading = "model-loading"
         case shortcutTaken = "shortcut-taken"
         case dictionaryLoading = "dictionary-loading"
+        case systemFallback = "system-fallback"
     }
 
     /// The one thing to tell the reader now, worst first: nothing can be read, no dictionary,
-    /// this app can't be read, the model's troubles, the shortcut, then the second the
-    /// dictionary takes to load.
+    /// this app can't be read, the model's troubles, the shortcut, the second the dictionary
+    /// takes to load, and last what isn't a fault: the system's model standing in.
     package var headline: Headline {
         if reading == .noAccessibility { return .noAccessibility }
         if dictionary == .failed { return .dictionaryFailed }
@@ -79,13 +86,15 @@ package struct AppStatus: Sendable, Equatable {
         case .tooSlow: return .tooSlow
         case .needsArm64: return .needsArm64
         case .missing: return .modelMissing
+        case .noSystemModel: return .noSystemModel
         case .downloading: return .downloading
         case .verifying: return .verifying
         case .loading: return .modelLoading
-        case .ready, .systemModel: break
+        case .ready, .systemModel, .systemFallback: break
         }
         if case .taken = shortcut { return .shortcutTaken }
         if dictionary == .loading { return .dictionaryLoading }
+        if model == .systemFallback { return .systemFallback }
         return .ready
     }
 
@@ -108,6 +117,7 @@ package struct AppStatus: Sendable, Equatable {
         case .tooSlow: return "This PC is too slow for the reading model."
         case .needsArm64: return "The reading model needs the ARM version of Longyan Reader."
         case .modelMissing: return "The reading model isn't downloaded, so meanings are in dictionary order."
+        case .noSystemModel: return "Apple's model isn't available on this Mac: choose Qwen under Reading Model."
         case .downloading:
             guard case .downloading(let p) = model else { return "Downloading the reading model." }
             return "Downloading the reading model: \(Int((min(max(p, 0), 1) * 100).rounded()))%"
@@ -117,6 +127,7 @@ package struct AppStatus: Sendable, Equatable {
             guard case .taken(let keys) = shortcut, !keys.isEmpty else { return "Another app uses the lookup shortcut, so it doesn't work." }
             return "Another app uses \(keys), so the shortcut doesn't work."
         case .dictionaryLoading: return "Still starting up: try again in a second."
+        case .systemFallback: return "Apple's model is picking meanings: the reading model isn't downloaded."
         }
     }
 }
@@ -163,13 +174,13 @@ extension AppStatus.Model {
         // A download under way says more than what it will replace.
         if case .downloading(let p) = s.download { self = .downloading(p); return }
         if s.download == .verifying { self = .verifying; return }
-        guard s.enabled else { self = .systemModel; return }
+        guard s.enabled else { self = s.systemPicker ? .systemModel : .noSystemModel; return }
         if s.problem == .tooSlow { self = .tooSlow; return }
         if s.problem == .needsArm64 { self = .needsArm64; return }
         // A failed download only matters while there's no file that works.
         if case .failed(let why) = s.download, !s.hasFile || s.fileUnloadable || s.problem == .unloadable { self = .downloadFailed(why); return }
         if s.fileUnloadable || s.problem == .unloadable { self = .unloadable; return }
-        guard s.hasFile else { self = s.served ? .ready : s.systemPicker ? .systemModel : .missing; return }
+        guard s.hasFile else { self = s.served ? .ready : s.systemPicker ? .systemFallback : .missing; return }
         self = s.problem == .noMemory ? .lowMemory : .ready
     }
 }
@@ -252,6 +263,8 @@ extension AppStatus.Model {
         case .tooSlow: return "too-slow"
         case .needsArm64: return "needs-arm64"
         case .systemModel: return "system-model"
+        case .systemFallback: return "system-fallback"
+        case .noSystemModel: return "no-system-model"
         }
     }
 
@@ -268,6 +281,8 @@ extension AppStatus.Model {
         case "too-slow": self = .tooSlow
         case "needs-arm64": self = .needsArm64
         case "system-model": self = .systemModel
+        case "system-fallback": self = .systemFallback
+        case "no-system-model": self = .noSystemModel
         default: return nil
         }
     }
@@ -299,13 +314,76 @@ extension AppStatus {
         case .tooSlow: s.model = .tooSlow
         case .needsArm64: s.model = .needsArm64
         case .modelMissing: s.model = .missing
+        case .noSystemModel: s.model = .noSystemModel
         case .downloading: s.model = .downloading(detail.flatMap(Double.init) ?? 0.42)
         case .verifying: s.model = .verifying
         case .modelLoading: s.model = .loading
         case .shortcutTaken: s.shortcut = .taken(detail ?? "⌃⌥L")
         case .dictionaryLoading: s.dictionary = .loading
+        case .systemFallback: s.model = .systemFallback
         }
         return s
+    }
+
+    /// LONGYAN_STATUS=<state> shows that state whatever is true, on the menu, the windows and
+    /// the cards' lines, to look at each one: `--status all` lists the words.
+    package static let forcedName = ProcessInfo.processInfo.environment["LONGYAN_STATUS"]
+}
+
+// MARK: What a card says when no model picked
+
+extension AppStatus {
+    /// Why a word's card shows no model pick. One case per reason; `noPickLine` words each.
+    /// A new reason (text that isn't Mandarin, say) is a case here and an arm there.
+    package enum NoPick: Sendable, Equatable {
+        /// The word came without its sentence; how it was read says why (`LookupState.aloneReason`).
+        case alone(ReadOrigin)
+        /// Nothing can pick right now: the model's fact says why.
+        case noModel
+        /// A model read the sentence and none of the listed meanings fit.
+        case noneFit
+        /// A model was asked and gave no answer it could use.
+        case noAnswer
+    }
+
+    /// The words after "Dictionary order · " under a word no model picked. Every wording of a
+    /// no-pick reason lives here or in `aloneReason`; an error's own text never does.
+    package func noPickLine(_ why: NoPick) -> String {
+        switch why {
+        case .alone(let origin): return LookupState.aloneReason(origin)
+        case .noModel: return modelLine(for: "pick the meaning here") ?? "the reading model isn't ready yet"
+        case .noneFit: return "none of the listed meanings fit this sentence"
+        case .noAnswer:
+            // A pick that failed for want of memory, or on a damaged file, says that.
+            if model == .lowMemory || model == .unloadable, let line = modelLine(for: "") { return line }
+            return "couldn't tell which meaning fits here"
+        }
+    }
+
+    /// The whole line, as a phrase card's open row shows it.
+    package func noPickStatus(_ why: NoPick) -> String { "Dictionary order · " + noPickLine(why) }
+
+    /// The words after "No translation · " on a phrase card whose translation didn't come.
+    package var noTranslationLine: String {
+        if model == .systemFallback { return "download the reading model to translate" }
+        if model == .noSystemModel { return "Apple's translator isn't available on this Mac" }
+        return modelLine(for: "translate") ?? "couldn't translate this text"
+    }
+
+    /// Why the reading model can't do `job` now, as a card says it. Nil when the model's
+    /// fact isn't the reason.
+    private func modelLine(for job: String) -> String? {
+        switch model {
+        case .missing: return "download the reading model to \(job)"
+        case .downloading, .verifying: return "the reading model is still downloading"
+        case .downloadFailed: return "the reading model didn't download"
+        case .lowMemory: return "not enough free memory for the reading model"
+        case .unloadable: return "the reading model file is damaged"
+        case .tooSlow: return "this PC is too slow for the reading model"
+        case .needsArm64: return "the reading model needs the ARM version of Longyan Reader"
+        case .noSystemModel: return "Apple's model isn't available on this Mac"
+        case .ready, .loading, .systemModel, .systemFallback: return nil
+        }
     }
 }
 
@@ -329,5 +407,22 @@ package final class StatusCenter {
         guard status != current else { return }
         current = status
         onChange?(status)
+    }
+
+    /// The status with the model's fact read this moment: what a card being filled in goes
+    /// by. `current`'s model fact is as old as the last time a platform looked (the menu
+    /// opening), and a pick that just failed for want of memory is newer than that. A
+    /// download's state is the platform's to know, so it is kept.
+    package var fresh: AppStatus {
+        var s = current
+        let download: AppStatus.Download = switch s.model {
+            case .downloading(let p): .downloading(p)
+            case .verifying: .verifying
+            case .downloadFailed(let why): .failed(why)
+            default: .idle
+            }
+        s.model = AppStatus.Model(.now(download: download))
+        if let name = AppStatus.forcedName, let forced = AppStatus.forced(name, on: s) { return forced }
+        return s
     }
 }

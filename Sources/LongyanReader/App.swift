@@ -8,6 +8,7 @@ import SwiftUI
 enum Main {
     static func main() {
         AppleServices.install()
+        StatusFeed.emulateOldMacIfAsked()
         let args = CommandLine.arguments
         // Dev only: a live card from a saved card JSON, for filming (CardShow.swift).
         if args.count > 1, args[1] == "--show" {
