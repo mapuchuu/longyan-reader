@@ -121,6 +121,45 @@ struct Check {
         print("\n# every headword")
         print("headwords \(headwords.count), senses \(senseCount), hash \(fnv1a(full))")
         if let fullPath { try? full.write(toFile: fullPath, atomically: true, encoding: .utf8) }
+
+        // What a pick's prompt can hold (LocalModel's "What longyan-core-check prints about a
+        // pick's input" says what each line covers and what it doesn't). A step that must not
+        // change what the model reads leaves these lines as they are.
+        // `--prompt-lines FILE` writes the lines, to find what moved.
+        let linesPath = args.firstIndex(of: "--prompt-lines").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
+        let extra = (try? String(contentsOf: URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/Resources/extra-words.u8"), encoding: .utf8)) ?? ""
+        var forms: [String] = [], seenForms = Set<String>(), kinds: [String: Int] = [:]
+        (text + "\n" + extra).enumerateLines { line, _ in
+            guard let entry = CEDict.parse(line) else { return }
+            for d in entry.definitions { kinds[LocalModel.definitionKind(d), default: 0] += 1 }
+            // As the dictionary keys an entry: "傳統 传统 [chuan2 tong3] /…/" is found as 传统 and as 傳統.
+            let f = line.split(separator: " ", maxSplits: 2)
+            guard f.count == 3 else { return }
+            for form in [String(f[1]), String(f[0])] where seenForms.insert(form).inserted { forms.append(form) }
+        }
+        var lineHash = FNV(), lineCount = 0, asked = 0, all = ""
+        for word in forms {
+            let lines = LocalModel.promptLines(for: word, dict: dict)
+            lineCount += lines.count
+            if lines.count > 1 { asked += 1 }
+            let block = word + "\n" + lines.map { $0 + "\n" }.joined()
+            lineHash.add(block)
+            if linesPath != nil { all += block }
+        }
+        if let linesPath { try? all.write(toFile: linesPath, atomically: true, encoding: .utf8) }
+        let fixed = LocalModel.fixedPromptText()
+        print("\n# what a pick reads")
+        print("prompt lines \(lineCount), words \(forms.count), with a choice \(asked), hash \(lineHash.hex)")
+        print("fixed prompt text: \(fixed.utf8.count) bytes, hash \(fnv1a(fixed))")
+        print("pick data: " + LocalModel.pickData().map { "\($0.name) \($0.count) hash \(fnv1a($0.text))" }.joined(separator: ", "))
+        print("definition kinds: " + kinds.keys.sorted().map { "\($0) \(kinds[$0]!)" }.joined(separator: ", "))
+    }
+
+    /// FNV-1a, a piece at a time.
+    struct FNV {
+        var h: UInt64 = 0xcbf29ce484222325
+        mutating func add(_ s: String) { for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 } }
+        var hex: String { String(h, radix: 16) }
     }
 
     /// FNV-1a over the UTF-8 bytes: the same on every platform, and needs no library.
