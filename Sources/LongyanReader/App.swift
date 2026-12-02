@@ -94,7 +94,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Longer selections get a hint instead of a card (the selection button doesn't appear for
     /// them either): a card for a page of text would take minutes of model time.
     static let maxSelection = 400
-    private var localModelReady = false
 
     // A quit during the model's first load would otherwise exit under it (see `shutdown`).
     func applicationWillTerminate(_ notification: Notification) {
@@ -119,11 +118,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Updates.start()
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let mark = Icons.mark(size: 18) { statusItem.button?.image = mark } else { statusItem.button?.title = "龙" }
+        StatusFeed.start()
+        // A download's progress moves the open menu's top line; other changes show at the next opening.
+        StatusCenter.shared.onChange = { [weak self] status in
+            guard let line = self?.statusItem.menu?.items.first, line.tag == Self.statusLineTag, let sentence = status.sentence else { return }
+            line.title = sentence
+        }
         rebuildMenu()
 
         DispatchQueue.global(qos: .userInitiated).async {
             let loaded = try? CEDict.load()
-            DispatchQueue.main.async { self.dict = loaded }
+            DispatchQueue.main.async {
+                self.dict = loaded
+                StatusCenter.shared.set(dictionary: loaded.map { .ready(entries: $0.entryCount) } ?? .failed)
+            }
         }
 
         // ⌃⌥L: look up the selection, or the word under the mouse when nothing is selected.
@@ -361,9 +369,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for item in fresh.items { fresh.removeItem(item); menu.addItem(item) }
     }
 
-    private func makeMenu() -> NSMenu {
+    /// Marks the menu's status line, so an open menu's can be found and updated.
+    private static let statusLineTag = 1001
+
+    func makeMenu() -> NSMenu {
         let menu = NSMenu()
-        menu.addItem(withTitle: "Highlight Chinese text, then click the eye or press ⌃⌥L", action: nil, keyEquivalent: "").isEnabled = false
+        // The top line: what's wrong, when something is (AppStatus words it); else how to use the app.
+        StatusFeed.refresh()
+        let status = StatusCenter.shared.current
+        if let sentence = status.sentence {
+            let line = menu.addItem(withTitle: sentence, action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            line.tag = Self.statusLineTag
+        }
+        if status.reading == .noAccessibility {
+            menu.addItem(withTitle: "Open Accessibility Settings…", action: #selector(openAccessibility), keyEquivalent: "").target = self
+        } else if status.dictionary != .failed {
+            menu.addItem(withTitle: "Highlight Chinese text, then click the eye or press ⌃⌥L", action: nil, keyEquivalent: "").isEnabled = false
+        }
         menu.addItem(.separator())
         let chipItem = menu.addItem(withTitle: "Show Eye When You Highlight Text", action: #selector(toggleChip), keyEquivalent: "")
         chipItem.target = self
@@ -381,28 +404,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.setSubmenu(hiddenMenu, for: menu.addItem(withTitle: "Hide Eye In", action: nil, keyEquivalent: ""))
         }
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Dictionary: " + (dict.map { "\($0.entryCount.formatted()) entries" } ?? "loading…"), action: nil, keyEquivalent: "")
-        let localLabel = LocalModel.backend == .embedded ? "Qwen 3.5 4B" : "Qwen 3.5 4B from Ollama"
-        menu.addItem(withTitle: "Reading model: " + (localModelReady ? localLabel
-                                                     : LocalModel.enabled ? "not downloaded (Apple's model: \(SenseChooser.unavailableReason))"
-                                                     : "Apple's model (\(SenseChooser.unavailableReason))"),
-                     action: nil, keyEquivalent: "")
-        // The model file isn't bundled (2.7 GB); offer it until it's here.
+        // The model file isn't bundled (2.7 GB); offer it until it's here. Only the commands:
+        // the download's progress and its failures are the top line's to say.
         let downloader = ModelDownloader.shared
         switch downloader.state {
-        case .downloading(let p):
-            menu.addItem(withTitle: String(format: "Downloading Reading Model… %.0f%%", p * 100), action: nil, keyEquivalent: "")
+        case .downloading:
             menu.addItem(withTitle: "Stop Download",
                          action: #selector(cancelModelDownload), keyEquivalent: "").target = self
         case .verifying:
-            menu.addItem(withTitle: "Checking Download…", action: nil, keyEquivalent: "")
-        case .failed(let why) where EmbeddedModel.modelPath == nil || EmbeddedModel.fileUnloadable:
-            menu.addItem(withTitle: "Download failed: \(why)", action: nil, keyEquivalent: "")
+            break
+        case .failed where EmbeddedModel.modelPath == nil || EmbeddedModel.fileUnloadable:
             menu.addItem(withTitle: "Retry Download", action: #selector(downloadModel), keyEquivalent: "").target = self
         default:
             if EmbeddedModel.fileUnloadable {
                 // The file is there but won't load: offer a fresh copy (it replaces the file).
-                menu.addItem(withTitle: "The reading model won't open", action: nil, keyEquivalent: "")
                 menu.addItem(withTitle: "Download It Again (2.7 GB)…", action: #selector(downloadModel), keyEquivalent: "").target = self
             } else if EmbeddedModel.modelPath == nil {
                 menu.addItem(withTitle: "Download Reading Model (2.7 GB)…", action: #selector(downloadModel), keyEquivalent: "").target = self
@@ -488,10 +503,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if deckMenu.items.last?.isSeparatorItem == true { deckMenu.removeItem(at: deckMenu.items.count - 1) }
             menu.setSubmenu(deckMenu, for: menu.addItem(withTitle: "Anki Deck", action: nil, keyEquivalent: ""))
         }
-        menu.addItem(withTitle: "Accessibility: " + (AXIsProcessTrusted() ? "on" : "off"), action: nil, keyEquivalent: "")
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "Open Accessibility Settings…", action: #selector(openAccessibility), keyEquivalent: "").target = self
-        menu.addItem(withTitle: "Check Accessibility Again", action: #selector(refresh), keyEquivalent: "").target = self
         menu.addItem(.separator())
         // Opened straight from Downloads, macOS runs a read-only copy from a temporary folder:
         // it can't update itself, and a login item would point at a path that goes away.
@@ -660,7 +671,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func refresh() {
         Task {
-            localModelReady = await LocalModel.isAvailable()
+            _ = await LocalModel.isAvailable()   // asks Ollama again, where that's the model
+            StatusFeed.refresh()
         }
     }
 
@@ -742,6 +754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var selection = selection
         if selection == nil { selection = await SelectionReader.readByCopying()?.trimmed() }
         guard let s = selection, s.hasChinese else {
+            if selection == nil { StatusFeed.couldNotRead(NSWorkspace.shared.frontmostApplication) }
             hint("No Chinese text in the selection", near: chipFrame)
             Log.write(["event": "miss", "trace": SelectionReader.trace,
                        "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
