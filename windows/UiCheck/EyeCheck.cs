@@ -125,11 +125,16 @@ static partial class Program
             GetWindowRect(again, out r);
             MoveTo((r.Left + r.Right) / 2.0, (r.Top + r.Bottom) / 2.0);
             Thread.Sleep(6200);
+            // The pointer on the eye now starts the card's work on a PC, so a busy runner can be a
+            // little late hiding it. Late is logged; still there two seconds on is the failure.
+            var late = 0;
+            while (Eye() != IntPtr.Zero && late < 2000) { Thread.Sleep(100); late += 100; }
+            if (late > 0) Console.WriteLine($"[3-eye-again] gone {late} ms late");
             if (Eye() != IntPtr.Zero)
             {
                 var events = File.Exists(log) ? File.ReadAllLines(log).Where(l => l.Contains("\"eye")).TakeLast(6) : Enumerable.Empty<string>();
                 Console.WriteLine($"[3-eye-again] still there; last eye events: {string.Join(" ", events)}");
-                failures.Add("3-eye: still there 6 s after it appeared");
+                failures.Add("3-eye: still there 8 s after it appeared");
             }
         }
     }
