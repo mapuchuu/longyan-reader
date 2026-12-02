@@ -27,11 +27,11 @@ package enum LookupPlan {
     package static let maxSelection = 400
 
     package static func make(_ read: Selection, dict: CEDict) -> LookupPlan {
-        if read.isPointed {
-            guard let context = Segmenter.word(at: read.range.lowerBound, in: read.passage, dict: dict) else { return .refused(.noWordHere) }
-            return .word(context, origin: read.origin)
+        let clean = cleaned(read)
+        if clean.isPointed {
+            guard let context = Segmenter.word(at: clean.range.lowerBound, in: clean.passage, dict: dict) else { return .refused(.noWordHere) }
+            return .word(context, origin: clean.origin)
         }
-        let clean = read.trimmed()
         if let refusal = refusal(clean) { return .refused(refusal) }
         let selection = clean.wholeWords(dict: dict)
         guard selection.isOneWord(dict: dict) else { return .phrase(selection) }
@@ -39,10 +39,14 @@ package enum LookupPlan {
     }
 
     /// For the eye, before the dictionary may be loaded: is this worth offering?
-    package static func worth(_ read: Selection) -> Refusal? { refusal(read.trimmed()) }
+    package static func worth(_ read: Selection) -> Refusal? { refusal(cleaned(read)) }
 
-    /// The selection as `make` looks at it, for the trace's sizes.
-    package static func cleaned(_ read: Selection) -> Selection { read.isPointed ? read : read.trimmed() }
+    /// The selection as `make` looks at it: the text cleaned (`TextNormalizer`) and the range
+    /// on the same characters. This is the only call of the normaliser.
+    package static func cleaned(_ read: Selection) -> Selection {
+        let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
+        return Selection(passage: text.passage, range: text.range, bounds: read.bounds, origin: read.origin)
+    }
 
     private static func refusal(_ clean: Selection) -> Refusal? {
         guard clean.hasChinese else { return .noChinese }
@@ -51,6 +55,9 @@ package enum LookupPlan {
 }
 
 package extension Selection {
+    /// The selection cleaned as every card's is, for tools and tests.
+    func trimmed() -> Selection { LookupPlan.cleaned(self) }
+
     /// Nothing selected: the word at `range.lowerBound`, where the pointer is.
     var isPointed: Bool { range.isEmpty && origin.source == .pointer }
 

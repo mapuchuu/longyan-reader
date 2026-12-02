@@ -643,6 +643,12 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--normalize-check":
+            // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
+            let result = TextNormalizerCheck.run()
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
         case "--trace-summary":
             // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
             // share, the eye). Reads the two files and prints; nothing is sent or changed.

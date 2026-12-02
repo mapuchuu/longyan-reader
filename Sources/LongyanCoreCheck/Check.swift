@@ -153,6 +153,12 @@ struct Check {
         print("fixed prompt text: \(fixed.utf8.count) bytes, hash \(fnv1a(fixed))")
         print("pick data: " + LocalModel.pickData().map { "\($0.name) \($0.count) hash \(fnv1a($0.text))" }.joined(separator: ", "))
         print("definition kinds: " + kinds.keys.sorted().map { "\($0) \(kinds[$0]!)" }.joined(separator: ", "))
+
+        // The text cleaning every card goes through (TextNormalizerCheck.swift), on this platform's Unicode tables.
+        let cleaning = TextNormalizerCheck.run()
+        print("\n# text cleaning")
+        print("checks \(cleaning.report.filter { $0.hasPrefix("ok") }.count) ok, \(cleaning.failures) failed")
+        for line in cleaning.report where line.hasPrefix("FAIL") { print(line) }
     }
 
     /// FNV-1a, a piece at a time.
