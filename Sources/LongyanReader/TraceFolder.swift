@@ -26,14 +26,13 @@ enum TraceFolder {
             let id = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
             MainActor.assumeIsolated { if let id, id != own { lastOther = id } }
         }
-        // The app's identifier, never its window's title. Left out with lookup history off:
-        // off means no record of where you read.
+        // The app's identifier, never its window's title.
         Trace.currentApp = {
-            guard Log.keep != .off else { return nil }
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             return TraceLine.AppID((front == own ? lastOther : front) ?? "")
         }
-        Trace.paused = { Log.paused }
+        // With lookup history off nothing is counted either: off means off.
+        Trace.paused = { Log.paused || Log.keep == .off }
         Trace.start(in: url)
     }
 }

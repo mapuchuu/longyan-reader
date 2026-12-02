@@ -161,8 +161,8 @@ package struct TraceLine: Codable, Equatable {
 /// no code sends them, attaches them to a report, or hands them to Anki.
 ///
 /// It is off until the app gives it a folder (`start`), so command-line modes and tests
-/// write nothing unless they name one. With lookup history off the lines still count, with
-/// the app left out (`currentApp` returns nil). Clearing history deletes both files.
+/// write nothing unless they name one. With lookup history off nothing is counted (the
+/// platform's `paused` says so). Clearing history deletes both files.
 ///
 /// Kept for 30 days and at most 5,000 lines, trimmed at launch and when the day changes.
 @MainActor
@@ -185,9 +185,10 @@ package enum Trace {
 
     /// Where the two files go; nil while the trace is off.
     package private(set) static var directory: URL?
-    /// The app being read, or nil to leave it out (lookup history is off). Set by the platform.
+    /// The app being read, or nil when it isn't known. Set by the platform.
     package static var currentApp: @MainActor () -> TraceLine.AppID? = { nil }
-    /// True while lookups aren't the reader's own (the usage simulation).
+    /// True while nothing should be counted: lookup history is off, or the lookups aren't the
+    /// reader's own (the usage simulation).
     package static var paused: @MainActor () -> Bool = { false }
     package static var now: @MainActor () -> Date = { Date() }
 

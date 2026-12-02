@@ -50,6 +50,8 @@ static class Bridge
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_trace_app(byte[] exe);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_trace_on(int on);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_count(byte[] name);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_trace_clear();
