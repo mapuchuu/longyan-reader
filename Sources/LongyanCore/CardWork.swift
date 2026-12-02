@@ -89,6 +89,9 @@ import Foundation
     /// policy allows at it.
     private func reach(_ intent: ModelPolicy.Intent) {
         guard waiting != nil else { return }
+        // Just after memory pressure took the model, only a card the reader asks for brings it
+        // back: no load and no work on a guess. The click finds nothing prepared and asks.
+        guard !EmbeddedModel.shared.heldOff else { return }
         let policy = ModelPolicy.current
         if intent >= policy.loadAt, !loadAsked {
             loadAsked = true

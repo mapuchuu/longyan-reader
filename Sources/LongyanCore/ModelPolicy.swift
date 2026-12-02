@@ -76,7 +76,18 @@ package struct ModelPolicy: Equatable, Sendable {
         package static func < (a: Intent, b: Intent) -> Bool { a.rawValue < b.rawValue }
     }
     package enum PressureLevel: Sendable { case warning, critical }
-    package enum Relief: Equatable, Sendable { case dropStates, unloadNow }
+    /// What goes when memory is short: the saved states; those and, when nothing has used the
+    /// model for this many seconds, the model too; or the model at once.
+    package enum Relief: Equatable, Sendable {
+        case dropStates, unloadIfIdle(TimeInterval), unloadNow
+        var text: String {
+            switch self {
+            case .dropStates: "dropStates"
+            case .unloadIfIdle(let idle): "unloadIfIdle \(idle == idle.rounded() ? String(Int(idle)) : String(idle))"
+            case .unloadNow: "unloadNow"
+            }
+        }
+    }
 
     /// The weakest intent that may load the model: the eye being shown, everywhere.
     package private(set) var loadAt: Intent
@@ -120,8 +131,15 @@ package struct ModelPolicy: Equatable, Sendable {
     package private(set) var keptPrefixes: Int
     package private(set) var keptPrompts: Int
 
-    /// The model is let go after this long unused, in seconds (.infinity: never).
+    /// The model is let go this long after a reader last asked it for something (or after its
+    /// load, when nobody has), in seconds (.infinity: never). Work started on a guess before a
+    /// click doesn't keep it.
     package private(set) var idleUnload: TimeInterval
+    /// After memory pressure took the model, in seconds: for this long only a card the reader
+    /// asks for loads it again (not an eye, not work before a click); and once it is loaded
+    /// again, for this long a warning leaves it be, so a Mac that warns all day doesn't load
+    /// the model for every lookup. A critical notice always takes it.
+    package private(set) var pressureHoldOff: TimeInterval
     private var onWarning: Relief
     private var onCritical: Relief
     /// What to give up when the system says memory is short.
@@ -165,9 +183,14 @@ package struct ModelPolicy: Equatable, Sendable {
         // 244 MB held). None on a tight Mac either: with three starts kept, two more states
         // would make 296 MB where there were 187; without them it is 166.
         keptPrompts    = by(2,                  0,                  0,                  2)
-        idleUnload     = by(300,                300,                300,                300)
-        onWarning      = by(.dropStates,        .dropStates,        .dropStates,        .dropStates)
+        // Loaded, the model pins 2.5 GB on a Mac that macOS can't take back: two minutes on a
+        // tight one. On a PC the weights are file cache the system can drop, and a reload
+        // costs a full-price first card (12 to 20 s): fifteen minutes where there is room.
+        idleUnload     = by(300,                120,                profile.memoryGB >= 16 ? 900 : 300, 300)
+        // A warning used to free the saved states only. Nothing sends one on a PC yet.
+        onWarning      = by(.unloadIfIdle(20),  .unloadIfIdle(20),  .dropStates,        .unloadIfIdle(20))
         onCritical     = by(.unloadNow,         .unloadNow,         .unloadNow,         .unloadNow)
+        pressureHoldOff = by(60,                60,                 60,                 60)
     }
 
     /// The policy in use: this machine's profile, with the test switches applied.
@@ -178,6 +201,8 @@ package struct ModelPolicy: Equatable, Sendable {
     /// LONGYAN_PREFIX_MIN, LONGYAN_KEPT_PROMPTS (whole-prompt states kept; 0: none saved),
     /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
     /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds,
+    /// LONGYAN_PRESSURE_IDLE=seconds (how long unused before a warning takes the model, where
+    /// one can), LONGYAN_PRESSURE_HOLDOFF=seconds,
     /// LONGYAN_FIRST_PICK=words (a phrase card's first pick request).
     package func overridden(by env: [String: String]) -> ModelPolicy {
         var p = self
@@ -189,6 +214,8 @@ package struct ModelPolicy: Equatable, Sendable {
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
         if let v = env["LONGYAN_CARD_TIMEOUT"].flatMap(Double.init), v > 0 { p.cardTimeout = v }
+        if let v = env["LONGYAN_PRESSURE_IDLE"].flatMap(Double.init), v >= 0, case .unloadIfIdle = p.onWarning { p.onWarning = .unloadIfIdle(v) }
+        if let v = env["LONGYAN_PRESSURE_HOLDOFF"].flatMap(Double.init), v >= 0 { p.pressureHoldOff = v }
         if let v = env["LONGYAN_FIRST_PICK"].flatMap(Int.init), v > 0 { p.firstPick = v }
         return p
     }
@@ -197,7 +224,8 @@ package struct ModelPolicy: Equatable, Sendable {
     private var numbers: [(name: String, value: Double)] {
         [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)), ("firstPick", Double(firstPick)),
          ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
-         ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
+         ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload),
+         ("pressureHoldOff", pressureHoldOff)]
     }
 
     /// One line of the table by name, for an app that isn't Swift (the bridge's `ly_policy`).
@@ -211,8 +239,8 @@ package struct ModelPolicy: Equatable, Sendable {
             if n.name == "prefixMin" { out.append(("primesPrefixes", primesPrefixes ? "yes" : "no")) }
             out.append((n.name, text(n.value)))
         }
-        out.append(("relief(warning)", "\(onWarning)"))
-        out.append(("relief(critical)", "\(onCritical)"))
+        out.append(("relief(warning)", onWarning.text))
+        out.append(("relief(critical)", onCritical.text))
         return out
     }
 }

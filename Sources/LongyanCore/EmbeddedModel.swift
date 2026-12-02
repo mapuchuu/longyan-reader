@@ -120,7 +120,7 @@ package final class EmbeddedModel: @unchecked Sendable {
     }
     /// For --bench-reload: lets the model go, as the idle timer does. The milliseconds it took.
     package func benchFree() -> Double {
-        queue.sync { let t = Date(); self.free(); return Date().timeIntervalSince(t) * 1000 }
+        queue.sync { let t = Date(); self.free(.idle); return Date().timeIntervalSince(t) * 1000 }
     }
     /// For --bench-cancel: returns once the model has finished what it had when this was called.
     package func benchIdle() { queue.sync {} }
@@ -140,11 +140,53 @@ package final class EmbeddedModel: @unchecked Sendable {
                 + "threads \(llama_n_threads(ctx))/\(llama_n_threads_batch(ctx))"
         }
     }
-    /// Like Ollama, the model (about 3 GB) is let go after five idle minutes; the next lookup,
-    /// or selecting Chinese text (warmUp), loads it again in about a second.
+    /// Like Ollama, the model (about 3 GB) is let go when it has been idle for the policy's
+    /// `idleUnload` (five minutes on a Mac with room, two on a tight one); the next lookup, or
+    /// selecting Chinese text (warmUp), loads it again in about a second.
     /// LONGYAN_IDLE_UNLOAD=seconds changes it (--pressure's wait turns it off with 0).
     private static var idleUnload: TimeInterval { ModelPolicy.current.idleUnload }
-    private var lastUse = Date()
+    /// When the model last did anything: a load, or a request of any level. On the queue.
+    private var lastActive = Date()
+    /// When a reader last asked the model for something (or it was loaded): what the idle
+    /// clock counts from. A claim sets it from the main thread, so it sits behind a lock.
+    private let askedLock = NSLock()
+    private var lastAsked = Date()
+    /// Why the model was last let go, and when it was last loaded after memory pressure had
+    /// taken it. On the queue.
+    private var unloadedBy = ModelState.Unloaded.never
+    private var reloadedAfterPressure: Date?
+
+    // MARK: State
+
+    private let stateLock = NSLock()
+    private var _state = ModelState.unloaded(.never)
+    /// Where the model is in its life. Only its queue changes this; anyone may read it, and
+    /// reading never waits for the queue.
+    package var state: ModelState {
+        let s = stateLock.withLock { _state }
+        // A job started before a click counts as asked for once a card has claimed it.
+        if case .busy = s, let level = busy { return .busy(level) }
+        return s
+    }
+    /// Told of each change of `state`, on the model's queue: don't wait on the model in it.
+    nonisolated(unsafe) package static var onStateChange: (@Sendable (ModelState) -> Void)?
+    private func set(_ new: ModelState) {
+        let changed = stateLock.withLock { () -> Bool in
+            if _state == new { return false }
+            _state = new
+            return true
+        }
+        guard changed else { return }
+        LocalModel.modelChanged(new)
+        Self.onStateChange?(new)
+    }
+    /// After memory pressure took the model: for the policy's hold-off, only a request a
+    /// reader asked for loads it again. An eye's warm-up doesn't, and `CardWork` starts no
+    /// work before a click.
+    package var heldOff: Bool {
+        if case .unloaded(.pressure(let until)) = stateLock.withLock({ _state }) { return Date() < until }
+        return false
+    }
     private var backendReady = false
     private var exitHandlerSet = false
     #if canImport(Darwin)
@@ -179,7 +221,9 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// primed (`primesPrefixes`), their state is read in now, so a card reads only its own part.
     func warmUp(systems: [String] = []) {
         queue.async {
-            guard (try? self.loadIfNeeded()) != nil, Self.primesPrefixes else { return }
+            // A warm-up is a guess that a card will be asked for: not enough to take the memory
+            // back just after the system was short of it.
+            guard !self.heldOff, (try? self.loadIfNeeded()) != nil, Self.primesPrefixes else { return }
             for text in systems { if !self.prime(text) { break } }
         }
     }
@@ -210,7 +254,8 @@ package final class EmbeddedModel: @unchecked Sendable {
         let started = Date()
         // While this is set, a request that joins the queue stops the read (`shouldStop`).
         runLock.withLock { priming = true }
-        defer { runLock.withLock { priming = false } }
+        set(.busy(.priming))
+        defer { runLock.withLock { priming = false }; set(.ready) }
         llama_memory_clear(llama_get_memory(ctx), true)
         cached = []
         do { try decode(tokens, startingAt: 0) } catch { cached = []; return false }
@@ -243,6 +288,7 @@ package final class EmbeddedModel: @unchecked Sendable {
             backendReady = true
         }
         let loadStarted = Date()
+        set(.loading)
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 99
         #if os(Windows)
@@ -278,13 +324,15 @@ package final class EmbeddedModel: @unchecked Sendable {
             return llama_model_load_from_file(path, mp)
         }
         guard let m = loaded else {
-            if Self.exiting.isSet { throw CancellationError() }
+            if Self.exiting.isSet { set(.unloaded(unloadedBy)); throw CancellationError() }
             #if os(Windows)
             // On the GPU: likely short of its memory. The CPU instead, at once.
             if gpu != nil { Self.markGPU(false); Self.gpuFailed("the model didn't load on the GPU"); return try loadIfNeeded() }
             #endif
             Self.brokenFlag.set()
-            loadError = Self.error("couldn't load \(path)"); throw loadError!
+            loadError = Self.error("couldn't load \(path)")
+            set(.unloaded(.failed(.unloadable)))
+            throw loadError!
         }
         let modelMs = Date().timeIntervalSince(loadStarted) * 1000
         if let ids = Self.outputTokens {
@@ -314,7 +362,9 @@ package final class EmbeddedModel: @unchecked Sendable {
             #if os(Windows)
             if gpu != nil { Self.markGPU(false); Self.gpuFailed("no context on the GPU"); return try loadIfNeeded() }
             #endif
-            contextFailedAt = Date(); throw Self.error("couldn't create a context")
+            contextFailedAt = Date()
+            set(.unloaded(.failed(.noMemory)))
+            throw Self.error("couldn't create a context")
         }
         #if os(Windows)
         onGPU = gpu != nil
@@ -333,6 +383,8 @@ package final class EmbeddedModel: @unchecked Sendable {
         }
         model = m; ctx = c; vocab = llama_model_get_vocab(m)
         Self.count { $0.loads += 1 }
+        if case .pressure = unloadedBy { reloadedAfterPressure = Date() }
+        set(.ready)
         // A stop reaches a read in progress: llama asks this between the steps of its work on
         // a CPU (ggml's CPU backend, before each graph node), so a cancelled read ends at the
         // next step there instead of running on for seconds. A GPU's part of the work isn't
@@ -359,9 +411,10 @@ package final class EmbeddedModel: @unchecked Sendable {
             exitHandlerSet = true
         }
         // On an 8 GB Mac the model is most of what the app uses. When memory runs short the
-        // saved states go first (up to ~230 MB); if it's critical the model goes too, and the
-        // next lookup loads it again. The handler runs on the queue, so never mid-request.
-        // (Apple's systems only: other platforms' apps call `relieve` from their own signal.)
+        // saved states go first (up to ~300 MB), and the model too when nothing has used it
+        // for a while; if it's critical the model goes at once, and the next lookup loads it
+        // again (`relieve`). The handler runs on the queue, so never mid-request.
+        // (Apple's systems only: nothing sends this on other platforms yet.)
         #if canImport(Darwin)
         if pressure == nil {
             let src = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
@@ -372,16 +425,44 @@ package final class EmbeddedModel: @unchecked Sendable {
             pressure = src
         }
         #endif
-        noteUse()
+        // A load starts the idle clock: a model loaded for an eye nobody clicked goes too.
+        noteUse(asked: true)
     }
 
-    /// Memory is short. What goes is ModelPolicy's: the saved states, or the model with them.
+    /// Memory is short. What goes is ModelPolicy's: the saved states always; the model too at
+    /// a critical notice, or at a warning when nothing has used it for a while.
     private func relieve(_ level: ModelPolicy.PressureLevel) {
-        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
-            FileHandle.standardError.write(Data("memory pressure: \(level == .critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard))\n".utf8))
-        }
         snapshots = []; prefixes.removeAll()
-        if ModelPolicy.current.relief(level) == .unloadNow, ctx != nil { free() }
+        let did = ctx == nil ? "the model isn't loaded" : relieveModel(level)
+        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
+            FileHandle.standardError.write(Data("memory pressure: \(level == .critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard)): saved states dropped; \(did)\n".utf8))
+        }
+    }
+
+    /// The model's part of `relieve`, when it is loaded. Says what was done, for the timing line.
+    private func relieveModel(_ level: ModelPolicy.PressureLevel) -> String {
+        let policy = ModelPolicy.current, now = Date()
+        let until = now.addingTimeInterval(policy.pressureHoldOff)
+        switch policy.relief(level) {
+        case .dropStates:
+            return "the model stays"
+        case .unloadNow:
+            free(.pressure(until: until))
+            return "the model let go"
+        case .unloadIfIdle(let idle):
+            // Used a moment ago, or about to be: the reader is in the middle of a lookup, and
+            // loading it again would cost them more than it gives the system.
+            let unused = now.timeIntervalSince(lastActive)
+            if unused < idle || waitingLock.withLock({ waiting }) > 0 {
+                return String(format: "the model stays (used %.0f s ago)", unused)
+            }
+            // Loaded again since memory pressure last took it: left be for the hold-off.
+            if let at = reloadedAfterPressure, now.timeIntervalSince(at) < policy.pressureHoldOff {
+                return String(format: "the model stays (loaded again %.0f s ago, after the last time)", now.timeIntervalSince(at))
+            }
+            free(.pressure(until: until))
+            return String(format: "the model let go (unused for %.0f s)", unused)
+        }
     }
 
     /// For --pressure: what the handler would do, run as if macOS had sent it.
@@ -400,22 +481,46 @@ package final class EmbeddedModel: @unchecked Sendable {
         if DispatchQueue.getSpecific(key: Self.onQueue) != nil { free() } else { queue.sync { free() } }
     }
 
-    /// Called on the queue after each load and request.
-    private func noteUse() {
-        lastUse = Date()
-        guard Self.idleUnload.isFinite else { return }
-        queue.asyncAfter(deadline: .now() + Self.idleUnload + 1) {
-            if self.ctx != nil, Date().timeIntervalSince(self.lastUse) >= Self.idleUnload { self.free() }
-        }
+    /// Called on the queue after each load and request. `asked`: a reader asked for it, so
+    /// the idle clock starts again. Work started on a guess before a click doesn't count: a
+    /// person editing Chinese text would otherwise keep the model for good without opening a card.
+    private func noteUse(asked: Bool) {
+        lastActive = Date()
+        if asked { readerAsked() }
     }
 
-    private func free() {
+    /// A reader asked the model for something, or took over work started before their click
+    /// (`JobTicket.claim`): the idle clock counts from now. From any thread.
+    fileprivate func readerAsked() {
+        askedLock.withLock { lastAsked = Date() }
+        guard Self.idleUnload.isFinite else { return }
+        queue.asyncAfter(deadline: .now() + Self.idleUnload + 1) { self.unloadIfIdle() }
+    }
+
+    /// On the queue, `idleUnload` after each thing a reader asked for.
+    private func unloadIfIdle() {
+        guard ctx != nil, Date().timeIntervalSince(askedLock.withLock { lastAsked }) >= Self.idleUnload else { return }
+        // A request is waiting behind this: it would only load the model again. If it is work
+        // on a guess, nothing else looks again, so this does.
+        if waitingLock.withLock({ waiting }) > 0 {
+            queue.asyncAfter(deadline: .now() + 10) { self.unloadIfIdle() }
+            return
+        }
+        free(.idle)
+    }
+
+    /// Lets the model go. `why` is what `state` then says: the idle clock, memory pressure, or
+    /// nothing a reader needs to know (quitting, the GPU's choice changed).
+    private func free(_ why: ModelState.Unloaded = .never) {
+        let loaded = ctx != nil || model != nil
+        if loaded { set(.unloading) }
         if let ctx { llama_free(ctx) }
         if let model { llama_model_free(model) }
         ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes.removeAll()
         #if os(Windows)
         if onGPU { onGPU = false; Self.markGPU(false) }
         #endif
+        if loaded { unloadedBy = why; set(.unloaded(why)) }
     }
 
     /// Streams a chat reply. `messages` are role/content pairs as sent to Ollama; `grammar`
@@ -444,7 +549,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                     reading = true
                     try self.generate(prompt: Self.render(messages), maxTokens: maxTokens ?? 512, grammar: grammar,
                                       banned: self.wordTokens(banned), endsAt: endsAt, stop: stop) { continuation.yield($0) }
-                    self.noteUse()
+                    self.noteUse(asked: job.levelNow == .asked)
                     Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
@@ -704,7 +809,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                         FileHandle.standardError.write(Data(String(format: "timing: pick, prompt %d tok (%d new) %.0f ms, %d numbers, %.0f ms\n",
                             tokens.count, tokens.count - keep, promptMs, steps.count, Date().timeIntervalSince(started) * 1000).utf8))
                     }
-                    self.noteUse()
+                    self.noteUse(asked: job.levelNow == .asked)
                     Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
@@ -805,8 +910,8 @@ package final class EmbeddedModel: @unchecked Sendable {
     private let runLock = NSLock()
     private var running: Job?
     private var priming = false
-    private func begin(_ job: Job) { runLock.withLock { running = job } }
-    private func end() { runLock.withLock { running = nil } }
+    private func begin(_ job: Job) { runLock.withLock { running = job }; set(.busy(job.levelNow)) }
+    private func end() { runLock.withLock { running = nil }; if ctx != nil { set(.ready) } }
 
     /// What the model is working on now: nil when it is idle (or only loading). Never waits
     /// for the queue.
@@ -884,6 +989,53 @@ package final class EmbeddedModel: @unchecked Sendable {
     }
 }
 
+/// Where the built-in model is in its life. Its queue is the only thing that moves it
+/// (`EmbeddedModel.state`, `onStateChange`):
+///
+///     unloaded ── a load is asked for ──▶ loading ── ok ──▶ ready ◀── done ── busy(level)
+///         ▲                                  │                │ ── a request ──▶ │
+///         │                                  └─ fails ─▶ unloaded(.failed)
+///         └── unloading ◀── the idle clock, memory pressure, quitting
+///
+/// A busy model is never let go: what would unload it runs on the queue, after the request.
+package enum ModelState: Equatable, Sendable {
+    case unloaded(Unloaded)
+    case loading
+    case ready
+    case busy(JobLevel)
+    case unloading
+
+    package enum Unloaded: Equatable, Sendable {
+        /// Not loaded yet in this run (or let go for a reason no reader needs: quitting, the
+        /// GPU's choice changed).
+        case never
+        /// The idle clock let it go.
+        case idle
+        /// Memory pressure took it. Before `until`, only a request a reader asked for loads it.
+        case pressure(until: Date)
+        /// The last load failed: the file is damaged (`unloadable`), or there was no memory
+        /// for it (`noMemory`; tried again a minute later).
+        case failed(LocalModel.Problem)
+    }
+
+    package var isLoaded: Bool { self == .ready || self.isBusy }
+    package var isBusy: Bool { if case .busy = self { true } else { false } }
+
+    /// In a few words, for the checks' output.
+    package var text: String {
+        switch self {
+        case .unloaded(.never): "not loaded"
+        case .unloaded(.idle): "let go, idle"
+        case .unloaded(.pressure): "let go, memory pressure"
+        case .unloaded(.failed(let p)): "failed, \(p.rawValue)"
+        case .loading: "loading"
+        case .ready: "ready"
+        case .busy(let level): "busy, \(level)"
+        case .unloading: "unloading"
+        }
+    }
+}
+
 /// A thread-safe yes/no: stop a decode, or note that a reply was cut short.
 /// What a request to the model is for: the instructions read in ahead of any card, work
 /// started on a guess before a click, or work a reader asked for.
@@ -898,7 +1050,9 @@ package final class JobTicket: @unchecked Sendable {
     private let lock = NSLock()
     private var claimed = false
     package init() {}
-    package func claim() { lock.withLock { claimed = true } }
+    /// The reader has asked for this work: for the model's idle clock that is a use now, even
+    /// when the work itself finished before the click.
+    package func claim() { lock.withLock { claimed = true }; EmbeddedModel.shared.readerAsked() }
     package var isClaimed: Bool { lock.withLock { claimed } }
 }
 
