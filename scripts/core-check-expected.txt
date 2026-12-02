@@ -144,3 +144,9 @@ sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【�
 
 # every headword
 headwords 121511, senses 198039, hash 30c09dffce8123d5
+
+# what a pick reads
+prompt lines 319152, words 198490, with a choice 71669, hash d6926e591c84c57b
+fixed prompt text: 2784 bytes, hash 53ec497dbee42ebf
+pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 170 hash 8d26e293c3f4e418
+definition kinds: cross-reference 12275, dating label 1, meaning 187536

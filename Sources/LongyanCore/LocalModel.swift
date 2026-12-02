@@ -174,7 +174,23 @@ package enum LocalModel {
     /// "rational" are too terse for the model to recognise 有意见 or 这不科学.
     static func noteHint(_ word: String, _ s: Sense) -> String {
         guard NotesStore.hasExactNote(word, s), let note = NotesStore.note(word, s)?.note else { return "" }
-        return " (" + (note.split(whereSeparator: { ".?!".contains($0) }).first.map(String.init) ?? note) + ")"
+        return " (" + hint(of: note) + ")"
+    }
+
+    /// The part of a note the model reads: its first sentence.
+    static func hint(of note: String) -> String {
+        note.split(whereSeparator: { ".?!".contains($0) }).first.map(String.init) ?? note
+    }
+
+    /// One sense as a pick's prompt lists it: its number, reading and raw definition, the
+    /// note's hint when this sense has one, and its first example. This line is everything a
+    /// pick reads about a sense, so longyan-core-check hashes it for every headword (see
+    /// `promptLines`): a change here, or in what feeds it, changes what the model reads.
+    package static func senseLine(_ word: String, number: Int, _ s: Sense) -> String {
+        var line = "  \(number). [\(Pinyin.marked(s.pinyin))] \(s.gloss)" + noteHint(word, s)
+        let ex = ExamplesStore.examples(word, s).prefix(1)
+        if !ex.isEmpty { line += "  e.g. " + ex.joined(separator: " ") }
+        return line
     }
 
     /// Picks the sense of several words in one passage with a single request. Ollama serves
@@ -212,12 +228,7 @@ package enum LocalModel {
     private static func chooseAllPrompt(_ passage: String, _ selectionMarked: Bool, _ words: [(word: String, senses: [Sense])],
                                         labels: [String]) -> String {
         let blocks = words.enumerated().map { n, w -> String in
-            let list = w.senses.enumerated().map { i, s -> String in
-                var line = "  \(i + 1). [\(Pinyin.marked(s.pinyin))] \(s.gloss)" + noteHint(w.word, s)
-                let ex = ExamplesStore.examples(w.word, s).prefix(1)
-                if !ex.isEmpty { line += "  e.g. " + ex.joined(separator: " ") }
-                return line
-            }
+            let list = w.senses.enumerated().map { i, s in senseLine(w.word, number: i + 1, s) }
             return "\(labels[n]): \(w.word)\n" + list.joined(separator: "\n")
         }
         return "Passage: \(passage)\n" + (selectionMarked ? "The reader selected the part in 【】.\n" : "")
@@ -237,12 +248,29 @@ package enum LocalModel {
         NSError(domain: "LongyanReader", code: 5, userInfo: [NSLocalizedDescriptionKey: "local model: unexpected reply \(text.prefix(200))"])
     }
 
-    private static func chooseAllOnOneLine(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
-                                           onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
+    /// The one-line form's request and the text before each number of its answer (等=, then  和=).
+    private static func oneLineRequest(_ passage: String, _ selectionMarked: Bool,
+                                       _ words: [(word: String, senses: [Sense])]) -> (user: String, steps: [String]) {
         let labels = words.indices.map { "w\($0 + 1)" }
         let user = chooseAllPrompt(passage, selectionMarked, words, labels: labels)
             + "\n\nReply on one line with each word and its sense number, in order, like: "
             + words.prefix(2).enumerated().map { "\($1.word)=\($0 + 1)" }.joined(separator: " ")
+        return (user, words.enumerated().map { ($0 == 0 ? "" : " ") + $1.word + "=" })
+    }
+
+    /// The JSON form's request, its keys, and the text before each number, laid out the way
+    /// the model writes it: {\n  "w01": 3\n}
+    private static func jsonRequest(_ passage: String, _ selectionMarked: Bool,
+                                    _ words: [(word: String, senses: [Sense])]) -> (user: String, keys: [String], steps: [String]) {
+        // Zero-padded so that sorted keys (in `stream`) keep the words in order: w01, w02, … w10.
+        let keys = words.indices.map { String(format: "w%02d", $0 + 1) }
+        return (chooseAllPrompt(passage, selectionMarked, words, labels: keys), keys,
+                keys.enumerated().map { ($0 == 0 ? "{\n  \"" : ",\n  \"") + $1 + "\": " })
+    }
+
+    private static func chooseAllOnOneLine(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
+                                           onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
+        let (user, steps) = oneLineRequest(passage, selectionMarked, words)
         // A cap, so a reply that wanders off can't run on.
         let body = chooseAllBody(user, options: ["temperature": 0, "num_ctx": 2048, "num_predict": 8 * words.count + 8])
         // Each word, then its number, read in order from where the last one ended. A number
@@ -263,9 +291,7 @@ package enum LocalModel {
             return out
         }
         if usesScoring {
-            return try await pickByScoring(body, words: words,
-                                           steps: words.enumerated().map { ($0 == 0 ? "" : " ") + $1.word + "=" },
-                                           onPick: onPick)
+            return try await pickByScoring(body, words: words, steps: steps, onPick: onPick)
         }
         var picked = [Bool](repeating: false, count: words.count)
         let text = try await stream(body) { text in
@@ -282,18 +308,13 @@ package enum LocalModel {
 
     private static func chooseAllAsJSON(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
                                         onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
-        // Zero-padded so that sorted keys (in `stream`) keep the words in order: w01, w02, … w10.
-        let keys = words.indices.map { String(format: "w%02d", $0 + 1) }
+        let (user, keys, steps) = jsonRequest(passage, selectionMarked, words)
         var props: [String: Any] = [:]
         for k in keys { props[k] = ["type": "integer"] }
-        let body = chooseAllBody(chooseAllPrompt(passage, selectionMarked, words, labels: keys),
-                                 options: ["temperature": 0, "num_ctx": 2048],
+        let body = chooseAllBody(user, options: ["temperature": 0, "num_ctx": 2048],
                                  format: ["type": "object", "properties": props, "required": keys])
-        // Laid out the way the model writes it: {\n  "w01": 3\n}
         if usesScoring {
-            return try await pickByScoring(body, words: words,
-                                           steps: keys.enumerated().map { ($0 == 0 ? "{\n  \"" : ",\n  \"") + $1 + "\": " },
-                                           onPick: onPick)
+            return try await pickByScoring(body, words: words, steps: steps, onPick: onPick)
         }
         func valid(_ i: Int, _ n: Int?) -> Int? { n.flatMap { (1...words[i].senses.count).contains($0) ? $0 : nil } }
         var picks = [Int?](repeating: nil, count: words.count)
@@ -388,8 +409,9 @@ package enum LocalModel {
         return t
     }
 
-    package static func translate(_ text: String, context: String? = nil, dict: CEDict? = nil,
-                          partial: @MainActor (String) -> Void = { _ in }) async throws -> String {
+    /// A translation's request: the instructions, then the text; with `context`, two worked
+    /// examples first and the text as a part of its surroundings.
+    private static func translationMessages(_ text: String, context: String?, dict: CEDict?) -> [[String: String]] {
         var messages = [["role": "system", "content": translationInstructions + (promptV2 ? " " + keepWords : "")]]
         if let context {
             // Told only to translate the part, the 4B model still translated the whole sentence
@@ -405,6 +427,12 @@ package enum LocalModel {
         } else {
             messages.append(["role": "user", "content": text])
         }
+        return messages
+    }
+
+    package static func translate(_ text: String, context: String? = nil, dict: CEDict? = nil,
+                          partial: @MainActor (String) -> Void = { _ in }) async throws -> String {
+        let messages = translationMessages(text, context: context, dict: dict)
         let ended = StopFlag()
         var outsideWords: Set<String> = []
         var body: [String: Any] = [
@@ -526,6 +554,73 @@ package enum LocalModel {
                                                 words: [(context.word, senses)], onPick: { _, _ in }).first ?? nil
         else { throw NoSenseFits() }
         return SenseChoice(senseNumber: n, meaningHere: headlineGloss(senses[n - 1]))
+    }
+}
+
+// MARK: What longyan-core-check prints about a pick's input
+
+/// The gate for changes that must not alter what the model reads. core-check prints three lines
+/// from these, and scripts/core-check-expected.txt holds them:
+///
+/// `prompt lines`: `promptLines` for every headword of cedict_ts.u8 and extra-words.u8, under
+///   its simplified and its traditional form. Its hash moves when any sense line a pick could
+///   be sent moves: a definition, which definitions count as meanings, their order and which
+///   are rare (the dictionary's rules, sense-order.tsv), the 14-sense cap, how pinyin is
+///   written, a noted sense's hint (the first sentence of its note in notes.json), a sense's
+///   first example (examples.json), the traditional-to-simplified lookup those two go through,
+///   or the line's own layout.
+/// `fixed prompt text`: `fixedPromptText`. Its hash moves when the instructions, the lines
+///   round the passage and the senses, the answer's layout, the translation's worked examples
+///   or the chat template move.
+/// `pick data`: `pickData`, the hand-written files a pick depends on, each hashed whole.
+///
+/// What none of them covers: the text taken from the page (the passage and how much of it is
+/// sent, the 【】 marks, the selection's own words in a translation request); which words are
+/// asked about and how they are grouped into requests; cues and rules that settle a sense with
+/// no request; switches read from the environment (LONGYAN_PROMPT2, LONGYAN_HINTS and the
+/// like); the words a translation is kept from using; the context size, the tokenizer and the
+/// model file. Those need the same lookups run before and after (`--bench`).
+package extension LocalModel {
+    /// The sense lines a pick's prompt holds for `word`, in whatever sentence it is asked.
+    static func promptLines(for word: String, dict: CEDict) -> [String] {
+        dict.senses(for: word).forModel.enumerated().map { senseLine(word, number: $0 + 1, $1) }
+    }
+
+    /// Every kind of request the built-in model is sent, written out for made-up input (the
+    /// words A, B and C, which no data file has): what is left is the text the code supplies.
+    static func fixedPromptText() -> String {
+        func sense(_ g: String) -> Sense { Sense(pinyin: "a1", gloss: g) }
+        let words: [(word: String, senses: [Sense])] = [("A", [sense("one"), sense("two")]), ("B", [sense("three")]), ("C", [sense("four")])]
+        func shown(_ user: String, _ steps: [String]) -> String {
+            EmbeddedModel.render([["role": "system", "content": chooseAllInstructions], ["role": "user", "content": user]])
+                + steps.joined(separator: "#")
+        }
+        let line = oneLineRequest("PASSAGE", false, words), marked = oneLineRequest("PASSAGE", true, Array(words.prefix(1)))
+        let json = jsonRequest("PASSAGE", false, Array(words.prefix(2)))
+        return [shown(line.user, line.steps), shown(marked.user, marked.steps), shown(json.user, json.steps),
+                EmbeddedModel.render(translationMessages("PART", context: nil, dict: nil)),
+                EmbeddedModel.render(translationMessages("PART", context: "CONTEXT", dict: nil))].joined(separator: "\n---\n")
+    }
+
+    /// The hand-written data a pick depends on besides the dictionary, each as text in a fixed
+    /// order: the hints (what `noteHint` adds for each note), the cues that settle a sense
+    /// with no request, the examples, and sense-order.tsv's lines.
+    static func pickData() -> [(name: String, count: Int, text: String)] {
+        func lines(_ l: [String]) -> String { l.map { $0 + "\n" }.joined() }
+        let hints = NotesStore.shared.keys.sorted().map { "\($0)\t\(hint(of: NotesStore.shared[$0]!.note))" }
+        let cues = NoteCues.byWord.keys.sorted().flatMap { w in NoteCues.byWord[w]!.map { "\(w)\t\($0.cue)\t\($0.gloss)" } }
+        let examples = ExamplesStore.shared.keys.sorted().map { "\($0)\t" + ExamplesStore.shared[$0]!.joined(separator: "\t") }
+        let order = SenseOrder.shared.keys.sorted().map { w -> String in
+            let o = SenseOrder.shared[w]!
+            return "\(w)\t\(o.count)\t" + o.common.map(String.init).joined(separator: " ") + "|" + o.rare.map(String.init).joined(separator: " ")
+        }
+        return [("hints", hints.count, lines(hints)), ("cues", cues.count, lines(cues)),
+                ("examples", examples.count, lines(examples)), ("order lines", order.count, lines(order))]
+    }
+
+    /// What `CEDict.senses` takes one raw definition for today.
+    static func definitionKind(_ definition: String) -> String {
+        CEDict.isDatingLabel(definition) ? "dating label" : CEDict.isCrossReference(definition) ? "cross-reference" : "meaning"
     }
 }
 
