@@ -172,7 +172,7 @@ extension AppDelegate {
         if let dict {
             check(Segmenter.word(at: 1, in: Array("他得了感冒。"), dict: dict)?.word == "得",
                   "得 in 他得了感冒 isn't joined into 得了 \"all right\"")
-            check(Segmenter.word(at: 1, in: Array("他长得很高。"), dict: dict)?.word == "长", "长 in 长得很高 opens the row a phrase card lists")
+            check(Segmenter.word(at: 1, in: Array("他长得很高。"), dict: dict)?.word == "长得", "长得 still joins")
         }
         check(Gloss.readable("also pr. [di4] or [di5] in poetry and songs") == "also pronounced dì or di in poetry and songs",
               "pronunciation notes keep their pinyin")

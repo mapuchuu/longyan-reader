@@ -145,16 +145,21 @@ package extension Segmenter {
 
     /// The rows of a phrase card for the selected range: the units of the split inside it.
     /// Where the selection cuts a word (the snap leaves 把【门的合页】 alone), the pieces inside
-    /// it stand, and a piece it cuts is split again on its own.
+    /// it stand and a piece it cuts is split again on its own. The repairs then run once more,
+    /// so what is left of the cut piece can join its neighbour: the sentence has 这时|候, and
+    /// 这【时候】 is 时候, not 时 and 候.
     static func phrase(_ range: Range<Int>, in passage: [Character], dict: CEDict) -> [PhraseToken] {
         let whole = split(passage, around: range, dict: dict)
         func inside(_ r: Range<Int>) -> Bool { range.lowerBound <= r.lowerBound && r.upperBound <= range.upperBound }
         if whole.units.allSatisfy({ inside($0) || !$0.overlaps(range) }) { return whole.rows(in: range) }
         var cuts: [Cut] = []
+        var recut = false
         for piece in whole.pieces where piece.range.overlaps(range) {
-            if inside(piece.range) { cuts.append(Cut(range: piece.range, by: piece.by)) }
-            else { cuts += split(passage, window: piece.range.clamped(to: range), dict: dict).pieces.map { Cut(range: $0.range, by: $0.by) } }
+            if inside(piece.range) { cuts.append(Cut(range: piece.range, by: piece.by)); continue }
+            cuts += split(passage, window: piece.range.clamped(to: range), dict: dict).pieces.map { Cut(range: $0.range, by: $0.by) }
+            recut = true
         }
+        if recut { for repair in repairs { cuts = repair(cuts, passage, dict) } }
         return Split(passage: passage, window: range, pieces: [], units: merge(cuts, in: passage, dict: dict)).rows(in: range)
     }
 
@@ -198,6 +203,10 @@ package extension Segmenter {
     private static let pronouns: Set<Character> = ["我", "你", "他", "她", "它"]
     private static let noJoinFirst: Set<Character> = leadingAdverbs.union(pronouns).union(["的", "得", "地", "了", "把", "被"])
     private static let noJoinSecond: Set<Character> = ["的", "得", "地", "了", "不"]
+    /// Verbs that are one word with their 得 (他长得很高, 变得越来越冷), simplified. Most pairs
+    /// that end in 得 are a verb and its particle, and the dictionary's entry for the pair means
+    /// something else (去得 "can go", 要得 "fine", 见得 "to seem").
+    private static let joinedWithDe: Set<String> = ["长得", "变得", "懒得", "害得"]
 
     /// AB|C → A|BC when A is an adverb, BC is a dictionary word and C on its own is not
     /// joined to anything after it.
@@ -272,9 +281,10 @@ package extension Segmenter {
         func joinable(_ i: Int) -> Bool {
             guard i + 1 < pieces.count else { return false }
             let a = pieces[i].range, b = pieces[i + 1].range
-            return a.count == 1 && b.count == 1 && b.lowerBound == a.upperBound && isCJK(passage[a.lowerBound])
-                && !noJoinFirst.contains(passage[a.lowerBound]) && !noJoinSecond.contains(passage[b.lowerBound])
-                && dict.contains(String(passage[a.lowerBound..<b.upperBound]))
+            guard a.count == 1, b.count == 1, b.lowerBound == a.upperBound, isCJK(passage[a.lowerBound]),
+                  !noJoinFirst.contains(passage[a.lowerBound]) else { return false }
+            let pair = String(passage[a.lowerBound..<b.upperBound])
+            return dict.contains(pair) && (!noJoinSecond.contains(passage[b.lowerBound]) || joinedWithDe.contains(dict.simplified(pair)))
         }
         var out: [Cut] = []
         var i = 0
