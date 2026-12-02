@@ -194,7 +194,7 @@ enum SelectionReader {
             let paragraphStart = AXTextMarkerRangeCopyStartMarker(around as! AXTextMarkerRange)
             let before = AXTextMarkerRangeCreate(kCFAllocatorDefault, paragraphStart, start)
             let prefix: String? = parameterized(e, "AXStringForTextMarkerRange", before)
-            if let found = nearest(selected, in: Array(text), to: prefix?.count) {
+            if let found = Passages.nearest(selected, in: Array(text), to: prefix?.count) {
                 passageText = text
                 lo = found
                 context = .block
@@ -209,19 +209,6 @@ enum SelectionReader {
         note("web: \(selected.count) chars selected, context \(passageText.count)")
         return .selection(Selection(passage: Array(passageText), range: lo..<(lo + selected.count), bounds: bounds,
                                     origin: ReadOrigin(source: .focused, context: context, app: app)))
-    }
-
-    /// Where `needle` appears in `hay`, the copy nearest `offset` when it appears more than once
-    /// (a browser's count can be off by a character or two around line breaks).
-    static func nearest(_ needle: String, in hay: [Character], to offset: Int?) -> Int? {
-        let n = Array(needle)
-        guard !n.isEmpty, hay.count >= n.count else { return nil }
-        var best: Int?
-        for i in 0...(hay.count - n.count) where hay[i] == n[0] && Array(hay[i..<(i + n.count)]) == n {
-            guard let offset else { return i }
-            if best.map({ abs(i - offset) < abs($0 - offset) }) ?? true { best = i }
-        }
-        return best
     }
 
     // MARK: Preview PDFs
@@ -251,8 +238,8 @@ enum SelectionReader {
             cachedPDF = (url, d)
         }
         guard let pageText = doc.page(at: index)?.string else { note("pdf: page \(index) has no text"); return nil }
-        let text = joinLines(pageText)
-        guard let found = find(selected, in: Array(text)) else { note("pdf: selection not found on page \(index)"); return nil }
+        let text = Passages.joinLines(pageText)
+        guard let found = Passages.find(selected, in: Array(text)) else { note("pdf: selection not found on page \(index)"); return nil }
 
         // Keep up to 300 characters either side.
         let chars = Array(text)
@@ -260,34 +247,6 @@ enum SelectionReader {
         note("pdf: page \(index), \(found.count) chars selected")
         return .selection(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
                                     bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: app)))
-    }
-
-    /// PDF text breaks lines mid-sentence. Join lines between Chinese characters without
-    /// a space, and with one space otherwise.
-    static func joinLines(_ text: String) -> String {
-        var out: [Character] = []
-        let chars = Array(text)
-        for (i, c) in chars.enumerated() {
-            guard c.isNewline else { out.append(c); continue }
-            let prev = out.last, next = chars[safe: i + 1]
-            if let p = prev, let n = next, isCJK(p) || isCJK(n) || !p.isLetter { continue }
-            if prev != " " { out.append(" ") }
-        }
-        return String(out)
-    }
-
-    /// Finds `needle` in `hay`, ignoring whitespace on both sides. Returns the range in `hay`.
-    static func find(_ needle: String, in hay: [Character]) -> Range<Int>? {
-        let n = Array(needle.filter { !$0.isWhitespace })
-        guard !n.isEmpty else { return nil }
-        var kept: [Int] = []          // positions in hay of non-whitespace characters
-        for (i, c) in hay.enumerated() where !c.isWhitespace { kept.append(i) }
-        guard kept.count >= n.count else { return nil }
-        outer: for start in 0...(kept.count - n.count) {
-            for k in 0..<n.count where hay[kept[start + k]] != n[k] { continue outer }
-            return kept[start]..<(kept[start + n.count - 1] + 1)
-        }
-        return nil
     }
 
     // MARK: Copy fallback (only on an explicit click or hotkey)
