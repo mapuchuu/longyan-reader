@@ -14,6 +14,7 @@ import SwiftUI
 ///   --site-json "<sentence>"   (everything longyan.app's demo cards show, as JSON)
 ///   --site-words "<sentence>"  (the same for just its words, for the hero's eye)
 ///   --parts "<sentence>"       (the translation of every run of its words, in the sentence)
+///   --bench FILE | --bench-reload N FILE   (counts and times the model's requests: Bench.swift)
 enum CLI {
     /// Keeps the main thread free (SwiftUI rendering needs it) and exits when done.
     static func run(_ args: [String]) -> Never {
@@ -116,6 +117,7 @@ enum CLI {
             let dict = try CEDict.load()
             print("dictionary: \(dict.entryCount) entries, longest word \(dict.maxWordLength) chars, loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             print("sense chooser: \(SenseChooser.unavailableReason)")
+            print("profile override: \(MachineProfile.overrideLine)")
         case "--lookup" where args.count >= 4:
             let dict = try CEDict.load()
             let passage = Array(args[2])
@@ -617,6 +619,12 @@ enum CLI {
             try await evalNotes(dict: try CEDict.load())
         case "--eval":
             try await eval(dict: try CEDict.load())
+        case "--bench" where args.count >= 3:
+            // --bench FILE: runs a file of lookups and counts each model request (Bench.swift).
+            try await Bench.run(args)
+        case "--bench-reload" where args.count >= 4:
+            // --bench-reload N FILE: the first card after the model, or its saved states, were let go.
+            try await Bench.reload(args)
         default:
             print("usage: LongyanReader --status | --lookup \"<passage>\" <word|index> | --phrase \"<text>\" | --eval | --render … | --render-phrase …")
         }

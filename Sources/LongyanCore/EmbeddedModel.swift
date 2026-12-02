@@ -77,6 +77,65 @@ package final class EmbeddedModel: @unchecked Sendable {
     private var prefixes: [Snapshot] = []
     private static let maxPrefixes = 2
     static let contextSize: UInt32 = 2048
+
+    // MARK: Measuring (--bench). Nothing here changes a request or its answer.
+
+    /// One request to the model, as `--bench` counts it. Kept only while `recordCalls(true)`:
+    /// the app never turns it on.
+    package struct Call: Sendable {
+        /// `json` is a written reply held to a grammar; the too-long kinds never reached the model.
+        package enum Kind: String, Sendable { case pick, write, json, pickTooLong = "pick-too-long", writeTooLong = "write-too-long" }
+        /// What the prompt read started from: nothing, a kept fixed start (a prefix hit), or
+        /// the kept state of this whole prompt (seen before).
+        package enum Reuse: String, Sendable { case none, prefix, whole }
+        package let kind: Kind
+        /// The whole prompt, and the part of it the model had to read this time.
+        package let promptTokens: Int, newTokens: Int
+        /// Tokens written; for a pick, the numbers picked.
+        package let outTokens: Int
+        package let reuse: Reuse
+        /// Reading the prompt (tokenizing, restoring, decoding, saving states), then answering;
+        /// `saveMs` is the part of `promptMs` spent copying states out.
+        package let promptMs: Double, outMs: Double, saveMs: Double
+    }
+    private static let recording = StopFlag()
+    private static let callLock = NSLock()
+    private static var calls: [Call] = []
+    package static func recordCalls(_ on: Bool) { if on { recording.set() } else { recording.clear() } }
+    /// The calls recorded since the last take, oldest first.
+    package static func takeCalls() -> [Call] { callLock.withLock { let c = calls; calls = []; return c } }
+    private static func note(_ call: @autoclosure () -> Call) {
+        guard recording.isSet else { return }
+        let c = call()
+        callLock.withLock { calls.append(c) }
+    }
+    /// What the latest `read` started from, and how long it spent saving states. Set on the queue.
+    private var lastReuse = Call.Reuse.none
+    private var lastSaveMs = 0.0
+
+    /// For --bench: loads the model if it isn't loaded. The milliseconds it took; nil if it couldn't.
+    package func benchLoad() -> Double? {
+        queue.sync {
+            let t = Date()
+            guard (try? self.loadIfNeeded()) != nil else { return nil }
+            return Date().timeIntervalSince(t) * 1000
+        }
+    }
+    /// For --bench-reload: lets the model go, as the idle timer does. The milliseconds it took.
+    package func benchFree() -> Double {
+        queue.sync { let t = Date(); self.free(); return Date().timeIntervalSince(t) * 1000 }
+    }
+    /// For --bench-reload: drops the saved states, as a memory warning does.
+    package func benchDropStates() { queue.sync { self.snapshots = []; self.prefixes = [] } }
+    /// For --bench's header: the loaded model and context, in numbers.
+    package func benchInfo() -> String {
+        queue.sync {
+            guard let model, let ctx else { return "not loaded" }
+            return "model \(llama_model_size(model) >> 20) MiB, \(llama_model_n_params(model) / 1_000_000) M params, "
+                + "\(llama_model_n_layer(model)) layers, hybrid \(llama_model_is_hybrid(model)), context \(llama_n_ctx(ctx)), "
+                + "threads \(llama_n_threads(ctx))/\(llama_n_threads_batch(ctx))"
+        }
+    }
     /// Like Ollama, the model (about 3 GB) is let go after five idle minutes; the next lookup,
     /// or selecting Chinese text (warmUp), loads it again in about a second.
     /// LONGYAN_IDLE_UNLOAD=seconds changes it (--pressure's wait turns it off with 0).
@@ -422,10 +481,12 @@ package final class EmbeddedModel: @unchecked Sendable {
         let memory = llama_get_memory(ctx)
         var keep = 0
         let body = Array(tokens.dropLast())
+        lastReuse = .none; lastSaveMs = 0
         if !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model) {
             while keep < min(cached.count, tokens.count - 1) && cached[keep] == tokens[keep] { keep += 1 }
             if keep == 0 { llama_memory_clear(memory, true) } else { _ = llama_memory_seq_rm(memory, 0, Int32(keep), -1) }
             cached = Array(tokens[..<keep])
+            if keep > 0 { lastReuse = .prefix }
             try decode(Array(tokens[keep...]), startingAt: keep)
         } else {
             llama_memory_clear(memory, true)
@@ -436,6 +497,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                 snapshots.append(snapshots.remove(at: i))   // most recently used last
                 cached = body
                 keep = body.count
+                lastReuse = .whole
             } else {
                 // The fixed start of the prompt (the instructions and worked examples, up to the
                 // last user turn) is the same for every lookup of a kind, so its state is kept
@@ -452,19 +514,24 @@ package final class EmbeddedModel: @unchecked Sendable {
                     prefixes.append(prefixes.remove(at: i))
                     cached = prefixes.last!.tokens
                     keep = cached.count
+                    lastReuse = .prefix
                     if timing { FileHandle.standardError.write(Data("prefix hit: \(keep) tokens\n".utf8)) }
                 } else if cut >= Self.prefixMin {
                     llama_memory_clear(memory, true)
                     try decode(Array(body[..<cut]), startingAt: 0)
+                    let saveStarted = Date()
                     if let p = save(Array(body[..<cut])) {
                         prefixes.append(p)
                         if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
                     }
+                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
                 } else {
                     llama_memory_clear(memory, true)
                 }
                 try decode(Array(body[cached.count...]), startingAt: cached.count)
+                let saveStarted = Date()
                 if let snap = save(body) {
+                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
                     snapshots.append(snap)
                     if snapshots.count > Self.maxSnapshots { snapshots.removeFirst() }
                     if timing {
@@ -499,7 +566,10 @@ package final class EmbeddedModel: @unchecked Sendable {
         guard let ctx, let vocab, let model else { throw Self.error("not loaded") }
         let started = Date()
         let tokens = tokenize(prompt)
-        guard tokens.count + maxTokens < Int(Self.contextSize) else { throw Self.error("prompt too long (\(tokens.count) tokens)") }
+        guard tokens.count + maxTokens < Int(Self.contextSize) else {
+            Self.note(Call(kind: .writeTooLong, promptTokens: tokens.count, newTokens: 0, outTokens: 0, reuse: .none, promptMs: 0, outMs: 0, saveMs: 0))
+            throw Self.error("prompt too long (\(tokens.count) tokens)")
+        }
         let keep = try read(tokens)
         let promptMs = Date().timeIntervalSince(started) * 1000
 
@@ -555,6 +625,8 @@ package final class EmbeddedModel: @unchecked Sendable {
             onText(Self.completeUTF8(bytes))
             try decode([t], startingAt: cached.count)
         }
+        Self.note(Call(kind: grammar == nil ? .write : .json, promptTokens: tokens.count, newTokens: tokens.count - keep, outTokens: produced,
+                       reuse: lastReuse, promptMs: promptMs, outMs: Date().timeIntervalSince(answerStart) * 1000, saveMs: lastSaveMs))
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
             FileHandle.standardError.write(Data(String(format: "timing: prompt %d tok (%d new%@) %.0f ms, answer %d tok %.0f ms: %@\n",
                 tokens.count, tokens.count - keep, llama_model_is_hybrid(model) ? ", hybrid" : "", promptMs, produced,
@@ -586,7 +658,10 @@ package final class EmbeddedModel: @unchecked Sendable {
                     guard digits.allSatisfy({ $0.count == 1 }), let first = steps.first else { throw Self.error("digits aren't single tokens") }
                     let tokens = self.tokenize(Self.render(messages) + first.text)
                     let stepTokens = steps.dropFirst().reduce(2 * steps.count) { $0 + self.tokenize($1.text).count }
-                    guard tokens.count + stepTokens < Int(Self.contextSize) else { throw Self.error("prompt too long (\(tokens.count) tokens)") }
+                    guard tokens.count + stepTokens < Int(Self.contextSize) else {
+                        Self.note(Call(kind: .pickTooLong, promptTokens: tokens.count, newTokens: 0, outTokens: 0, reuse: .none, promptMs: 0, outMs: 0, saveMs: 0))
+                        throw Self.error("prompt too long (\(tokens.count) tokens)")
+                    }
                     let keep = try self.read(tokens)
                     let promptMs = Date().timeIntervalSince(started) * 1000
                     var pending: [llama_token] = []
@@ -597,6 +672,8 @@ package final class EmbeddedModel: @unchecked Sendable {
                         pending = rest
                         continuation.yield(pick)
                     }
+                    Self.note(Call(kind: .pick, promptTokens: tokens.count, newTokens: tokens.count - keep, outTokens: steps.count, reuse: self.lastReuse,
+                                   promptMs: promptMs, outMs: Date().timeIntervalSince(started) * 1000 - promptMs, saveMs: self.lastSaveMs))
                     if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
                         FileHandle.standardError.write(Data(String(format: "timing: pick, prompt %d tok (%d new) %.0f ms, %d numbers, %.0f ms\n",
                             tokens.count, tokens.count - keep, promptMs, steps.count, Date().timeIntervalSince(started) * 1000).utf8))
@@ -1079,3 +1156,19 @@ extension EmbeddedModel {
     package static var emulated: Bool { false }
 }
 #endif
+
+/// What kind of machine this is, for the rules that will depend on it. For now there is only
+/// the test override, and nothing acts on it: `--status` and `--bench` print it.
+/// LONGYAN_PROFILE=gpuRoomy|gpuTight|cpu|other
+package struct MachineProfile {
+    package enum Kind: String, Sendable, CaseIterable { case gpuRoomy, gpuTight, cpu, other }
+    /// LONGYAN_PROFILE as given, and the kind it names (nil when unset or not a kind's name).
+    package static let overrideText = ProcessInfo.processInfo.environment["LONGYAN_PROFILE"]
+    package static let kindOverride = overrideText.flatMap(Kind.init(rawValue:))
+    /// One line for `--status` and `--bench`.
+    package static var overrideLine: String {
+        guard let text = overrideText else { return "none (LONGYAN_PROFILE not set)" }
+        if let kind = kindOverride { return "\(kind.rawValue) (LONGYAN_PROFILE; nothing reads it yet)" }
+        return "none (LONGYAN_PROFILE=\(text) is not one of \(Kind.allCases.map(\.rawValue).joined(separator: ", ")))"
+    }
+}
