@@ -196,8 +196,8 @@ public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: I
             let context = Segmenter.context(for: selection.range, in: selection.passage)
             let key = wordKey(context)
             let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose, !senses.isEmpty,
-                  GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound) == nil else { return }
+            guard wordPrep?.key != key, SenseChooser.canChoose,
+                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
             release(wordPrep?.task)
             phrasePrep?.cancel()
             phrasePrep = nil

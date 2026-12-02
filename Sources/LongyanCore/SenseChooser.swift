@@ -65,8 +65,9 @@ package enum SenseChooser {
     /// or a guardrail violation). Retry with just the sentence; if it still refuses,
     /// translate the sentence on-device and take the sense that matches the translation.
     package static func choose(for context: WordInContext, senses: [Sense]) async throws -> SenseChoice {
-        if let n = NoteCues.senseNumber(context.word, at: context.wordRange, in: context.passage, senses: senses) {
-            return SenseChoice(senseNumber: n, meaningHere: headlineGloss(senses[n - 1]))
+        switch settle(context.word, at: context.wordRange, in: context.passage, senses: senses) {
+        case .only(let choice), .rule(let choice): return choice
+        case .noSenses, .grammar, .alone, .ask: break   // callers keep these away; as before, the model is asked
         }
         let senses = senses.forModel
         return cleaned(try await chooseRaw(for: context, senses: senses), senses: senses)
@@ -171,6 +172,61 @@ package enum SenseChooser {
         return senses.map { sense in
             glossWords(sense.gloss).filter { g in words.contains { w in w == g || (min(w.count, g.count) >= 4 && (w.hasPrefix(g) || g.hasPrefix(w))) } }.count
         }
+    }
+
+    /// What is known about a word's meaning before any model runs.
+    package enum Settled {
+        /// Not in the dictionary.
+        case noSenses
+        /// 的 and 了: a fixed line, sense number 0 (`GrammarWords`).
+        case grammar(GrammarWord)
+        /// One meaning: nothing to choose.
+        case only(SenseChoice)
+        /// A note cue or a position rule decides.
+        case rule(SenseChoice)
+        /// Several meanings and no sentence: dictionary order.
+        case alone
+        /// The model picks.
+        case ask
+
+        /// Whether a card starts a pick (`choose`) for this word. A cue's answer still comes
+        /// back through `choose`, at once and with no model call, as it did before `settle`;
+        /// so a card for it opens the same way as one the model answers.
+        package var startsPick: Bool {
+            switch self {
+            case .rule, .ask: true
+            case .noSenses, .grammar, .only, .alone: false
+            }
+        }
+    }
+
+    /// The one place that says whether a word needs the model. Cards, phrase rows and the
+    /// work started ahead of a click all ask here, so a new rule is a new line in this
+    /// function and not a check in each of them. Costs no model call and reads only the
+    /// dictionary's `senses` and the passage.
+    ///
+    /// `alone` is a word with no sentence around it. `tokens` is the phrase's words when the
+    /// word is a phrase row: the position rules read the word before, so they apply only then.
+    package static func settle(_ word: String, at range: Range<Int>, in passage: [Character], senses: [Sense],
+                               alone: Bool = false, tokens: [PhraseToken]? = nil) -> Settled {
+        guard let first = senses.first else { return .noSenses }
+        if let grammar = GrammarWords.entry(word, in: passage, at: range.lowerBound) { return .grammar(grammar) }
+        if senses.count == 1 { return .only(SenseChoice(senseNumber: 1, meaningHere: headlineGloss(first))) }
+        // With no sentence a pick would be a guess shown as an answer; a cue has nothing to read either.
+        if alone { return .alone }
+        if let n = NoteCues.senseNumber(word, at: range, in: passage, senses: senses) {
+            return .rule(SenseChoice(senseNumber: n, meaningHere: headlineGloss(senses[n - 1])))
+        }
+        // Grammar words whose position gives them away; the 4B model reads them wrong often
+        // enough (安抚和平衡's 和 "harmonious", 一两个人's 一 "single"). LONGYAN_NO_RULES=1 leaves
+        // them to the model, for comparison.
+        if let tokens, ProcessInfo.processInfo.environment["LONGYAN_NO_RULES"] != "1",
+           let token = tokens.first(where: { $0.range == range }),
+           let i = PhraseState.grammarSense(token, tokens: tokens, passage: passage, senses: senses) {
+            return .rule(SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(senses[i])))
+        }
+        // Later rules go here, each returning `.rule` (1.2: 地 / 得 and lists of synonyms; 1.3: the pattern table).
+        return .ask
     }
 
     package static func trace(_ s: String) {

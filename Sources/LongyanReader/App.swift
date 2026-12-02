@@ -917,8 +917,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let context = Segmenter.context(for: selection.range, in: selection.passage)
             let key = Self.wordKey(context)
             let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose, !senses.isEmpty,
-                  GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound) == nil else { return }
+            guard wordPrep?.key != key, SenseChooser.canChoose,
+                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
             // Not the open card's own work (its "part of" pick is kept in wordPrep too).
             if let t = wordPrep?.task, !cardTasks.contains(t) { t.cancel() }
             wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })

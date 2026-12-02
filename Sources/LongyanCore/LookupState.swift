@@ -176,6 +176,8 @@ package extension LookupState {
     /// be a guess shown as an answer, so dictionary order then too. A lone character inside a longer word (彻 in 彻底) also
     /// shows that word: a word with one meaning, or one a cue settles, at once; otherwise
     /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
+    /// What needs the model is `SenseChooser.settle`'s to say. A word with one meaning opens
+    /// chosen, with no pick to wait for, whether or not there is a model.
     /// Why a word with no sentence around it is in dictionary order. Only copied text (the ⌘C
     /// fallback) means the app kept the sentence back; otherwise the word was all the text there
     /// was, as in a chat message or a note holding one idiom.
@@ -185,7 +187,7 @@ package extension LookupState {
 
     struct Opening {
         package let state: LookupState
-        /// Whether the model should pick this word's meaning.
+        /// Whether a pick should be started for this word (`SenseChooser.Settled.startsPick`, and a picker to run it).
         package let modelReady: Bool
         /// The word a lone character belongs to, to open from its card.
         package let whole: WordInContext?
@@ -195,21 +197,37 @@ package extension LookupState {
 
     static func opening(_ context: WordInContext, dict: CEDict, alone: Bool = false, copied: Bool = false) -> Opening {
         var senses = dict.senses(for: context.word)
-        let grammar = GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound)
-        let modelReady = SenseChooser.canChoose && !senses.isEmpty && grammar == nil && !(alone && senses.count > 1)
+        let settled = SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses, alone: alone)
+        let modelReady = SenseChooser.canChoose && settled.startsPick
+        var why = SenseChooser.noPickerReason, known: SenseChoice?, fixedLine = false
+        switch settled {
+        case .noSenses: why = Gloss.notInDictionary
+        case .grammar: fixedLine = true   // `init` sets its line
+        case .only(let choice): known = choice
+        case .alone: why = Self.aloneReason(copied: copied)
+        case .rule, .ask: break
+        }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.
-        if !modelReady, grammar == nil, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
+        if !modelReady, !fixedLine, case let i = dict.everydayIndex(for: context.word, in: senses), i > 0 {
             senses.insert(senses.remove(at: i), at: 0)
         }
-        let why = senses.isEmpty ? Gloss.notInDictionary
-            : alone && senses.count > 1 ? Self.aloneReason(copied: copied) : SenseChooser.noPickerReason
         let state = LookupState(context: context, senses: senses, phase: modelReady ? .choosing : .dictionaryOnly(why))
+        // One meaning: the card opens complete, with or without a model. There is no order to explain.
+        if let known {
+            state.suggested = known
+            state.choice = known
+            state.phase = .chosen
+        }
         var whole: WordInContext?
         var partPick: (context: WordInContext, senses: [Sense])?
         if let r = Segmenter.enclosingWord(of: context.wordRange, in: context.passage, dict: dict) {
             let w = Segmenter.context(for: r, in: context.passage)
             let wordSenses = dict.senses(for: w.word)
-            let settled = wordSenses.count == 1 ? 1 : NoteCues.senseNumber(w.word, at: r, in: context.passage, senses: wordSenses)
+            var settled: Int?
+            switch SenseChooser.settle(w.word, at: r, in: context.passage, senses: wordSenses) {
+            case .only(let choice), .rule(let choice): settled = choice.senseNumber
+            case .noSenses, .grammar, .alone, .ask: break
+            }
             if let first = wordSenses.first {
                 let sense = settled.flatMap { wordSenses[safe: $0 - 1] }
                 state.partOf = .init(word: w.word, pinyin: (sense ?? first).pinyin, meaning: sense.map { Gloss.short($0.gloss) })
