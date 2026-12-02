@@ -157,8 +157,11 @@ package struct ModelPolicy: Equatable, Sendable {
         let n = profile.fastThreads
         //                  gpuRoomy            gpuTight            cpu                 other
         loadAt         = by(.shown,             .shown,             .shown,             .shown)
-        prepareAt      = by(.shown,             .shown,             .dwelt,             .shown)
-        dwell          = by(0,                  0,                  0.3,                0)
+        // On a CPU a card's work holds most of the PC for 4 to 60 s, and most selections are
+        // made to copy: it starts when the pointer reaches the eye, or at a click or the
+        // shortcut. The load still starts with the eye, so the first card doesn't wait for it.
+        prepareAt      = by(.shown,             .shown,             .hovered,           .shown)
+        dwell          = by(0,                  0,                  0,                  0)
         abandonAfter   = by(0.5,                0.5,                0,                  0.5)
         wordHold       = by(0.4,                0.4,                0.4,                0.4)
         cardTimeout    = by(20,                 20,                 120,                60)
