@@ -195,7 +195,8 @@ package extension Segmenter {
     static let leadingAdverbs: Set<Character> = ["真", "很", "太", "最", "更", "挺", "超"]
     /// Characters that don't start a rejoined pair (我去, 你好, 的话, 得很, 把门 are wrong in running text)
     /// or end one (家的, 中的, 这不).
-    private static let noJoinFirst: Set<Character> = leadingAdverbs.union(["的", "得", "地", "了", "我", "你", "他", "她", "它", "把", "被"])
+    private static let pronouns: Set<Character> = ["我", "你", "他", "她", "它"]
+    private static let noJoinFirst: Set<Character> = leadingAdverbs.union(pronouns).union(["的", "得", "地", "了", "把", "被"])
     private static let noJoinSecond: Set<Character> = ["的", "得", "地", "了", "不"]
 
     /// AB|C → A|BC when A is an adverb, BC is a dictionary word and C on its own is not
@@ -215,10 +216,14 @@ package extension Segmenter {
         return out
     }
 
-    /// A|BC|D → A|BCD when the tokenizer cut a longer word's first character onto the token
-    /// before it: in 北美洲主要有加拿大和美国 it gives 有加|拿|大, which should be 有|加拿大. BCD
-    /// must be a dictionary word of 3+ characters ending on a token boundary, and A a word
-    /// or a single character.
+    /// A|BC|D → A|BCD: a dictionary word of 3+ characters starts inside a token and ends on a
+    /// token boundary, so the token is cut there. The tokenizer reads context a dictionary match
+    /// can't, so its cut stands unless one of two things says it went wrong:
+    ///   - what follows the token is lone characters, and with its tail they make a name. The
+    ///     tokenizer didn't know the name: 有加|拿|大 → 有|加拿大 (issue #5).
+    ///   - the token is a pronoun glued onto the next character: 我等|一下 → 我|等一下.
+    /// Any longer word used to do. That broke more than it fixed: 还有|一些 → 还|有一些,
+    /// 没有|编制 → 没|有编制, 弹性|工作|制 → 弹|性工作|制.
     private static func resplitStraddled(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
         var out = pieces
         if noResplit { return out }
@@ -227,19 +232,25 @@ package extension Segmenter {
             let p = out[i].range
             var done = false
             if p.count >= 2 {
-                // The last token a word that starts inside `p` could end on: joined on, and in reach.
+                let pronoun = pronouns.contains(passage[p.lowerBound])
+                // The last token a word that starts inside `p` could end on: joined on, in reach,
+                // and a lone character unless `p` starts with a pronoun.
                 var last = i
                 while last + 1 < out.count, out[last + 1].range.lowerBound == out[last].range.upperBound,
-                      out[last + 1].range.upperBound - p.lowerBound - 1 <= dict.maxWordLength { last += 1 }
+                      out[last + 1].range.upperBound - p.lowerBound - 1 <= dict.maxWordLength,
+                      pronoun || out[last + 1].range.count == 1 { last += 1 }
                 for cut in (p.lowerBound + 1)..<p.upperBound where !done {
                     let head = p.lowerBound..<cut
                     guard head.count == 1 || dict.contains(String(passage[head])) else { continue }
+                    let glued = pronoun && head.count == 1
                     // The longest word from `cut` that ends where a later token ends.
                     var j = last
                     while j > i && !done {
                         let word = cut..<out[j].range.upperBound
                         if word.count >= 3, word.count <= dict.maxWordLength, word.allSatisfy({ isCJK(passage[$0]) }),
-                           dict.contains(String(passage[word])) {
+                           dict.contains(String(passage[word])),
+                           glued || ((i + 1...j).allSatisfy { out[$0].range.count == 1 }
+                                     && dict.entries(for: String(passage[word])).allSatisfy(\.isProperNoun)) {
                             out.replaceSubrange(i...j, with: [Cut(range: head, by: .resplit), Cut(range: word, by: .resplit)])
                             done = true
                         }
