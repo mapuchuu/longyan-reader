@@ -13,12 +13,19 @@ import Observation
 //   {"event":"failed", "message":"…"}                 it couldn't be
 //   {"event":"card", "id":N, "card":{…}}              a card's contents, again on every change
 //   {"event":"hint", "id":N, "message":"…"}           no card for that selection, and why
-//   {"event":"model", "model":"…"}                    "ready", "unloadable" (the file won't load),
-//                                                     "no-memory", "too-slow" (this PC is too slow for
-//                                                     it, so it isn't loaded), "needs-arm64" (the same,
-//                                                     on an ARM PC running the x64 app), or why the model can't
-//                                                     pick: after ly_refresh, and whenever a load fails
-//                                                     or recovers
+//   {"event":"model", "model":"…"}                    the model's fact in one word (AppStatus.Model's
+//                                                     code): "ready", "missing" (not downloaded),
+//                                                     "unloadable" (the file won't load), "no-memory",
+//                                                     "too-slow" (this PC is too slow for it, so it isn't
+//                                                     loaded), "needs-arm64" (the same, on an ARM PC
+//                                                     running the x64 app): after ly_refresh, and
+//                                                     whenever a load fails or recovers
+//   {"event":"status", "headline":"…", "sentence":"…", …}   the app's state as one value (AppStatus's
+//                                                     JSON): what the dictionary, the model, its download
+//                                                     and the shortcut are doing, the one thing worth
+//                                                     telling the reader ("headline") and the sentence
+//                                                     for it, which is left out when all is well. After
+//                                                     "ready" or "failed", and whenever it changes.
 //
 // Text offsets are UTF-16 code units, as C# strings count them.
 
@@ -46,6 +53,8 @@ private func onMain(_ body: @escaping @MainActor () -> Void) { Task { @MainActor
 }
 /// Cards built by `ly_fixture`, which never ask the model.
 @MainActor private var fixtures: Set<Int64> = []
+/// What the app's downloader is doing, as it last said (`ly_status_download`).
+@MainActor private var download = AppStatus.Download.idle
 
 @MainActor private func send(_ object: [String: Any]) {
     guard let callback, let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
@@ -68,7 +77,8 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
         // Only the app's own model file: not one another app put elsewhere on this computer.
         EmbeddedModel.pathOverride = modelPath ?? ""
         readAllowSlow()
-        LocalModel.problemChanged = { _ in onMain { send(["event": "model", "model": modelStatus()]) } }
+        LocalModel.problemChanged = { _ in onMain { send(["event": "model", "model": modelStatus()]); refreshStatus() } }
+        StatusCenter.shared.onChange = { sendStatus($0) }
         Task { @MainActor in
             let loaded = await Task.detached { () -> Result<CEDict, Error> in
                 let breaker = TaggerWordBreaker(weights: dir.appendingPathComponent("splitter.tsv"),
@@ -89,6 +99,11 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
                 startFailure = String(describing: e)
                 send(["event": "failed", "message": startFailure!])
             }
+            // The first status, sent whether or not it differs from the one at rest.
+            StatusCenter.shared.onChange = nil
+            refreshStatus()
+            StatusCenter.shared.onChange = { sendStatus($0) }
+            sendStatus(StatusCenter.shared.current)
         }
     }
 }
@@ -106,9 +121,66 @@ private func readAllowSlow() {
     #endif
 }
 
-@MainActor private func modelStatus() -> String {
-    if let p = LocalModel.problem { return p.rawValue }
-    return SenseChooser.canChoose ? "ready" : SenseChooser.noPickerReason
+/// The model's fact in one word, as the status has it (a download apart: the app knows that).
+@MainActor private func modelStatus() -> String { AppStatus.Model(.now(download: .idle)).code }
+
+// MARK: Status
+
+/// Works the app's status out again from what the core knows (the dictionary, the model) and
+/// what the app last said (its download, its shortcut). A change goes out as a "status" event.
+/// LONGYAN_STATUS=<state> shows that state whatever is true, as in the Mac app.
+@MainActor private func refreshStatus() {
+    var s = StatusCenter.shared.current
+    s.dictionary = dict.map { .ready(entries: $0.entryCount) } ?? (startFailure == nil ? .loading : .failed)
+    s.model = AppStatus.Model(.now(download: download))
+    if let name = AppStatus.forcedName, let forced = AppStatus.forced(name, on: s) { s = forced }
+    StatusCenter.shared.set(s)
+}
+
+@MainActor private func sendStatus(_ status: AppStatus) {
+    guard let data = try? JSONEncoder().encode(status),
+          var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+    object["event"] = "status"
+    send(object)
+}
+
+/// What the app's model download is doing: `state` is "idle", "downloading" (with `progress`,
+/// 0 to 1), "verifying" (checking the finished file) or "failed" (with `why`, a few plain
+/// words). The core doesn't download; the status's sentence and the cards' lines go by this.
+@_cdecl("ly_status_download")
+public func ly_status_download(_ state: UnsafePointer<CChar>, _ progress: Double, _ why: UnsafePointer<CChar>?) {
+    let state = String(cString: state), why = why.map { String(cString: $0) } ?? ""
+    onMain {
+        switch state {
+        case "downloading": download = .downloading(progress)
+        case "verifying": download = .verifying
+        case "failed": download = .failed(why)
+        default: download = .idle
+        }
+        refreshStatus()
+    }
+}
+
+/// The status's sentence for a state by name, handed to `cb` before this returns ("" for a
+/// name that isn't a state, or one with nothing to say). `state` is a headline's word, with a
+/// detail after a colon where it has one (AppStatus.forced): "too-slow",
+/// "shortcut-taken:Ctrl+Alt+L", "downloading:0.42". The same words a "status" event carries,
+/// for a window that words one state whatever the headline is. Reads no shared state: any
+/// thread, before ly_start too.
+@_cdecl("ly_status_sentence")
+public func ly_status_sentence(_ state: UnsafePointer<CChar>, _ cb: LyCallback) {
+    (AppStatus.forced(String(cString: state))?.sentence ?? "").withCString { cb($0) }
+}
+
+/// Whether the app's lookup shortcut is registered (`registered` 0: another app has it), and
+/// its keys as the app shows them ("Ctrl+Alt+L").
+@_cdecl("ly_status_shortcut")
+public func ly_status_shortcut(_ keys: UnsafePointer<CChar>, _ registered: Int32) {
+    let keys = String(cString: keys)
+    onMain {
+        StatusCenter.shared.set(shortcut: registered != 0 ? .ok(keys) : .taken(keys))
+        refreshStatus()
+    }
 }
 
 /// Starts loading the model, so a lookup that follows soon doesn't wait: call it when the
@@ -137,6 +209,7 @@ public func ly_refresh(_ model: UnsafePointer<CChar>?) {
         Task { @MainActor in
             _ = await LocalModel.isAvailable()
             send(["event": "model", "model": modelStatus()])
+            refreshStatus()
             if EmbeddedModel.modelPath != nil { LocalModel.warmUp() }
         }
     }
@@ -513,6 +586,8 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
                             headed: showReading && (listed == nil || state.showAllSenses), word: word,
                             dimUnchosen: state.choice != nil),
         "alternatives": state.context.alternatives, "copy": word,
+        // What Listen says and its tooltip: a word with two readings is said in its word or clause.
+        "speech": ["text": state.speech.text, "help": state.speech.help],
     ]
     if let c = state.choice { card["meaning"] = c.meaningHere }
     if let s = (state.phase == .chosen ? state.kindLine : nil) ?? status(state.phase, viaTranslation: state.choice?.viaTranslation == true) { card["status"] = s }
@@ -527,7 +602,8 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 }
 
 @MainActor private func phraseCard(_ state: PhraseState) -> [String: Any] {
-    var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text]
+    var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text,
+                               "speech": ["text": state.selection.text, "help": "Listen"]]
     if let t = state.translation { card["translation"] = t }
     else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
     if let line = state.kindLine { card["status"] = line }

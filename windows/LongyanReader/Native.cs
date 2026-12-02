@@ -66,6 +66,14 @@ static class Bridge
     public static extern void ly_count(byte[] name);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_trace_clear();
+    // The app's status (AppStatus in the core): what only the app knows goes in, and the
+    // sentence for a state by name comes back through `cb` before the call returns.
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_status_download(byte[] state, double progress, byte[]? why);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_status_shortcut(byte[] keys, int registered);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_status_sentence(byte[] state, Callback cb);
 
     /// NUL-terminated UTF-8, as the bridge reads strings.
     public static byte[] Utf8(string s)

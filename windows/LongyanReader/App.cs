@@ -14,8 +14,9 @@ namespace Longyan;
 static class Program
 {
     static Forms.NotifyIcon? tray;
-    static Forms.ToolStripMenuItem? modelItem;
+    static Forms.ToolStripMenuItem? modelItem, statusLine;
     static string modelStatus = "";
+    static string statusHeadline = "", statusSentence = "";
     static bool lastRunEndedBadly, reportOffered, exiting, modelVerified;
     static string? toldAbout;
     static bool welcomedNow;
@@ -188,6 +189,11 @@ static class Program
     /// The model's state from the core, for Settings and the welcome window.
     public static string ModelStatus => modelStatus;
 
+    /// The core's sentence for a window's own status line: not when it is about the model (the
+    /// windows' model card says that), nor for the second the dictionary takes to load. "" for
+    /// nothing to say.
+    public static string WindowSentence => statusHeadline is "shortcut-taken" or "dictionary-failed" or "unreadable-app" ? statusSentence : "";
+
     static void Start()
     {
         var core = Core.Shared;
@@ -210,6 +216,8 @@ static class Program
             else if (Shortcut.Registered) Balloon($"Longyan Reader is ready. Select Chinese text in any app and press {Shortcut.Name}.");
         };
         core.ModelChanged += ModelChanged;
+        // The app's state as the core words it: the tray's top line, and the windows' lines.
+        core.StatusChanged += (headline, sentence) => { statusHeadline = headline; statusSentence = sentence; UpdateMenu(); };
         // Outside the core's callback, so the message box's loop doesn't run the core's queue inside its own drain.
         core.Failed += message => Application.Current.Dispatcher.BeginInvoke(() => MessageBox.Show(
             "Longyan Reader couldn't load its dictionary, so it can't show cards (" + message + ").\n\n" +
@@ -236,6 +244,11 @@ static class Program
         LoginItem.Refresh();
         Updates.Start();
         Shortcut.Start(LookUp, (text, pick) => { Balloon(text, pick ? ShortcutWindow.Open : null); if (pick) ShortcutWindow.Open(); });
+        // The core's status is told what only the app knows: whether the shortcut took, and
+        // what the download is doing.
+        Shortcut.Changed += TellShortcut;
+        TellShortcut();
+        ModelDownload.Changed += TellDownload;
         Chip.Clicked = EyeClicked;
         Chip.Start();
         AccessibilityWake.Start();
@@ -248,6 +261,16 @@ static class Program
                 + (ModelDownload.Running ? " The reading model keeps downloading." : ""));
         };
         if (!Settings.WelcomeShown && !lastRunEndedBadly) { welcomedNow = true; WelcomeWindow.Open(); }
+    }
+
+    static void TellShortcut() => Bridge.ly_status_shortcut(Bridge.Utf8(Shortcut.Name), Shortcut.Registered ? 1 : 0);
+
+    /// In whole percents, so the status changes a hundred times in a download, not with every piece.
+    static void TellDownload()
+    {
+        var error = ModelDownload.LastError;
+        var state = ModelDownload.Checking ? "verifying" : ModelDownload.Running ? "downloading" : error != null && error != "stopped" ? "failed" : "idle";
+        Bridge.ly_status_download(Bridge.Utf8(state), Math.Round(ModelDownload.Progress, 2), error != null ? Bridge.Utf8(error) : null);
     }
 
     /// The eye: the selection read when it appeared, else copy it now (the eye never took the
@@ -305,12 +328,15 @@ static class Program
         Present(how == "point" ? selected : selected with { Trigger = "hotkey" });
     }
 
-    /// The icon's menu, kept short as Windows tray menus are: how to look up, the reading
-    /// model when it needs something, then Settings, Check for Updates, Report a problem and Exit. A double-click
-    /// on the icon opens Settings.
+    /// The icon's menu, kept short as Windows tray menus are: what's wrong when something is
+    /// (the core's sentence, as the Mac menu's top line), how to look up, the reading model
+    /// when something can be done about it, then Settings, Check for Updates, Report a problem
+    /// and Exit. A double-click on the icon opens Settings.
     static void MakeTray()
     {
         var menu = new Forms.ContextMenuStrip();
+        statusLine = new Forms.ToolStripMenuItem(statusSentence) { Enabled = false, Visible = statusSentence.Length > 0 };
+        menu.Items.Add(statusLine);
         // Clicking here would take the focus from the app with the selection, so the menu only says how.
         var hint = new Forms.ToolStripMenuItem { Enabled = false };
         void Hint() => hint.Text = Shortcut.Registered ? $"Select Chinese text or point at a word, then press {Shortcut.Name}" : "Select Chinese text, then click the eye";
@@ -410,23 +436,25 @@ static class Program
         });
     }
 
-    /// The tray's model line, shown only when the model needs something or is downloading;
-    /// Settings and the welcome window show the rest.
+    /// The tray's top line says how things are, in the core's sentence, and is there only
+    /// when something is wrong or under way. The model's line under it is what can be done:
+    /// download it, download it again, or stop the download. Settings and the welcome window
+    /// show the rest.
     static void UpdateMenu()
     {
         SettingsWindow.Refresh();
         WelcomeWindow.Refresh();
+        UpdateTray();
+    }
+
+    static void UpdateTray()
+    {
+        if (statusLine != null) { statusLine.Text = statusSentence; statusLine.Visible = statusSentence.Length > 0; }
         if (modelItem == null) return;
-        var running = ModelDownload.Running || ModelDownload.Checking;
-        modelItem.Text = running ? modelItem.Text
-            : modelStatus == "ready" ? "Reading model: ready"
-            : modelStatus == "too-slow" ? "Reading model: this PC is too slow for it"
-            : modelStatus == "needs-arm64" ? "Reading model: this PC needs the ARM version of Longyan Reader"
-            : modelStatus == "no-memory" ? "Reading model: not enough free memory, trying again soon"
-            : modelStatus == "unloadable" || ModelDownload.IsDownloaded ? "Reading model: couldn't load it (click to download it again)"
+        modelItem.Text = ModelDownload.Running ? "Stop the download"
+            : modelStatus == "unloadable" || ModelDownload.IsDownloaded ? "Download the reading model again…"
             : $"Download reading model ({ModelDownload.Size / 1_000_000_000.0:0.0} GB)…";
-        modelItem.Enabled = ModelDownload.Running || (!ModelDownload.Checking && modelStatus is not ("ready" or "no-memory" or "too-slow" or "needs-arm64"));
-        modelItem.Visible = running || (modelStatus.Length > 0 && modelStatus != "ready");
+        modelItem.Visible = ModelDownload.Running || (!ModelDownload.Checking && modelStatus.Length > 0 && modelStatus is not ("ready" or "no-memory" or "too-slow" or "needs-arm64"));
     }
 
     /// The tray's model line: download, or stop the download.
@@ -448,7 +476,7 @@ static class Program
         if (ModelDownload.IsDownloaded)
         {
             // A file that didn't load may still be the right one: check it before 2.7 GB again.
-            if (modelItem != null) { modelItem.Text = "Checking the reading model…"; modelItem.Enabled = false; }
+            // (The tray's top line says it is being checked.)
             bool good;
             try { good = await ModelDownload.Verify(); } catch (Exception e) { Diagnostics.Write("couldn't check the model file: " + e.Message); good = false; }
             Diagnostics.Write("the model file is " + (good ? "the right one" : "damaged"));
@@ -461,11 +489,11 @@ static class Program
                 return;
             }
         }
-        void Progress() { if (modelItem != null && ModelDownload.Running) modelItem.Text = $"Downloading the reading model: {ModelDownload.Progress:P0} (click to stop)"; }
-        ModelDownload.Changed += Progress;
+        // The tray's top line shows how far it is; its model line stops it.
+        ModelDownload.Changed += UpdateTray;
         UpdateMenu();
         var error = await ModelDownload.Run();
-        ModelDownload.Changed -= Progress;
+        ModelDownload.Changed -= UpdateTray;
         if (error == null) { toldAbout = null; modelVerified = false; Core.Shared.RefreshModel(); if (!WelcomeWindow.IsOpen) Balloon("The reading model is ready."); }
         else if (error != "stopped" && !WelcomeWindow.IsOpen) Balloon("The reading model didn't download: " + error);
         UpdateMenu();

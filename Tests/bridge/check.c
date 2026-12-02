@@ -6,7 +6,8 @@
 // word card's meaning N). A fifth column is how the text was read, as ly_lookup2's origin
 // ({"source":"clipboard"}); without one it was read from the focused element. CHECK_FIRST=1
 // prints each lookup's first card instead: the card as it opens, before the model answers.
-// The first line out is the names of an origin's sources and misses (ly_read_names).
+// The first line out is the names of an origin's sources and misses (ly_read_names), the
+// second the last "status" event (the app's state and its sentence).
 #include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,7 +25,7 @@ void ly_read_names(void (*cb)(const char *));
 static char *passages[MAX], *origins[MAX];
 static int starts[MAX], ends[MAX], expands[MAX], count, expanded;
 static int64_t ids[MAX];
-static char *last[MAX];
+static char *last[MAX], *status;
 static int64_t events, seen;
 static int first;
 
@@ -53,6 +54,7 @@ static void quiet(void *ctx) {
     // First the names an origin's sources and misses go by, which the Windows check prints
     // from its own list (windows/LongyanReader/Native.cs, ReadNames).
     ly_read_names(names);
+    printf("%s\n", status ? status : "{\"missing\":true}");
     for (int i = 0; i < count; i++) printf("%s\n", last[i] ? last[i] : "{\"missing\":true}");
     exit(0);
 }
@@ -66,6 +68,7 @@ static void callback(const char *json) {
     events++;
     if (strstr(json, "\"event\":\"ready\"")) { fprintf(stderr, "%s\n", json); dispatch_async_f(dispatch_get_main_queue(), NULL, lookups); return; }
     if (strstr(json, "\"event\":\"failed\"")) { fprintf(stderr, "%s\n", json); exit(1); }
+    if (strstr(json, "\"event\":\"status\"")) { free(status); status = strdup(json); return; }
     int i = indexOf(json);
     if (i < 0) return;
     if (first && last[i]) return;

@@ -17,6 +17,9 @@ sealed class Core
     public event Action<string>? Ready;        // the model's status: "ready", or why not
     public event Action<string>? Failed;
     public event Action<string>? ModelChanged;
+    /// The app's state from the core ("status" events): its headline's word ("ready",
+    /// "model-missing", "shortcut-taken", …) and the sentence for it, "" when all is well.
+    public event Action<string, string>? StatusChanged;
     readonly Dictionary<long, Action<JsonObject>> cardHandlers = new();
     readonly Dictionary<long, Action<string>> hintHandlers = new();
     /// The core has answered: the dictionary loaded, or it failed (then `StartError` says why,
@@ -170,6 +173,9 @@ sealed class Core
                 Diagnostics.Write($"reading model: {e["model"]}");
                 ModelChanged?.Invoke((string?)e["model"] ?? "");
                 break;
+            case "status":
+                StatusChanged?.Invoke((string?)e["headline"] ?? "", (string?)e["sentence"] ?? "");
+                break;
             case "gpu":
                 Gpu.OnEvent(e);
                 break;
@@ -230,6 +236,17 @@ sealed class Core
     }
 
     public void RefreshModel() { Busy(); Bridge.ly_refresh(Bridge.Utf8(ModelPath)); }
+
+    /// The core's sentence for a state by name ("too-slow", "shortcut-taken:Ctrl+Alt+L"): the
+    /// words a status event carries for it, so a window that words one state says it as the
+    /// tray does, and as the Mac does. "" for a name the core doesn't have.
+    public static string Sentence(string state)
+    {
+        var said = "";
+        try { Bridge.ly_status_sentence(Bridge.Utf8(state), p => said = Bridge.FromUtf8(p)); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        return said;
+    }
 
     /// Quitting: frees the model on another thread, waiting at most `timeout` (a first load can't
     /// be stopped part way). True when it finished.
