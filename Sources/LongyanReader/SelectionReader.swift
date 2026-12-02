@@ -233,10 +233,21 @@ enum SelectionReader {
         var found: Selection?
         // The focus already rules text out (a list of files, a row, a control, a window:
         // `EyePolicy.ruledOut`): no source is asked, so a drag in Finder costs the few calls
-        // that found the focus, and the miss isn't one a second pass could change.
-        let ruledOut = EyePolicy.ruledOut(byFocus: ax.focusedRole)
-        if ruledOut { note("the focus is no text: nothing asked"); ax.passed(.focused, .notText) }
-        for source in ruledOut ? [] : selectionSources(ax) {
+        // that found the focus, and the miss isn't one a second pass could change. Except in a
+        // web page, where a click focuses the nearest list, row or button around the text
+        // (chat apps' message rows): there the page's selection is still read.
+        var sources = selectionSources(ax)
+        if EyePolicy.ruledOut(byFocus: ax.focusedRole) {
+            if let focused = ax.focused, inWebPage(focused, ax) {
+                note("the focus is no text, in a web page: only the page's selection asked")
+                sources = [WebSource()]
+            } else {
+                note("the focus is no text: nothing asked")
+                ax.passed(.focused, .notText)
+                sources = []
+            }
+        }
+        for source in sources {
             // An app that isn't answering is asked nothing more. With the budget spent, only the
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
@@ -301,9 +312,10 @@ enum SelectionReader {
     /// app or nothing. The shortcut then goes on with the first; the eye gets `superseded`,
     /// since the selection it would sit by is one the user has left.
     ///
-    /// Where a second pass after the same misses has twice given nothing more (an app that
-    /// never gives the text around a range, Notes with no focused element), it isn't waited
-    /// for again while that app runs.
+    /// Where a second pass has twice given nothing more than the selected text alone (an app
+    /// that never gives the text around a range), it isn't waited for again in that app until
+    /// the app comes forward again or five minutes pass. A pass that found nothing teaches
+    /// nothing: a drag that selected nothing looks the same as a selection read too early.
     ///
     /// `moved`, `front` and `pass` are the read check's way in: it says itself whether the user
     /// acted and which app is in front, and makes its passes off the main thread.
@@ -315,8 +327,9 @@ enum SelectionReader {
         let app = q.app ?? front()
         let first = await pass(q)
         guard first.worthAnotherPass(for: q.trigger) else { return first }
-        let key = app.map { "\($0.processIdentifier) " + first.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ") }
-        if let key, (noBetter[key] ?? 0) >= 2 {
+        let key = first.richness == 1 ? app.map { "\($0.processIdentifier) " + first.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ") } : nil
+        let seen = key.flatMap { noBetter[$0] }.flatMap { Date().timeIntervalSince($0.at) < noBetterKept ? $0.count : nil } ?? 0
+        if seen >= 2 {
             note("no second pass: twice it gave nothing more here")
             return first
         }
@@ -335,13 +348,20 @@ enum SelectionReader {
         trace = firstNotes + ["second pass"] + trace
         if let key {
             if noBetter.count > 100 { noBetter = [:] }
-            noBetter[key] = second.richness > first.richness ? nil : (noBetter[key] ?? 0) + 1
+            noBetter[key] = second.richness > first.richness ? nil : (seen + 1, Date())
         }
         return first.followed(by: second)
     }
 
-    /// Second passes that gave nothing more, by the app's process and the first pass's steps.
-    @MainActor private static var noBetter: [String: Int] = [:]
+    /// Second passes that gave nothing more than the selected text alone, by the app's process
+    /// and the first pass's steps: how many, and when the last was.
+    @MainActor private static var noBetter: [String: (count: Int, at: Date)] = [:]
+    static let noBetterKept: TimeInterval = 300
+    /// The app came forward: its second passes are tried again.
+    @MainActor static func appCameForward(_ app: NSRunningApplication) {
+        let prefix = "\(app.processIdentifier) "
+        noBetter = noBetter.filter { !$0.key.hasPrefix(prefix) }
+    }
 
     // MARK: The eye over a selection no source could read
 
@@ -449,6 +469,27 @@ enum SelectionReader {
             return .next(miss == .noSelection ? webMiss : miss)
         }
     }
+
+    /// The page's selection alone, from a focus that is no text itself (a list or a row in a
+    /// web page): `FocusedSource` without the element's own range, which such an element has none of.
+    private struct WebSource: TextSource {
+        let id = ReadOrigin.Source.focused
+        func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
+            guard let focused = ax.focused else { return .next(ax.noFocus) }
+            return webSelection(focused, ax)
+        }
+    }
+
+    /// Whether a focus that rules text out sits in a web page. Free in a browser or a Chromium
+    /// app (by the bundle: there the selection may be several parents up); elsewhere one call,
+    /// since WebKit's elements answer for the page's selection themselves and a native list
+    /// (Finder's) has no such attribute.
+    private static func inWebPage(_ focused: AXUIElement, _ ax: AXSession) -> Bool {
+        if ax.chromium || webKitBrowsers.contains(ax.appID ?? "") { return true }
+        let marker: CFTypeRef? = attribute(focused, "AXSelectedTextMarkerRange")
+        return marker != nil
+    }
+    static let webKitBrowsers: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.kagimacOS"]
 
     /// Preview: the selected text found again in the PDF's own text. Only asked in Preview.
     /// (3e: the page and the match under the point, not the first of each.)
@@ -691,10 +732,17 @@ enum SelectionReader {
         guard let selected = ax.selectedText else {
             // With nothing selected Preview says nothing about a selection at all; its pages
             // say which holds one. Pages, and none with a selection: nothing is selected (else
-            // the eye would show over the page's text, for a click that copies nothing).
+            // the eye would show over the page's text, for a click that copies nothing). But
+            // only where every page in view has text of its own: on a scanned page Live Text
+            // can hold a selection that is not the PDF's, which no page reports. There nothing
+            // says that nothing is selected, and the read goes on as before this rule.
             let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
-            let pages = visible.filter { (attribute($0, "AXPageIndex") as Int?) != nil }
-            if !pages.isEmpty, !pages.contains(where: { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }) {
+            let pages = visible.compactMap { page in (attribute(page, "AXPageIndex") as Int?).map { (page, $0) } }
+            if !pages.isEmpty, !pages.contains(where: { (attribute($0.0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }) {
+                guard let doc = document(container), pages.allSatisfy({ hasText(doc, page: $0.1) }) else {
+                    note("pdf: no page has a selection, but a page in view has no text (Live Text?)")
+                    return .next(.noSelection)
+                }
                 note("pdf: no page has a selection")
                 return .next(.emptySelection)
             }
@@ -703,9 +751,7 @@ enum SelectionReader {
         if selected.isEmpty { return .next(.emptySelection) }
         // No Chinese selected: no card, so the file isn't opened for its sentence.
         guard selected.contains(where: isCJK) else { note("pdf: no Chinese selected"); return .next(.notText) }
-        guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
-              let path: String = attribute(window, kAXDocumentAttribute),
-              let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return .next(.noDocument) }
+        guard let doc = document(container) else { return .next(.noDocument) }
 
         // The page holding the selection (visible pages first).
         let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
@@ -713,13 +759,6 @@ enum SelectionReader {
         let page = all.first { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
         guard let page, let index: Int = attribute(page, "AXPageIndex") else { note("pdf: no page with the selection"); return .next(.notFound) }
 
-        let doc: PDFDocument
-        if let cached = cachedPDF, cached.url == url { doc = cached.doc }
-        else {
-            guard let d = PDFDocument(url: url) else { note("pdf: couldn't open the file"); return .next(.noDocument) }
-            doc = d
-            cachedPDF = (url, d)
-        }
         guard let pageText = doc.page(at: index)?.string else { note("pdf: page \(index) has no text"); return .next(.notFound) }
         let text = Passages.joinLines(pageText)
         guard let found = Passages.find(selected, in: Array(text)) else { note("pdf: selection not found on page \(index)"); return .next(.notFound) }
@@ -730,6 +769,27 @@ enum SelectionReader {
         note("pdf: page \(index), \(found.count) chars selected")
         return .found(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
                                 bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: ax.app?.localizedName)))
+    }
+
+    /// The PDF open in the view's window, from the window's document path; the last one is kept.
+    private static func document(_ container: AXUIElement) -> PDFDocument? {
+        guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
+              let path: String = attribute(window, kAXDocumentAttribute),
+              let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return nil }
+        if let cached = cachedPDF, cached.url == url { return cached.doc }
+        guard let d = PDFDocument(url: url) else { note("pdf: couldn't open the file"); return nil }
+        cachedPDF = (url, d)
+        pagesWithText = [:]
+        return d
+    }
+
+    /// Whether a page of the kept PDF has text of its own (a scanned page has none), asked once a page.
+    private static var pagesWithText: [Int: Bool] = [:]
+    private static func hasText(_ doc: PDFDocument, page index: Int) -> Bool {
+        if let known = pagesWithText[index] { return known }
+        let has = doc.page(at: index)?.string.map { $0.contains { !$0.isWhitespace } } ?? false
+        pagesWithText[index] = has
+        return has
     }
 
     // MARK: Copy fallback (only on an explicit click or hotkey)

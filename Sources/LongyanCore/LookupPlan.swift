@@ -27,7 +27,7 @@ package enum LookupPlan {
     package static var maxSelection: Int { ModelPolicy.current.selectionLimit }
 
     package static func make(_ read: Selection, dict: CEDict) -> LookupPlan {
-        let clean = cleaned(read)
+        let clean = cleaned(read, dict: dict)
         if clean.isPointed {
             guard let context = Segmenter.word(at: clean.range.lowerBound, in: clean.passage, dict: dict) else { return .refused(.noWordHere) }
             return .word(context, origin: clean.origin)
@@ -42,16 +42,19 @@ package enum LookupPlan {
     package static func worth(_ read: Selection) -> Refusal? { refusal(cleaned(read)) }
 
     /// The selection as `make` looks at it: the text cleaned (`TextNormalizer`) and the range
-    /// on the same characters. This is the only call of the normaliser.
+    /// on the same characters. This is the only call of the normaliser. Pinyin over the
+    /// characters is taken out only with the dictionary to read them by (`make` has it; the
+    /// eye's `worth` may come before it is loaded).
     ///
     /// One read is asked about several times (the eye's click: is it Chinese, the trace, the
     /// plan), so the last text cleaned is kept and the same text isn't cleaned again. The same
     /// read's passage is the same array, which compares at once.
-    package static func cleaned(_ read: Selection) -> Selection {
+    package static func cleaned(_ read: Selection, dict: CEDict? = nil) -> Selection {
         let text = lastClean.withLock { last -> CleanText in
-            if let last, last.passage == read.passage, last.range == read.range, last.source == read.origin.source { return last.text }
-            let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
-            last = (read.passage, read.range, read.origin.source, text)
+            if let last, last.passage == read.passage, last.range == read.range, last.source == read.origin.source,
+               last.readings == (dict != nil) { return last.text }
+            let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source, readings: dict?.readings(of:))
+            last = (read.passage, read.range, read.origin.source, dict != nil, text)
             return text
         }
         var origin = read.origin
@@ -75,7 +78,7 @@ package enum LookupPlan {
     }
 
     /// The last text `cleaned` cleaned: what it was given, and what came of it.
-    private static let lastClean = Locked<(passage: [Character], range: Range<Int>, source: ReadOrigin.Source, text: CleanText)?>(nil)
+    private static let lastClean = Locked<(passage: [Character], range: Range<Int>, source: ReadOrigin.Source, readings: Bool, text: CleanText)?>(nil)
 
     private static func refusal(_ clean: Selection) -> Refusal? {
         guard clean.hasChinese else { return .noChinese }

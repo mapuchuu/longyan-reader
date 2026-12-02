@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import LongyanCore
+import PDFKit
 import WebKit
 
 /// The readers' test (`LongyanReader --read-check`, scripts/read-check.sh). This process puts
@@ -35,6 +36,8 @@ enum ReadCheck {
     <p id=r><ruby>你<rt>nǐ</rt></ruby><ruby>好<rt>hǎo</rt></ruby>世界真大。</p>
     <input id=i value="我想喝咖啡再走" style="font-size:18px">
     <div id=v style="writing-mode:vertical-rl;height:120px">竖排的文字也能读吗我们试试看。</div>
+    <div id=g role=list tabindex=-1 aria-label=msgs><div id=gi role=listitem>他靠关系找到了工作。</div></div>
+    <div id=rw role=row tabindex=-1><span id=rwt>我们明天一起去公园散步。</span></div>
     <p id=w>这是一个很长的句子，它会在窄窄的栏里换行，所以选中的词可能正好跨在两行之间，看看位置对不对。</p>
     </body></html>
     """
@@ -204,6 +207,16 @@ enum ReadCheck {
             // nothing, since WebKit's paragraph is already the block.
             await js(cases[1].1)
             await read("web, read as Chromium is: a word in the text after the bold", from: area, appID: "org.chromium.Chromium")
+            // Chat and mail pages focus the list or row around a message on a click (review 30
+            // N1): a role that rules text out, and the page's selection is still read through it.
+            for (id, inner, role) in [("g", "gi", "AXList"), ("rw", "rwt", "AXRow")] {
+                await js("document.getElementById('\(id)').focus();" + range + "var t=document.getElementById('\(inner)').firstChild;r.setStart(t,2);r.setEnd(t,4);s.addRange(r)")
+                if let e = await find(role, identifier: id) {
+                    await read("web: the focus on a \(role), a word selected inside it (the eye)", from: e)
+                    await read("web: the same, by the shortcut", from: e, trigger: .hotkey)
+                } else { out.append("== web: no \(role)") }
+                await read("web: the same, the app's own focus (never reaches the page here)")
+            }
             await js("getSelection().removeAllRanges();var i=document.getElementById('i');i.focus();i.setSelectionRange(3,5)")
             if let field = await find(kAXTextFieldRole) { await read("web: in a text field", from: field) } else { out.append("== web: in a text field: not found") }
         } else {
@@ -263,6 +276,17 @@ enum ReadCheck {
         // page's text (the policy's "Preview with a PDF: text on the page" case).
         if let e = await find(kAXGroupRole, identifier: "pdf-none") {
             await read("stand-in: Preview's PDF view with nothing selected: no eye", from: e, appID: "com.apple.Preview")
+            // A scanned PDF: its pages have no text, and a selection made on them with Live
+            // Text is no page's (review 30, N5). Nothing there says nothing is selected.
+            let scanned = FileManager.default.temporaryDirectory.appendingPathComponent("longyan-read-check-scanned-\(getpid()).pdf")
+            let picture = NSImage(size: NSSize(width: 200, height: 100), flipped: false) { r in NSColor.white.setFill(); r.fill(); return true }
+            let doc = PDFDocument()
+            if let page = PDFPage(image: picture) { doc.insert(page, at: 0) }
+            if doc.write(to: scanned) {
+                window.representedURL = scanned
+                await read("stand-in: Preview's PDF view of a scanned page, no page with a selection: as before the rule (Live Text may hold one)", from: e, appID: "com.apple.Preview")
+            } else { out.append("== stand-in: no scanned PDF") }
+            try? FileManager.default.removeItem(at: scanned)
         } else { out.append("== stand-in: no empty PDF view") }
         window.representedURL = nil
 
@@ -308,6 +332,15 @@ enum ReadCheck {
         if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.lateSelection.rawValue) {
             standIns[StandIn.Kind.lateSelection.rawValue]?.arm()
             await read("retry: nothing selected yet, by the shortcut: no second pass (it reads the word under the pointer)", from: e, trigger: .hotkey, retrying: true)
+            // Drags that select nothing (moving a window by its content, a scroll bar) are
+            // not "no better twice": the next slow selection still gets its second pass
+            // (review 30, N4).
+            for n in 1...2 {
+                standIns[StandIn.Kind.lateSelection.rawValue]?.arm(for: 1)
+                await read("retry: a drag that selects nothing, \(n) of 2", from: e, retrying: true)
+            }
+            standIns[StandIn.Kind.lateSelection.rawValue]?.arm()
+            await read("retry: after them, a selection the app is slow to set: the eye still looks again", from: e, retrying: true)
         }
 
         // The budget: a text element twenty levels down costs forty calls to reach. Nothing
@@ -329,6 +362,8 @@ enum ReadCheck {
         if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.rangeNoString.rawValue) {
             await read("retry: no better a second time in the same app", from: e, retrying: true)
             await read("retry: no better twice: one pass now", from: e, retrying: true)
+            SelectionReader.appCameForward(NSRunningApplication.current)
+            await read("retry: the app came forward again: a second pass again", from: e, retrying: true)
         } else { out.append("== retry: no rangeNoString element") }
 
         window.orderOut(nil)
@@ -439,7 +474,7 @@ enum ReadCheck {
             let e = queue.removeFirst()
             seen += 1
             if (SelectionReader.attribute(e, kAXRoleAttribute) as String?) == role,
-               identifier == nil || (SelectionReader.attribute(e, "AXIdentifier") as String?) == identifier { return e }
+               identifier == nil || ((SelectionReader.attribute(e, "AXIdentifier") as String?) == identifier || (SelectionReader.attribute(e, "AXDOMIdentifier") as String?) == identifier) { return e }
             queue += (SelectionReader.attribute(e, kAXChildrenAttribute) as [AXUIElement]?) ?? []
         }
         return nil
@@ -495,10 +530,12 @@ private final class StandIn: NSView {
     let text = "他靠关系找到了工作。" as NSString
     /// Questions since `arm()`: the two kinds that fail once count them.
     private var asks = 0
-    func arm() { asks = 0; armed = Date() }
-    private var armed = Date.distantPast
+    /// `lateSelection`: nothing is selected for `seconds` from now (longer than both passes:
+    /// a drag that selected nothing).
+    func arm(for seconds: TimeInterval = 0.3) { asks = 0; armed = Date(); lateFor = seconds }
+    private var armed = Date.distantPast, lateFor: TimeInterval = 0.3
     /// `lateSelection`: the app hasn't set its selection yet.
-    private var early: Bool { kind == .lateSelection && Date().timeIntervalSince(armed) < 0.3 }
+    private var early: Bool { kind == .lateSelection && Date().timeIntervalSince(armed) < lateFor }
 
     init(kind: Kind, frame: NSRect) {
         self.kind = kind

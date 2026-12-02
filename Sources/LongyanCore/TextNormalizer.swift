@@ -54,7 +54,11 @@ package enum TextNormalizer {
     /// The rules run in order, each over what the one before kept. None of them tracks the
     /// selection: every kept character carries its index in the text as read, and the range is
     /// mapped once at the end (`map`). Text with nothing the rules look for comes back as it was.
-    package static func normalize(_ passage: [Character], range: Range<Int>, origin: ReadOrigin.Source) -> CleanText {
+    ///
+    /// `readings` gives a character's readings from the dictionary, for the ruby rule. Without
+    /// it no pinyin is removed.
+    package static func normalize(_ passage: [Character], range: Range<Int>, origin: ReadOrigin.Source,
+                                  readings: ((Character) -> [String])? = nil) -> CleanText {
         var text: [Kept] = passage.enumerated().map { ($0.element, $0.offset) }
         var cleaned: Cleaned = []
         /// Runs one rule; true when it changed the text. Every rule but the invisible one only
@@ -75,7 +79,7 @@ package enum TextNormalizer {
             var changed = run(.invisible, dropInvisible)
             changed = run(.unwrapped, unwrap) || changed
             changed = run(.spaced, closeUp) || changed
-            changed = run(.ruby, dropRuby) || changed
+            changed = run(.ruby) { dropRuby($0, readings: readings) } || changed
             if origin == .clipboard { _ = run(.citation, cutCitation) }
             if !changed || cleaned.subtracting([.unwrapped, .citation]).isEmpty { break }
         }
@@ -270,11 +274,6 @@ package enum TextNormalizer {
     /// The vowels pinyin marks with a tone, and the few consonants. A mark typed as its own
     /// code point after the vowel is the same character to Swift.
     private static let toneLetters: Set<Character> = Set("āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜńňǹḿĀÁǍÀĒÉĚÈŌÓǑÒ")
-    /// Syllables often written with no tone mark over a character: 的 de, 了 le, 们 men.
-    private static let neutralSyllables: Set<String> = [
-        "a", "ba", "bian", "bo", "bu", "de", "er", "ge", "guo", "la", "lai", "le", "li", "lou", "ma", "me", "men",
-        "mian", "na", "ne", "o", "qu", "shang", "shi", "tian", "tou", "wa", "xia", "ya", "yi", "yo", "zhe", "zhi", "zi",
-    ]
     /// A letter with a tone mark. Its first scalar is Latin, so the test asks the set only
     /// about Latin letters: hashing every Chinese character of a long text was most of the
     /// rule's time.
@@ -284,113 +283,125 @@ package enum TextNormalizer {
     }
     private static let opening: Set<Character> = ["(", "（"], closing: Set<Character> = [")", "）"]
 
+    /// Pinyin letters as the ruby rule compares them: small, without tone marks, ü (and the v
+    /// and u: typed for it) as u. Anything else (a tone number, a space, an apostrophe) is left out.
+    static func toneless(_ text: some Sequence<Character>) -> [Character] {
+        var out: [Character] = []
+        for c in text {
+            guard let base = c.lowercased().decomposedStringWithCanonicalMapping.unicodeScalars.first, base.isASCII else {
+                continue
+            }
+            let b = Character(base)
+            guard b.isLetter else { continue }
+            out.append(b == "v" ? "u" : b)
+        }
+        return out
+    }
+
     /// Pages and books for beginners put pinyin over the characters, and apps read it as text
     /// after each one (你nǐ好hǎo), or after each word (你好nǐhǎo), so no word is found. Ruby is
-    /// the reading of the characters it follows: a run of toned words whose syllables (toneless
-    /// ones too) are no more than the characters right before it goes, when the text has two
-    /// or more such runs: one alone may be a word someone wrote. A name or place written in
-    /// pinyin (Lǐ Míng, Chóngqìng, Hànyǔ) is content, not ruby: a capital that starts more than
-    /// one word stays, and a run with a capital counts only in text with two runs in small
-    /// letters. In text that has ruby, a syllable written without a mark (的de) goes too.
-    /// Pinyin in brackets right after a character, 字(zì), always goes.
-    static func dropRuby(_ text: [Kept]) -> [Kept] {
-        guard text.contains(where: { isToneLetter($0.c) }) else { return text }
+    /// the reading of the characters just before it, and that is the test: a run of pinyin
+    /// right after Chinese characters goes when its syllables, without tones, are the
+    /// dictionary's reading of those characters (`readings`). Pinyin that is content is not
+    /// the reading of what comes before it: a name or place (我叫Lǐ Míng, 去了Chóngqìng), a
+    /// pronunciation the sentence talks about (“妈”读mā), a word in another language (café).
+    /// A bare run has a tone mark in each word; in brackets right after a character, 字(zì), one
+    /// is enough. In text that has ruby, a syllable written without a mark (的de) goes too when
+    /// it is the reading. Without `readings` nothing goes.
+    static func dropRuby(_ text: [Kept], readings: ((Character) -> [String])?) -> [Kept] {
+        guard let readings, text.contains(where: { isToneLetter($0.c) }) else { return text }
         func at(_ i: Int) -> Character? { text.indices.contains(i) ? text[i].c : nil }
         func chinese(_ i: Int) -> Bool { at(i).map(isCJK) ?? false }
         func letter(_ i: Int) -> Bool {
             guard let c = at(i) else { return false }
             return (c.isASCII && c.isLetter) || c == "ü" || c == "Ü" || toneLetters.contains(c)
         }
-        /// The pinyin word starting at `i`: where it ends, and how many tone marks it has.
-        func word(_ i: Int) -> (end: Int, toned: Bool, marks: Int) {
-            var j = i, marks = 0
+        /// The pinyin word starting at `i`: where it ends, and whether it has a tone mark.
+        func word(_ i: Int) -> (end: Int, toned: Bool) {
+            var j = i, toned = false
             while letter(j) || (j > i && (at(j) == "'" || at(j) == "’") && letter(j + 1)) {
-                if let c = at(j), toneLetters.contains(c) { marks += 1 }
+                if let c = at(j), toneLetters.contains(c) { toned = true }
                 j += 1
             }
-            return (j, marks > 0, marks)
+            return (j, toned)
         }
-        /// Syllables in the word at `i..<end`: its groups of vowels (y and w are initials; an
-        /// apostrophe starts a syllable, as in Xī'ān), so jīntiān is two and wǒmen two.
-        func syllables(_ i: Int, _ end: Int) -> Int {
-            var count = 0, inVowels = false
-            for j in i..<end {
-                guard let c = at(j) else { break }
-                let vowel = toneLetters.contains(c) || "aeiouüAEIOUÜ".contains(c)
-                if vowel, !inVowels { count += 1 }
-                inVowels = vowel
+        /// Each character's readings, toneless, asked once.
+        var known: [Character: [[Character]]] = [:]
+        func read(_ c: Character) -> [[Character]] {
+            if let r = known[c] { return r }
+            var r = Set(readings(c).map { toneless($0) }.filter { !$0.isEmpty }).map { $0 }
+            if c == "儿" || c == "兒" { r.append(["r"]) }   // 哪儿 nǎr, 这儿 zhèr
+            known[c] = r
+            return r
+        }
+        /// Whether the letters of `i..<end` are the reading of the characters right before
+        /// `after` (`i`, or the bracket before it): from the last character back, each one's
+        /// reading (any of them) takes the letters before those already read, until all are
+        /// read at a character's start.
+        func isReading(_ i: Int, _ end: Int, after: Int? = nil) -> Bool {
+            let letters = toneless(text[i..<end].map(\.c))
+            guard !letters.isEmpty else { return false }
+            var ends: Set<Int> = [letters.count]
+            var j = (after ?? i) - 1
+            while chinese(j), !ends.isEmpty {
+                var next: Set<Int> = []
+                for e in ends {
+                    for r in read(text[j].c) where r.count <= e && letters[(e - r.count)..<e].elementsEqual(r) { next.insert(e - r.count) }
+                }
+                if next.contains(0) { return true }
+                ends = next
+                j -= 1
             }
-            return count
+            return false
         }
         /// Pinyin words one space apart, from `i`: where the run ends, or nil when this is not
         /// pinyin. Each word has a tone mark; in brackets (`loose`) one of them is enough.
-        /// Bare (not `loose`), no word has more marks than syllables, and the run's syllables
-        /// are no more than the characters right before it: the run is their reading.
         func run(_ i: Int, loose: Bool = false) -> Int? {
-            var end = i, toned = false, words = 0, capitals = 0, sounds = 0
+            var end = i, toned = false
             while true {
                 let w = word(end)
                 guard w.end > end, w.toned || loose else { return nil }
-                if !loose {
-                    let n = syllables(end, w.end)
-                    guard w.marks <= n else { return nil }
-                    sounds += n
-                    if at(end)?.isUppercase == true { capitals += 1 }
-                }
-                words += 1
                 toned = toned || w.toned
                 end = w.end
                 guard at(end) == " ", letter(end + 1), word(end + 1).toned || loose else { break }
                 end += 1
             }
-            // Part of something longer (a digit, a letter of another script): not pinyin.
-            if let c = at(end), c.isNumber || (c.isLetter && !isCJK(c)) { return nil }
-            if !loose {
-                // A name: Lǐ Míng, Wáng Fāng.
-                if capitals > 0, words > 1 { return nil }
-                var characters = 0, j = i - 1
-                while chinese(j) { characters += 1; j -= 1 }
-                if sounds > characters { return nil }
-            }
+            // Part of something longer (a digit, a letter of another script): not pinyin. A
+            // character after it is no part of it, numerals (三) too.
+            if let c = at(end), !isCJK(c), c.isNumber || c.isLetter { return nil }
             return toned ? end : nil
         }
-        var bracketed: [Range<Int>] = [], bare: [Range<Int>] = []
+        var gone = Set<Int>()
         var i = 1
         while i < text.count {
             guard chinese(i - 1) else { i += 1; continue }
             if opening.contains(text[i].c), let end = run(i + 1, loose: true), let close = at(end), closing.contains(close) {
-                bracketed.append(i..<(end + 1))
+                if isReading(i + 1, end, after: i) { gone.formUnion(i..<(end + 1)) }
                 i = end + 1
             } else if let end = run(i) {
-                bare.append(i..<end)
+                if isReading(i, end) { gone.formUnion(i..<end) }
                 i = end
             } else {
                 i += 1
             }
         }
-        var gone = Set(bracketed.flatMap { Array($0) })
-        // A capital may start a sentence's ruby (我Wǒ), or be a surname (我姓Wáng，他姓Lǐ): it
-        // counts only beside two runs in small letters.
-        if bare.filter({ text[$0.lowerBound].c.isLowercase }).count >= 2 {
-            gone.formUnion(bare.flatMap { Array($0) })
-            // Syllables with no mark, right after a character and with nothing Latin after them.
-            var i = 1
-            while i < text.count {
-                guard chinese(i - 1), !gone.contains(i), letter(i) else { i += 1; continue }
-                let w = word(i)
-                let closed: Bool
-                switch at(w.end) {
-                case nil: closed = true
-                case " "?: closed = chinese(w.end + 1)
-                case let c?: closed = isCJK(c) || !(c.isLetter || c.isNumber)
-                }
-                if !w.toned, closed, neutralSyllables.contains(String(text[i..<w.end].map(\.c))) { gone.formUnion(i..<w.end) }
-                i = w.end
-            }
-            // Pinyin with a space after it and a character after that (学xué 生shēng): the space goes too.
-            for i in text.indices where text[i].c == " " && gone.contains(i - 1) && chinese(i + 1) { gone.insert(i) }
-        }
         guard !gone.isEmpty else { return text }
+        // Syllables with no mark, right after a character and with nothing Latin after them.
+        i = 1
+        while i < text.count {
+            guard chinese(i - 1), !gone.contains(i), letter(i) else { i += 1; continue }
+            let w = word(i)
+            let closed: Bool
+            switch at(w.end) {
+            case nil: closed = true
+            case " "?: closed = chinese(w.end + 1)
+            case let c?: closed = isCJK(c) || !(c.isLetter || c.isNumber)
+            }
+            if !w.toned, closed, isReading(i, w.end) { gone.formUnion(i..<w.end) }
+            i = w.end
+        }
+        // Pinyin with a space after it and a character after that (学xué 生shēng): the space goes too.
+        for i in text.indices where text[i].c == " " && gone.contains(i - 1) && chinese(i + 1) { gone.insert(i) }
         return text.indices.filter { !gone.contains($0) }.map { text[$0] }
     }
 

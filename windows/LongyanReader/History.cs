@@ -24,7 +24,8 @@ sealed record HistoryEntry(int Id, DateTime Date, string Kind, string Text, stri
 /// %LOCALAPPDATA%\LongyanReader\History\lookups.jsonl, on this PC only, in the Mac's format.
 /// On unless turned off; "30 days" drops older lines. A word's record is written when its card
 /// opens, and a "pick" record each time its meaning changes after (the model's pick or the
-/// reader's), which replaces the meaning. A phrase's record is written once its translation is in.
+/// reader's), which replaces the meaning. A phrase's record is written once its translation is
+/// in, or when the next card opens, with no translation if it hadn't finished.
 static class History
 {
     public static string Directory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LongyanReader", "History");
@@ -80,7 +81,7 @@ static class History
         if (!seen.TryGetValue(id, out var s))
         {
             // A new card: one that wasn't written yet is written now, as the Mac does for a card
-            // replaced before its answer came (a phrase only if it got its translation).
+            // replaced before its answer came (a phrase with no translation if it hadn't finished).
             foreach (var old in seen.Values) if (old.Phrase != null) WritePhrase(old, old.Phrase, force: true);
             seen.Clear();
             if (opening != null) { lastPassage = opening; lastApp = openingApp; opening = null; }
@@ -115,10 +116,13 @@ static class History
 
     static void WritePhrase(Seen s, JsonObject card, bool force)
     {
-        var translation = Str(card["translation"]);
+        // A translation still streaming in is not one yet: a card closed or replaced then is
+        // written with what was complete (its text and words) and no translation, as on the Mac.
+        var streaming = card["streaming"] is JsonValue sv && sv.TryGetValue<bool>(out var st) && st;
+        var translation = streaming ? "" : Str(card["translation"]);
         var settled = (translation.Length > 0 || card["translationError"] != null)
             && !(card["rows"] as JsonArray ?? new JsonArray()).Any(r => r?["pending"] is JsonValue v && v.TryGetValue<bool>(out var p) && p);
-        if (!settled && !(force && translation.Length > 0)) { s.Phrase = card; return; }
+        if (!settled && !force) { s.Phrase = card; return; }
         s.Phrase = null;
         s.Written = true;
         var text = Str(card["text"]);

@@ -239,7 +239,7 @@ public func ly_lookup2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: I
             return
         }
         let read = readSelection(text, start, end, origin)
-        Trace.reading(LookupPlan.cleaned(read))
+        Trace.reading(LookupPlan.cleaned(read, dict: dict))
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): openWord(id, context, origin: origin)
         case .phrase(let selection): openPhrase(id, selection)
@@ -604,8 +604,10 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 @MainActor private func phraseCard(_ state: PhraseState) -> [String: Any] {
     var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text,
                                "speech": ["text": state.selection.text, "help": "Listen"]]
-    if let t = state.translation { card["translation"] = t }
-    else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
+    if let t = state.translation {
+        card["translation"] = t
+        if state.translationStreaming { card["streaming"] = true }   // not whole yet: History keeps none of it
+    } else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
     if let line = state.kindLine { card["status"] = line }
     let maxRows = ModelPolicy.current.rowLimit
     card["rows"] = state.tokens.prefix(maxRows).map { token -> [String: Any] in

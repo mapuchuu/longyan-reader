@@ -186,6 +186,17 @@ enum CLI {
         // 7. Critical: the model goes at once, mid-use or not.
         EmbeddedModel.shared.simulatePressure(critical: true)
         await expect("critical just after use", loaded: false, states: 0)
+        // Work started before a click that reaches the model in the hold-off (an eye's pick or
+        // the rows after its translation, on their way when the notice came): dropped, and
+        // nothing loads. Only what a reader asks for loads it (review 30, N6).
+        if holdOff >= 3, let s = selections().first {
+            let before = EmbeddedModel.jobCounts
+            let answer = try? await ModelJob.$level.withValue(.prepared) {
+                try await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+            }
+            let after = EmbeddedModel.jobCounts
+            await expect("work started before a click, reaching the model in the hold-off (\(answer == nil ? "dropped" : "answered"), loads \(after.loads - before.loads))", loaded: false)
+        }
         await same("translated again")
         print("skipped\tidle clock cases (a run of their own: LONGYAN_IDLE_UNLOAD=4)")
         }
@@ -826,7 +837,7 @@ enum CLI {
             if result.failures > 0 { exit(1) }
         case "--normalize-check":
             // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
-            let result = TextNormalizerCheck.run(timed: true)
+            let result = TextNormalizerCheck.run(timed: true, readings: try CEDict.load().readings(of:))
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
@@ -837,10 +848,11 @@ enum CLI {
             // characters pointed at, with the lines not called Mandarin.
             let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
             var lines = 0, counts: [String: Int] = [:], kinds: [TextKind: Int] = [:], points = 0, pointKinds: [TextKind: Int] = [:], titled = 0
+            let dict = try CEDict.load()
             for file in args.dropFirst(2) {
                 for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
                     let passage = Array(String(line))
-                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused)
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused, readings: dict.readings(of:))
                     lines += 1
                     let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
                     for name in fired { counts[name, default: 0] += 1 }

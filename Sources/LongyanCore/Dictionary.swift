@@ -121,6 +121,9 @@ package final class CEDict {
 
     package func entries(for word: String) -> [DictEntry] { file?.entries(for: word) ?? byWord[word] ?? [] }
     package func contains(_ word: String) -> Bool { file?.contains(word) ?? (byWord[word] != nil) }
+    /// One character's readings as the dictionary writes them ("xing2", "hang2"): what the text
+    /// cleaning compares pinyin after a character with (`TextNormalizer`).
+    package func readings(of c: Character) -> [String] { entries(for: String(c)).map(\.pinyin) }
 
     /// Senses worth choosing between, common readings first. Cross-references
     /// ("variant of", "used in", classifiers, surnames) are dropped; proper

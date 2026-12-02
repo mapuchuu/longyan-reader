@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                 if app != NSRunningApplication.current { self?.lastOtherApp = app }
                 SelectionReader.prepare(app)
+                MainActor.assumeIsolated { SelectionReader.appCameForward(app) }   // its second passes are tried again
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     if app.isActive, !app.isTerminated { SelectionReader.prepare(app) }
                 }
@@ -801,7 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// anything longer the phrase card, and text with no card a hint saying why. `read` is as
     /// its reader gave it; with an empty range it is the word under the pointer.
     func show(_ read: Selection, near anchor: NSRect) {
-        Trace.reading(LookupPlan.cleaned(read))
+        Trace.reading(LookupPlan.cleaned(read, dict: dict))
         guard let dict else { hint("Dictionary still loading…", near: anchor); return }
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): showWord(context, origin: origin, near: anchor)
@@ -919,14 +920,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let readyAtClick = prep.done
         lookupTask = Task {
             await prep.finished()
-            // Replaced by a newer card: kept only if it got as far as a translation.
-            guard !Task.isCancelled || state.translation != nil else { return }
-            Log.write(["event": "phrase", "text": selection.text, "words": state.tokens.map(\.text),
-                       "translation": state.translation ?? "", "app": selection.origin.app ?? "",
-                       "source": Self.historySource(selection.origin.source), "resolved": state.choices.count,
-                       "readyAtClick": readyAtClick, "translationMs": prep.translationMs,
-                       "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            var record = Self.phraseRecord(state)
+            record["readyAtClick"] = readyAtClick
+            record["translationMs"] = prep.translationMs
+            record["ms"] = Int(Date().timeIntervalSince(started) * 1000)
+            Log.write(record)
         }
+    }
+
+    /// History's record of a phrase card, however it ended. Closed or replaced before its
+    /// work finished, it keeps what was complete: the selection, its words, the rows picked so
+    /// far, and the translation only if it had finished, never the start of one.
+    static func phraseRecord(_ state: PhraseState) -> [String: Any] {
+        let selection = state.selection
+        return ["event": "phrase", "text": selection.text, "words": state.tokens.map(\.text),
+                "translation": state.finishedTranslation ?? "", "app": selection.origin.app ?? "",
+                "source": historySource(selection.origin.source), "resolved": state.choices.count]
     }
 
     /// How the text was read, in the three names History has always stored.

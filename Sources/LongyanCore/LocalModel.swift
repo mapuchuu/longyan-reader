@@ -178,6 +178,7 @@ package enum LocalModel {
             return old
         }
         if case .unloaded(.failed(let p)) = state { note(p) }
+        if case .unloaded(.pressure) = state { Task { @MainActor in CardWork.shared.modelLetGo() } }
         if state == .ready, before == "loading" { note(nil) }
         // The status doesn't tell busy from ready: only these changes reach it.
         guard fact != before else { return }
