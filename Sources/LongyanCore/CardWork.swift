@@ -46,6 +46,10 @@ import Foundation
         if wordPrep?.task == task { wordPrep = nil }
     }
 
+    /// Memory pressure took the model: what was started for an eye and no card took stops
+    /// (its requests are dropped in the hold-off anyway), so a click starts afresh and asks.
+    package func modelLetGo() { dropPrepared() }
+
     /// Stops what was started for an eye and no card took.
     private func dropPrepared() {
         phrasePrep?.cancel()

@@ -502,6 +502,8 @@ package final class PhrasePrep {
                 asked = try await LocalModel.translate(selection.text, context: Segmenter.translationContext(for: selection.range, in: selection.passage), dict: dict, partial: { [weak self] in self?.translation = $0; self?.onChange() })
             } catch is LocalModel.TimedOut {
                 gaveUp = true   // the system's translator below; the rows aren't asked
+            } catch is CancellationError {
+                return   // stopped, or dropped in the hold-off after memory pressure: not translated another way
             } catch {}
         }
         if let t = asked {

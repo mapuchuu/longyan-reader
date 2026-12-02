@@ -634,6 +634,9 @@ package final class EmbeddedModel: @unchecked Sendable {
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
+                    // Work started before a click that reaches the model in the hold-off after
+                    // memory pressure took it is dropped: only a reader's request loads it then.
+                    if job.levelNow != .asked, self.heldOff { throw CancellationError() }
                     try self.loadIfNeeded()
                     self.begin(job)
                     defer { self.end() }
@@ -874,6 +877,9 @@ package final class EmbeddedModel: @unchecked Sendable {
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
+                    // Work started before a click that reaches the model in the hold-off after
+                    // memory pressure took it is dropped: only a reader's request loads it then.
+                    if job.levelNow != .asked, self.heldOff { throw CancellationError() }
                     try self.loadIfNeeded()
                     self.begin(job)
                     defer { self.end() }
