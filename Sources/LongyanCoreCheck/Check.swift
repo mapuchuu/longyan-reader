@@ -154,6 +154,34 @@ struct Check {
         print("pick data: " + LocalModel.pickData().map { "\($0.name) \($0.count) hash \(fnv1a($0.text))" }.joined(separator: ", "))
         print("definition kinds: " + kinds.keys.sorted().map { "\($0) \(kinds[$0]!)" }.joined(separator: ", "))
 
+        // The kind each of a few made-up machines gets, then every line of the policy for one
+        // machine of each kind (two PCs, for the thread counts): a change to any number shows
+        // here on every platform.
+        print("\n# machine policy")
+        typealias Machine = (name: String, bytes: UInt64, accelerator: MachineProfile.Accelerator, threads: Int)
+        let gb: UInt64 = 1 << 30
+        let machines: [Machine] = [
+            ("M5 Pro, 48 GB", 48 * gb, .gpu, 18), ("M1, 8 GB", 8 * gb, .gpu, 8), ("Mac, 16 GB", 16 * gb, .gpu, 8),
+            ("4-core PC, 8 GB, no GPU", 8 * gb - 200 << 20, .none, 4), ("8-core PC, 16 GB, no GPU", 16 * gb - 200 << 20, .none, 16),
+            ("PC, 16 GB less what the firmware keeps, GPU", 16 * gb - 300 << 20, .gpu, 8), ("PC, 12 GB, GPU", 12 * gb, .gpu, 8),
+            ("model served by Ollama", 16 * gb, .external, 8), ("memory unreadable", 0, .gpu, 8), ("threads unreadable", 16 * gb, .none, 0),
+        ]
+        var shown: [MachineProfile] = []
+        let columns = [0, 1, 3, 4, 7]
+        for (i, m) in machines.enumerated() {
+            let p = MachineProfile.decide(memoryBytes: m.bytes, accelerator: m.accelerator, fastThreads: m.threads)
+            print("\(m.name), \(m.accelerator.rawValue), \(m.threads) fast threads -> \(p.kind.rawValue), \(p.memoryGB) GB, \(p.fastThreads) threads")
+            if columns.contains(i) { shown.append(p) }
+        }
+        let policies = shown.map { ModelPolicy($0) }
+        print("line\t" + shown.map { "\($0.kind.rawValue) (\($0.fastThreads) threads)" }.joined(separator: "\t"))
+        for (i, line) in (policies.first?.lines ?? []).enumerated() {
+            print("\(line.name)\t" + policies.map { $0.lines[i].value }.joined(separator: "\t"))
+        }
+        let switched = policies[0].overridden(by: ["LONGYAN_PRIME": "1", "LONGYAN_THREADS": "3", "LONGYAN_THREADS_BATCH": "5", "LONGYAN_IDLE_UNLOAD": "0"])
+        print("switches on \(shown[0].kind.rawValue): " + zip(policies[0].lines, switched.lines).filter { $0.value != $1.value }
+            .map { "\($1.name) \($1.value)" }.joined(separator: ", "))
+
         // The text cleaning every card goes through (TextNormalizerCheck.swift), on this platform's Unicode tables.
         let cleaning = TextNormalizerCheck.run()
         print("\n# text cleaning")

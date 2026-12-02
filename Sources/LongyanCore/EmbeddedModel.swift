@@ -72,10 +72,10 @@ package final class EmbeddedModel: @unchecked Sendable {
     private var snapshots: [Snapshot] = []
     /// Each is 58–81 MB (Qwen 3.5 4B's recurrent state is ~53 MB, plus ~0.03 MB a prompt token).
     /// In every test, each reuse was of the latest one; two cover a card's pick and translation.
-    private static let maxSnapshots = 2
+    private static var maxSnapshots: Int { ModelPolicy.current.keptPrompts }
     /// The states after each kind of prompt's fixed start (a pick's, a translation's).
     private var prefixes: [Snapshot] = []
-    private static let maxPrefixes = 2
+    private static var maxPrefixes: Int { ModelPolicy.current.keptPrefixes }
     static let contextSize: UInt32 = 2048
 
     // MARK: Measuring (--bench). Nothing here changes a request or its answer.
@@ -139,10 +139,7 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// Like Ollama, the model (about 3 GB) is let go after five idle minutes; the next lookup,
     /// or selecting Chinese text (warmUp), loads it again in about a second.
     /// LONGYAN_IDLE_UNLOAD=seconds changes it (--pressure's wait turns it off with 0).
-    private static let idleUnload: TimeInterval = {
-        guard let v = ProcessInfo.processInfo.environment["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) else { return 300 }
-        return v > 0 ? v : .infinity
-    }()
+    private static var idleUnload: TimeInterval { ModelPolicy.current.idleUnload }
     private var lastUse = Date()
     private var backendReady = false
     private var exitHandlerSet = false
@@ -196,12 +193,8 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// Reading the instructions apart from the rest changes the last digits of the numbers on
     /// the CPU, and with them a near tie now and then, but toward the Mac's answers: in the speed
     /// job 1 of 27 bridge cards and 2 of 184 eval picks differ from the Mac's with it, 3 and 3
-    /// without. LONGYAN_PRIME=0 turns it off.
-    #if os(Windows)
-    static let primesPrefixes = ProcessInfo.processInfo.environment["LONGYAN_PRIME"] != "0"
-    #else
-    static let primesPrefixes = ProcessInfo.processInfo.environment["LONGYAN_PRIME"] == "1"
-    #endif
+    /// without. Which machines prime is ModelPolicy's; LONGYAN_PRIME=0 or 1 turns it off or on.
+    static var primesPrefixes: Bool { ModelPolicy.current.primesPrefixes }
 
     /// Reads in one system turn and keeps its state as a prefix. False when a request is waiting.
     private func prime(_ system: String) -> Bool {
@@ -300,20 +293,14 @@ package final class EmbeddedModel: @unchecked Sendable {
         // Only the last token's next-word odds are ever read. By default the work buffer is sized
         // for odds at every token of a batch (~250k numbers each), about 0.5 GB with nothing in it.
         cp.n_outputs_max = 1
-        cp.n_threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
-        cp.n_threads_batch = cp.n_threads
-        #if os(Windows)
-        // On the CPU every thread counts: the fast cores' threads, hyperthreads included, less one
-        // for the app (with all of them, the card missed an Esc in the UI check), and only the
-        // fast cores on a chip that also has slow ones. On CI's 2 cores and 4 threads, 3 write a
-        // reply 1.3x as fast as 2; on a 4-core Arm, 3 make a word card 19 s -> 13 s.
-        if let n = Self.fastThreads() {
-            cp.n_threads = Int32(max(1, min(n - 1, 8))); cp.n_threads_batch = Int32(max(1, min(n - 1, 16)))
-        }
-        #endif
+        // ModelPolicy's counts (and LONGYAN_THREADS, LONGYAN_THREADS_BATCH). On the CPU every
+        // thread counts: the fast cores' threads, hyperthreads included, less one for the app
+        // (with all of them, the card missed an Esc in the UI check), and only the fast cores on
+        // a chip that also has slow ones. On CI's 2 cores and 4 threads, 3 write a reply 1.3x
+        // as fast as 2; on a 4-core Arm, 3 make a word card 19 s -> 13 s.
+        cp.n_threads = ModelPolicy.current.threads
+        cp.n_threads_batch = ModelPolicy.current.threadsBatch
         let env = ProcessInfo.processInfo.environment
-        if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { cp.n_threads = t; cp.n_threads_batch = t }
-        if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { cp.n_threads_batch = t }
         if let u = env["LONGYAN_UBATCH"].flatMap(UInt32.init) { cp.n_ubatch = u }
         if let f = env["LONGYAN_FA"].flatMap(Int32.init) { cp.flash_attn_type = llama_flash_attn_type(rawValue: f) }
         guard let c = llama_init_from_model(m, cp) else {
@@ -361,7 +348,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         if pressure == nil {
             let src = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
             src.setEventHandler { [unowned self, unowned src] in
-                self.relieve(critical: src.data.contains(.critical))
+                self.relieve(src.data.contains(.critical) ? .critical : .warning)
             }
             src.resume()
             pressure = src
@@ -370,17 +357,17 @@ package final class EmbeddedModel: @unchecked Sendable {
         noteUse()
     }
 
-    /// Memory is short: the saved states go; if it's critical, the model too.
-    private func relieve(critical: Bool) {
+    /// Memory is short. What goes is ModelPolicy's: the saved states, or the model with them.
+    private func relieve(_ level: ModelPolicy.PressureLevel) {
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
-            FileHandle.standardError.write(Data("memory pressure: \(critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard))\n".utf8))
+            FileHandle.standardError.write(Data("memory pressure: \(level == .critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard))\n".utf8))
         }
         snapshots = []; prefixes = []
-        if critical, ctx != nil { free() }
+        if ModelPolicy.current.relief(level) == .unloadNow, ctx != nil { free() }
     }
 
     /// For --pressure: what the handler would do, run as if macOS had sent it.
-    package func simulatePressure(critical: Bool) { queue.sync { relieve(critical: critical) } }
+    package func simulatePressure(critical: Bool) { queue.sync { relieve(critical ? .critical : .warning) } }
 
     /// For --pressure: whether the model is loaded, and the saved states it holds.
     package func memoryState() -> (loaded: Bool, states: Int, stateMB: Double) {
@@ -468,8 +455,7 @@ package final class EmbeddedModel: @unchecked Sendable {
 
     private var imStart: llama_token { tokenize("<|im_start|>").first ?? -1 }
     /// The shortest fixed start worth keeping a state for.
-    private static let prefixMin: Int = ProcessInfo.processInfo.environment["LONGYAN_PREFIX_MIN"].flatMap(Int.init)
-        ?? (primesPrefixes ? 16 : 64)
+    private static var prefixMin: Int { ModelPolicy.current.prefixMin }
 
     private func read(_ tokens: [llama_token]) throws -> Int {
         guard let ctx, let model else { throw Self.error("not loaded") }
@@ -824,7 +810,7 @@ extension EmbeddedModel {
 
     /// The logical processors of the CPU's cores; on a chip with performance and efficiency
     /// cores, of the performance ones.
-    fileprivate static func fastThreads() -> Int? {
+    static func fastThreads() -> Int? {
         var length: DWORD = 0
         _ = GetLogicalProcessorInformationEx(RelationProcessorCore, nil, &length)
         guard length > 0 else { return nil }
@@ -1158,19 +1144,3 @@ extension EmbeddedModel {
     package static var emulated: Bool { false }
 }
 #endif
-
-/// What kind of machine this is, for the rules that will depend on it. For now there is only
-/// the test override, and nothing acts on it: `--status` and `--bench` print it.
-/// LONGYAN_PROFILE=gpuRoomy|gpuTight|cpu|other
-package struct MachineProfile {
-    package enum Kind: String, Sendable, CaseIterable { case gpuRoomy, gpuTight, cpu, other }
-    /// LONGYAN_PROFILE as given, and the kind it names (nil when unset or not a kind's name).
-    package static let overrideText = ProcessInfo.processInfo.environment["LONGYAN_PROFILE"]
-    package static let kindOverride = overrideText.flatMap(Kind.init(rawValue:))
-    /// One line for `--status` and `--bench`.
-    package static var overrideLine: String {
-        guard let text = overrideText else { return "none (LONGYAN_PROFILE not set)" }
-        if let kind = kindOverride { return "\(kind.rawValue) (LONGYAN_PROFILE; nothing reads it yet)" }
-        return "none (LONGYAN_PROFILE=\(text) is not one of \(Kind.allCases.map(\.rawValue).joined(separator: ", ")))"
-    }
-}

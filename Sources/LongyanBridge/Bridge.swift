@@ -120,6 +120,14 @@ private func readAllowSlow() {
 @_cdecl("ly_warm_up")
 public func ly_warm_up() { LocalModel.warmUp() }
 
+/// One number of the machine's policy by name (ModelPolicy: "dwell", "wordHold", …), or -1
+/// for a name it doesn't have. The policy is fixed for the run, and this may be called from
+/// any thread, before `ly_start` too.
+@_cdecl("ly_policy")
+public func ly_policy(_ name: UnsafePointer<CChar>) -> Double {
+    ModelPolicy.current.number(String(cString: name)) ?? -1
+}
+
 /// Checks again for the model file (after a download), with the answer as a "model" event.
 /// A file that failed to load is tried again: loaded now, so a failure shows at once.
 @_cdecl("ly_refresh")
@@ -327,9 +335,9 @@ public func ly_open_part_of(_ id: Int64) -> Int64 {
             observe(new) { wordCard(state) }
             return
         }
-        guard case .word(_, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
+        guard case .word(let from, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
         Trace.begin(.partOf)
-        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block))
+        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block, kind: from.textKind))
     }
     return new
 }
@@ -471,7 +479,7 @@ private func wordKey(_ context: WordInContext) -> String {
     switch phase {
     case .choosing: return "Reading the sentence…"
     case .dictionaryOnly(let why): return why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
-    case .failed: return "Dictionary order · couldn't tell which meaning fits here"
+    case .failed(let why): return "Dictionary order · \(why)"
     case .chosen: return viaTranslation ? "Picked to match the translation" : nil
     }
 }
@@ -543,7 +551,7 @@ private func wordKey(_ context: WordInContext) -> String {
     if let t = state.translation { card["translation"] = t }
     else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
     if let line = state.kindLine { card["status"] = line }
-    let maxRows = 24
+    let maxRows = ModelPolicy.current.rowLimit
     card["rows"] = state.tokens.prefix(maxRows).map { token -> [String: Any] in
         let senses = state.senses[token.id] ?? []
         let shownSense = state.shownSense(token)

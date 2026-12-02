@@ -8,6 +8,7 @@ import SwiftUI
 enum Main {
     static func main() {
         AppleServices.install()
+        StatusFeed.emulateOldMacIfAsked()
         let args = CommandLine.arguments
         // Dev only: a live card from a saved card JSON, for filming (CardShow.swift).
         if args.count > 1, args[1] == "--show" {
@@ -20,8 +21,10 @@ enum Main {
         }
         // One copy at a time: a second (say, one opened from Downloads while the Applications
         // copy runs) would add a second eye and menu, and two writers can lose history lines.
+        // The copy that is running is told, so opening the app again shows its window, not nothing.
         if let id = Bundle.main.bundleIdentifier,
            NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) {
+            DistributedNotificationCenter.default().postNotificationName(AppDelegate.openedAgain, object: nil, userInfo: nil, deliverImmediately: true)
             return
         }
         let app = NSApplication.shared
@@ -97,6 +100,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         EmbeddedModel.shared.shutdown()
     }
 
+    /// Posted by a second copy as it steps aside for this one (`Main.main`). It carries nothing.
+    static let openedAgain = Notification.Name("com.mapuchuu.longyanreader.opened-again")
+
+    /// Opened again while it runs (Finder, the Dock, Spotlight, `open -a`). A menu bar app has
+    /// no window to bring forward, and its icon can be hidden behind the notch: show the window
+    /// that says it is running and where its menu is.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        Onboarding.shared.show(.running)
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Accessibility calls wait up to about 6 s by default for an app that doesn't answer, and
         // they run on the main thread: the default for every element, not just each app's own.
@@ -132,9 +146,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         // ⌃⌥L: look up the selection, or the word under the mouse when nothing is selected.
-        hotKey = HotKey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey, id: 1) { [weak self] in
+        let hotKey = HotKey(keyCode: kVK_ANSI_L, modifiers: controlKey | optionKey, id: 1) { [weak self] in
             Task { @MainActor in self?.hotKeyPressed() }
         }
+        self.hotKey = hotKey
+        // The shortcut can't be changed on the Mac yet: a failed registration is said in the menu's top line.
+        StatusFeed.shortcut(registered: hotKey.registered)
+        DistributedNotificationCenter.default().addObserver(forName: Self.openedAgain, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Onboarding.shared.show(.running) }
+        }
+        Onboarding.shared.openHistory = { [weak self] in self?.showHistory() }
 
         // Look Up in Longyan, in the right-click menu (and Services). NSUpdateDynamicServices
         // makes a new install's item appear without logging out.
@@ -145,8 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSUpdateDynamicServices()
 
         chip.onShow = { [weak self] selection in self?.prepare(selection) }
-        chip.onClick = { [weak self] selection, chipFrame in
-            Task { @MainActor in await self?.chipClicked(selection, chipFrame: chipFrame) }
+        // A drag with Accessibility off opens no window: it may not be a text selection at all.
+        // The menu's top line says what's missing, and ⌃⌥L and launch show the window.
+        chip.onClick = { [weak self] read, chipFrame in
+            Task { @MainActor in await self?.chipClicked(read, chipFrame: chipFrame) }
         }
         chip.start()
         refresh()   // also checks whether the local model is running
@@ -309,13 +332,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if arg.hasSuffix("|read"), let app = NSRunningApplication.runningApplications(
                 withBundleIdentifier: String(arg.dropLast(5))).first {
                 // Run the real selection reader against that app; log shape, not content.
-                switch SelectionReader.readAccessibility(from: app) {
-                case .selection(let s):
+                let read = SelectionReader.read(ReadQuery(app: app, trigger: .eye))
+                if let s = read.selection {
                     report = "selection: \(s.range.count) chars, passage \(s.passage.count) chars, bounds \(s.bounds.map { "\($0)" } ?? "none"), source \(s.origin.source.rawValue)"
-                case .nothingSelected: report = "nothing selected"
-                case .unreadable: report = "unreadable"
+                } else {
+                    report = read.nothingSelected ? "nothing selected" : "unreadable"
                 }
                 report += "\ntrace: " + SelectionReader.trace.joined(separator: " | ")
+                report += "\nsteps: " + read.summary
             } else {
                 report = Probe.run(bundleID: arg)
             }
@@ -589,7 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
     @objc private func openAccessibility() {
-        if AXIsProcessTrusted() { Onboarding.openAccessibilitySettings() } else { Onboarding.shared.show() }
+        if AXIsProcessTrusted() { Onboarding.openAccessibilitySettings() } else { Onboarding.shared.show(.access) }
     }
     @objc private func showAbout() { About.show() }
     @objc private func checkForUpdates() { Updates.checkNow() }
@@ -689,34 +713,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return NSRect(x: p.x - 20, y: p.y - 10, width: 40, height: 20)
     }
 
+    /// The hint when ⌃⌥L found nothing to look up. It doesn't offer pointing at a word: that
+    /// works in some apps and in no web page (Safari, Chrome, anything built on them).
+    private static let nothingToRead = "Highlight Chinese text, then press ⌃⌥L"
+
     private func hotKeyPressed() {
         chip.hide()
         Trace.begin(.hotkey)
         // Without Accessibility nothing can be read (and the ⌘C fallback is dropped too):
         // say so, instead of "highlight some Chinese text" when they already have.
-        guard AXIsProcessTrusted() else { Onboarding.shared.show(); return }
+        guard AXIsProcessTrusted() else { Onboarding.shared.show(.access); return }
         LocalModel.warmUp()
-        if case .selection(let s) = SelectionReader.readAccessibility(), LookupPlan.worth(s) != .noChinese {
-            show(s.triggered(by: .hotkey), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
-            return
-        }
-        // Nothing readable is selected: the word under the cursor, else whatever copying finds.
-        if let pointed = TextCapture.at(Self.mouseInCGSpace()) {
-            show(pointed, near: Self.mouseBox)
-            return
-        }
-        if let cell = TextCapture.cell(at: Self.mouseInCGSpace()) {
-            let passage = Array(cell.text)
-            let s = Selection(passage: passage, range: 0..<passage.count, bounds: cell.frame.width > 0 ? cell.frame : nil,
-                              origin: ReadOrigin(trigger: .pointer, source: .cell, context: .block, app: cell.appName))
+        // The selection; with nothing readable selected, the word under the cursor, else a
+        // spreadsheet cell there (a word has no position of its own: the card opens by the pointer).
+        let query = ReadQuery(trigger: .hotkey, point: Self.mouseInCGSpace())
+        let read = SelectionReader.read(query)
+        if let s = read.selection {
             show(s, near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
             return
         }
+        // Else whatever copying finds.
         Task {
-            if let s = await SelectionReader.readByCopying(), LookupPlan.worth(s) != .noChinese {
-                show(s.triggered(by: .hotkey), near: Self.mouseBox)
+            let copied = await SelectionReader.readByCopying(query, after: read)
+            if let s = copied.selection, LookupPlan.worth(s) != .noChinese {
+                show(s, near: Self.mouseBox)
             } else {
-                hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: Self.mouseBox)
+                Trace.unread(copied.steps, tries: copied.tries, readMs: copied.readMs)
+                hint(Self.nothingToRead, near: Self.mouseBox)
                 Log.write(["event": "miss", "trace": SelectionReader.trace + TextCapture.trace,
                            "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
             }
@@ -731,27 +754,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         chip.hide()
         Trace.begin(.service)
         LocalModel.warmUp()
-        let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Calling a service brings this app to the front, so read the app the text came from.
         let source = NSWorkspace.shared.frontmostApplication.flatMap { $0 == NSRunningApplication.current ? nil : $0 } ?? lastOtherApp
-        if AXIsProcessTrusted(), case .selection(let s) = SelectionReader.readAccessibility(from: source),
-           s.text.trimmingCharacters(in: .whitespacesAndNewlines) == wanted, LookupPlan.worth(s) != .noChinese {
-            show(s.triggered(by: .service), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
+        // The chain gives the selection there when it is this text, else the text alone.
+        let read = SelectionReader.read(ReadQuery(app: source, trigger: .service, wanted: text))
+        guard let s = read.selection, LookupPlan.worth(s) != .noChinese else {
+            Trace.unread(read.steps, tries: read.tries, readMs: read.readMs)
+            hint(LookupPlan.Refusal.noChinese.hint, near: Self.mouseBox)
             return
         }
-        let passage = Array(text)
-        let s = Selection(passage: passage, range: 0..<passage.count, bounds: nil,
-                          origin: ReadOrigin(trigger: .service, source: .service, context: .none, app: source?.localizedName))
-        guard LookupPlan.worth(s) != .noChinese else { hint(LookupPlan.Refusal.noChinese.hint, near: Self.mouseBox); return }
-        show(s, near: Self.mouseBox)
+        show(s, near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
     }
 
-    private func chipClicked(_ selection: Selection?, chipFrame: NSRect) async {
+    private func chipClicked(_ read: ReadReport?, chipFrame: NSRect) async {
         Trace.begin(.eye)
-        var selection = selection
-        if selection == nil { selection = await SelectionReader.readByCopying() }
+        var read = read
+        if read?.selection == nil { read = await SelectionReader.readByCopying(ReadQuery(trigger: .eye), after: read) }
+        let selection = read?.selection
         guard let s = selection, LookupPlan.worth(s) != .noChinese else {
             if selection == nil { StatusFeed.couldNotRead(NSWorkspace.shared.frontmostApplication) }
+            if let read { Trace.unread(read.steps, tries: read.tries, readMs: read.readMs) }
             hint(LookupPlan.Refusal.noChinese.hint, near: chipFrame)
             Log.write(["event": "miss", "trace": SelectionReader.trace,
                        "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
@@ -771,7 +793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): showWord(context, origin: origin, near: anchor)
         case .phrase(let selection): showPhrase(selection, dict: dict, near: anchor)
-        case .refused(.noWordHere): hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: anchor)
+        case .refused(.noWordHere): hint(Self.nothingToRead, near: anchor)
         case .refused(let why): hint(why.hint, near: anchor)
         }
     }
@@ -787,7 +809,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.popup.nextOpensInPlace()
                 Trace.begin(.partOf)
                 // The word is read from the passage on the card, whatever came with the character.
-                self?.showWord(whole, origin: ReadOrigin(trigger: .partOf, source: origin.source, context: .block, app: origin.app), near: anchor)
+                self?.showWord(whole, origin: ReadOrigin(trigger: .partOf, source: origin.source, context: .block, app: origin.app, kind: origin.kind), near: anchor)
             }
         }
         lastLookupState = state
@@ -803,7 +825,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         phrasePrep = nil
         let pick: Task<SenseChoice, Error>? = !modelReady ? nil : prepared ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
         if let pick { cardTasks.append(pick) }
-        popup.show(LookupView(state: state), kind: .word, near: anchor, holdFor: modelReady ? 0.4 : 0,
+        popup.show(LookupView(state: state), kind: .word, near: anchor, holdFor: modelReady ? ModelPolicy.current.wordHold : 0,
                    copyText: { [weak state] in state?.copyText ?? "" },
                    speech: { [weak state] in state?.speech ?? SpeechPlan(text: "", help: "") },
                    anki: { [weak state] in state?.ankiNote })

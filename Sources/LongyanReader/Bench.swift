@@ -140,7 +140,7 @@ enum Bench {
     @MainActor private static func start(_ mode: String, file: String, count: Int) async -> Bool {
         print("#bench\t\(mode)\t\(file)\t\(count) items")
         print("#machine\t\(ProcessInfo.processInfo.physicalMemory >> 30) GB\t\(ProcessInfo.processInfo.activeProcessorCount) cores")
-        print("#profile\toverride: \(MachineProfile.overrideLine)")
+        print("#profile\t\(MachineProfile.statusLine)")
         print("#note\ttokens, calls and hashes carry over to other machines; ms and MB are this machine's")
         _ = await LocalModel.isAvailable()
         guard LocalModel.backend == .embedded, LocalModel.enabled else { print("#error\tthe built-in model isn't in use (no model file, LONGYAN_BACKEND or LONGYAN_MODEL)"); return false }

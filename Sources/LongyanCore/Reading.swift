@@ -39,8 +39,8 @@ package struct ReadOrigin: Sendable, Codable, Equatable {
 
     /// Without `steps`: the one step that found the text.
     package init(trigger: Trigger = .eye, source: Source, context: Context, steps: [ReadStep]? = nil,
-                 tries: Int = 1, readMs: Int = 0, app: String? = nil) {
-        self.trigger = trigger; self.source = source; self.context = context
+                 tries: Int = 1, readMs: Int = 0, app: String? = nil, kind: TextKind = .mandarin) {
+        self.trigger = trigger; self.source = source; self.context = context; self.kind = kind
         self.steps = steps ?? [ReadStep(source: source, miss: nil)]
         self.tries = tries; self.readMs = readMs; self.app = app
     }

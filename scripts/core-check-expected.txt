@@ -150,3 +150,32 @@ prompt lines 319152, words 198490, with a choice 71669, hash d6926e591c84c57b
 fixed prompt text: 2784 bytes, hash 53ec497dbee42ebf
 pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 170 hash 8d26e293c3f4e418
 definition kinds: cross-reference 12275, dating label 1, meaning 187536
+
+# machine policy
+M5 Pro, 48 GB, gpu, 18 fast threads -> gpuRoomy, 48 GB, 18 threads
+M1, 8 GB, gpu, 8 fast threads -> gpuTight, 8 GB, 8 threads
+Mac, 16 GB, gpu, 8 fast threads -> gpuRoomy, 16 GB, 8 threads
+4-core PC, 8 GB, no GPU, none, 4 fast threads -> cpu, 8 GB, 4 threads
+8-core PC, 16 GB, no GPU, none, 16 fast threads -> cpu, 16 GB, 16 threads
+PC, 16 GB less what the firmware keeps, GPU, gpu, 8 fast threads -> gpuRoomy, 16 GB, 8 threads
+PC, 12 GB, GPU, gpu, 8 fast threads -> gpuTight, 12 GB, 8 threads
+model served by Ollama, external, 8 fast threads -> other, 16 GB, 8 threads
+memory unreadable, gpu, 8 fast threads -> other, 0 GB, 8 threads
+threads unreadable, none, 0 fast threads -> other, 16 GB, 1 threads
+line	gpuRoomy (18 threads)	gpuTight (8 threads)	cpu (4 threads)	cpu (16 threads)	other (8 threads)
+loadAt	shown	shown	shown	shown	shown
+prepareAt	shown	shown	dwelt	dwelt	shown
+dwell	0	0	0.3	0.3	0
+wordHold	0.4	0.4	0.4	0.4	0.4
+selectionLimit	400	400	400	400	400
+rowLimit	24	24	24	24	24
+threads	8	6	3	8	6
+threadsBatch	8	6	3	15	6
+primesPrefixes	no	no	yes	yes	no
+prefixMin	64	64	16	16	64
+keptPrefixes	2	2	2	2	2
+keptPrompts	2	2	2	2	2
+idleUnload	300	300	300	300	300
+relief(warning)	dropStates	dropStates	dropStates	dropStates	dropStates
+relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
+switches on gpuRoomy: threads 3, threadsBatch 5, primesPrefixes yes, prefixMin 16, idleUnload never
