@@ -105,6 +105,26 @@ package struct TraceLine: Codable, Equatable {
             try c.encode(String(decoding: ascii, as: UTF8.self))
         }
     }
+    /// The sources tried for the text, in order, each with why it passed or that it found it.
+    /// Written as ["focused:noRange","selectedOnly:found"]: both halves are names from closed
+    /// lists (`ReadOrigin.Source`, `ReadMiss`), 16 at most.
+    package struct Tried: Codable, Equatable {
+        package var steps: [ReadStep]
+        package init(_ steps: [ReadStep]) { self.steps = Array(steps.prefix(16)) }
+        package init(from decoder: Decoder) throws {
+            let names = try decoder.singleValueContainer().decode([String].self)
+            self.init(names.compactMap { name in
+                let half = name.split(separator: ":", maxSplits: 1).map(String.init)
+                guard half.count == 2, let source = ReadOrigin.Source(rawValue: half[0]) else { return nil }
+                if half[1] == "found" { return ReadStep(source: source, miss: nil) }
+                return ReadMiss(rawValue: half[1]).map { ReadStep(source: source, miss: $0) }
+            })
+        }
+        package func encode(to encoder: Encoder) throws {
+            var c = encoder.singleValueContainer()
+            try c.encode(steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") })
+        }
+    }
     /// Milliseconds: the eye appearing to its click, the trigger to the card opening, the
     /// card opening to its meaning (or all a phrase's rows), and a phrase's translation.
     package struct Timings: Codable, Equatable {
@@ -127,6 +147,12 @@ package struct TraceLine: Codable, Equatable {
     /// Characters selected, and characters of passage read with them.
     package var sel: Int
     package var ctx: Int
+    /// How the text was looked for: the sources tried, how many passes over them (2 after a
+    /// retry), and how long the reading took in milliseconds. On a hint with nothing read,
+    /// `steps` says why each source passed.
+    package var steps: Tried?
+    package var tries: Int?
+    package var readMs: Int?
     package var card: Card
     package var hint: Refusal?
     /// A word card: how many meanings the dictionary lists.
@@ -149,7 +175,7 @@ package struct TraceLine: Codable, Equatable {
 
     /// Every key a line may have, for the check.
     package static let keys: Set<String> = [
-        "v", "day", "n", "trigger", "app", "source", "context", "sel", "ctx", "card", "hint", "senses", "pick", "noPick",
+        "v", "day", "n", "trigger", "app", "source", "context", "sel", "ctx", "steps", "tries", "readMs", "card", "hint", "senses", "pick", "noPick",
         "pieces", "unknown", "ambiguous", "picked", "missed", "translated", "prepared", "calls", "ms",
     ]
     package static let timingKeys: Set<String> = ["eye", "open", "pick", "translation"]
@@ -224,7 +250,7 @@ package enum Trace {
     /// Its text was read: only the sizes are kept. `selection` is as the card will see it
     /// (`LookupPlan.cleaned`); with nothing selected it is the word under the pointer.
     package static func reading(_ selection: Selection) {
-        if selection.isPointed { reading(pointerIn: selection.passage.count); return }
+        if selection.isPointed { reading(pointerIn: selection.passage.count); tried(selection.origin); return }
         let source: TraceLine.Source = switch selection.origin.source {
         case .clipboard: .clipboard
         case .service: .service
@@ -234,6 +260,16 @@ package enum Trace {
         // The reader's own word for it when it had only the selection.
         let context: TraceLine.Context = !selection.isAlone ? .block : selection.origin.context == .none ? .none : .whole
         read = Read(source: source, context: context, sel: selection.range.count, ctx: selection.passage.count)
+        tried(selection.origin)
+    }
+
+    /// Nothing could be read: the sources tried and why each passed, for the hint's line.
+    package static func unread(_ steps: [ReadStep], tries: Int, readMs: Int) {
+        read = Read(source: .none, context: .none, sel: 0, ctx: 0, steps: steps, tries: tries, readMs: readMs)
+    }
+
+    private static func tried(_ origin: ReadOrigin) {
+        read?.steps = origin.steps; read?.tries = origin.tries; read?.readMs = origin.readMs
     }
 
     /// The word under the pointer, with `passage` characters around it.
@@ -377,7 +413,10 @@ package enum Trace {
         var callsMark: Int
         var eyeMs: Int?
     }
-    private struct Read { var source: TraceLine.Source, context: TraceLine.Context, sel: Int, ctx: Int }
+    private struct Read {
+        var source: TraceLine.Source, context: TraceLine.Context, sel: Int, ctx: Int
+        var steps: [ReadStep]?, tries: Int?, readMs: Int?
+    }
     private struct Eye { var shown: Date, callsMark: Int }
     private struct Pending {
         var id: Int
@@ -420,7 +459,8 @@ package enum Trace {
         lastMark = o.callsMark
         guard isOn else { return nil }
         return TraceLine(day: today, n: 0, trigger: o.trigger, app: o.app, source: r?.source ?? TraceLine.Source.none,
-                         context: r?.context ?? TraceLine.Context.none, sel: r?.sel ?? 0, ctx: r?.ctx ?? 0, card: card, calls: 0,
+                         context: r?.context ?? TraceLine.Context.none, sel: r?.sel ?? 0, ctx: r?.ctx ?? 0,
+                         steps: r?.steps.map(TraceLine.Tried.init), tries: r?.tries, readMs: r?.readMs, card: card, calls: 0,
                          ms: .init(eye: o.eyeMs, open: ms(from: o.at, to: now())))
     }
 

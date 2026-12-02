@@ -28,6 +28,7 @@ package enum TraceCheck {
                              source: .accessibility, context: .block, sel: 2, ctx: 80, card: .word, calls: 1,
                              ms: .init(eye: 1, open: 2, pick: 3, translation: 4))
         full.hint = .noChinese; full.senses = 3; full.pick = .model; full.noPick = .noFit
+        full.steps = .init([ReadStep(source: .focused, miss: .noRange), ReadStep(source: .selectedOnly, miss: nil)]); full.tries = 2; full.readMs = 5
         full.pieces = 1; full.unknown = 0; full.ambiguous = 1; full.picked = 1; full.missed = 0; full.translated = true; full.prepared = true
         var leaves = 0, textFields: [String] = []
         func walk(_ value: Any, _ path: String) {
@@ -81,7 +82,10 @@ package enum TraceCheck {
             return (report + ["FAIL  the check would write to the real trace folder"], failures + 1)
         }
         Trace.eyeShown(readable: true); clock += 0.8; Trace.eyeClicked()
-        openWord(word(2, 4), .eye)                                   // 关系, with its sentence
+        // 关系, with its sentence: the reader tried twice and one source passed before it was found.
+        let tried = [ReadStep(source: .focused, miss: .noRange), ReadStep(source: .selectedOnly, miss: nil)]
+        openWord(Selection(passage: passage, range: 2..<4, bounds: nil,
+                           origin: ReadOrigin(source: .focused, context: .block, steps: tried, tries: 2, readMs: 23, app: "微信")), .eye)
         await settle()
         Trace.begin(.hotkey); Trace.reading(pointerIn: passage.count)   // the word under the pointer
         Trace.opened(LookupState.opening(Segmenter.context(for: 7..<9, in: passage), dict: dict).state)
@@ -96,7 +100,8 @@ package enum TraceCheck {
         let phraseState = PhraseState(selection: phrase, dict: dict)
         Trace.opened(phraseState, nil)
         await settle()
-        Trace.begin(.hotkey); Trace.hint("No Chinese text in the selection")
+        Trace.begin(.hotkey); Trace.unread([ReadStep(source: .focused, miss: .noFocus), ReadStep(source: .clipboard, miss: .copiedNothing)], tries: 1, readMs: 412)
+        Trace.hint("No Chinese text in the selection")
         Trace.begin(.hotkey); Trace.hint("我等一下再给你打电话")
         Trace.begin(.eye); Trace.reading(word(0, passage.count)); Trace.hint("That's a lot of text: select a sentence or two")
         // History off: the app is left out.
@@ -123,6 +128,13 @@ package enum TraceCheck {
                     if k == "day" { if text.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) == nil { bad.append("day") } }
                     else if k == "app" { if text.range(of: #"^[A-Za-z0-9._-]{0,64}$"#, options: .regularExpression) == nil { bad.append("app") } }
                     else if closed[k]?.contains(text) != true { bad.append("\(k) = a value outside its list") }
+                } else if k == "steps" {
+                    // "source:miss" or "source:found", both halves from their lists.
+                    let sources = Set(ReadOrigin.Source.allCases.map(\.rawValue)), misses = Set(ReadMiss.allCases.map(\.rawValue) + ["found"])
+                    guard let steps = v as? [String], steps.allSatisfy({ step in
+                        let half = step.split(separator: ":").map(String.init)
+                        return half.count == 2 && sources.contains(half[0]) && misses.contains(half[1])
+                    }) else { bad.append("steps = a value outside its lists"); continue }
                 } else if k == "ms" {
                     guard let ms = v as? [String: Any] else { bad.append("ms"); continue }
                     for (mk, mv) in ms where !TraceLine.timingKeys.contains(mk) || !(mv is Int) { bad.append("ms.\(mk)") }
@@ -136,6 +148,10 @@ package enum TraceCheck {
         check(field(0, "trigger") == "eye" && field(0, "source") == "accessibility" && field(0, "context") == "block" && field(0, "sel") == "2"
               && field(0, "ctx") == "\(passage.count)" && field(0, "app") == "com.example.Reader" && (written.first?["ms"] as? [String: Any])?["eye"] as? Int == 800,
               "a word read with its sentence: eye, accessibility, block, 2 of \(passage.count) characters, 800 ms from eye to click")
+        check((written.first?["steps"] as? [String]) == ["focused:noRange", "selectedOnly:found"] && field(0, "tries") == "2" && field(0, "readMs") == "23",
+              "how it was read: the sources tried and why one passed, 2 tries, 23 ms")
+        check((written.indices.contains(5) ? written[5]["steps"] as? [String] : nil) == ["focused:noFocus", "clipboard:copiedNothing"] && field(5, "source") == "none"
+              && field(6, "steps") == "-", "a hint with nothing read says why each source passed; the next lookup doesn't inherit it")
         check(field(1, "source") == "pointer" && field(1, "trigger") == "hotkey" && field(1, "sel") == "2", "the word under the pointer: hotkey, pointer")
         check(field(2, "source") == "clipboard" && field(2, "context") == "none", "a copied word: clipboard, no context")
         check(field(3, "source") == "service" && field(3, "trigger") == "service", "a word from Services: service")

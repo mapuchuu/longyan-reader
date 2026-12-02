@@ -57,6 +57,14 @@ package enum TraceSummary {
             func sum(_ key: String) -> Int { phrases.reduce(0) { $0 + ($1[key] as? Int ?? 0) } }
             out.append("phrase cards: \(phrases.count), rows \(sum("pieces")), not in the dictionary \(sum("unknown")), more than one meaning \(sum("ambiguous")), picked \(sum("picked")), no pick \(sum("missed")), ready at the click \(phrases.filter { $0["prepared"] as? Bool == true }.count), translated \(phrases.filter { $0["translated"] as? Bool == true }.count)")
         }
+        // How the text was looked for: each source that passed, with why.
+        var passed: [String: Int] = [:]
+        for l in lines { for step in l["steps"] as? [String] ?? [] where !step.hasSuffix(":found") { passed[step, default: 0] += 1 } }
+        let readTimes = lines.compactMap { $0["readMs"] as? Int }.sorted()
+        if !readTimes.isEmpty {
+            out.append("reading: median \(readTimes[readTimes.count / 2]) ms (\(readTimes.count)), a second try \(lines.filter { ($0["tries"] as? Int ?? 1) > 1 }.count)"
+                       + (passed.isEmpty ? "" : "; sources that passed: " + passed.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")))
+        }
         out.append("model requests: \(lines.reduce(0) { $0 + ($1["calls"] as? Int ?? 0) })")
         func median(_ rows: [[String: Any]], _ key: String) -> String {
             let v = rows.compactMap { ($0["ms"] as? [String: Any])?[key] as? Int }.sorted()
