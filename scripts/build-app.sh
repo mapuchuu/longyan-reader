@@ -67,6 +67,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSHumanReadableCopyright</key><string>Free and open source (MIT). Dictionary: CC-CEDICT, CC BY-SA 4.0.</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSServices</key>
+  <array><dict>
+    <key>NSMenuItem</key><dict><key>default</key><string>Look Up in Longyan</string></dict>
+    <key>NSMessage</key><string>lookUp</string>
+    <key>NSPortName</key><string>LongyanReader</string>
+    <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
+    <key>NSRequiredContext</key><dict/>
+  </dict></array>
 </dict></plist>
 PLIST
 if [ "$mode" = "--release" ]; then

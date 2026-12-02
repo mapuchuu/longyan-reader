@@ -60,6 +60,9 @@ enum Main {
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
+    private let service = LookupService()
+    /// The last app in front that wasn't this one: where a service call's text came from.
+    private var lastOtherApp: NSRunningApplication?
     private(set) var dict: CEDict?
     let popup = PopupController()
     /// Hints shown while a pinned card is open, so they don't replace it.
@@ -127,6 +130,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Task { @MainActor in self?.hotKeyPressed() }
         }
 
+        // Look Up in Longyan, in the right-click menu (and Services). NSUpdateDynamicServices
+        // makes a new install's item appear without logging out.
+        service.onText = { [weak self] text in self?.serviceLookUp(text) }
+        // Registered under the port named by NSPortName in the Info.plist (scripts/build-app.sh),
+        // which AppKit wouldn't otherwise match for this SwiftPM-built app.
+        NSRegisterServicesProvider(service, LookupService.portName)
+        NSUpdateDynamicServices()
+
         chip.onShow = { [weak self] selection in self?.prepare(selection) }
         chip.onClick = { [weak self] selection, chipFrame in
             Task { @MainActor in await self?.chipClicked(selection, chipFrame: chipFrame) }
@@ -138,15 +149,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // the front, and again a moment later for an app that was still starting up.
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { note in
+        ) { [weak self] note in
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                if app != NSRunningApplication.current { self?.lastOtherApp = app }
                 SelectionReader.prepare(app)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     if app.isActive, !app.isTerminated { SelectionReader.prepare(app) }
                 }
             }
         }
-        if let front = NSWorkspace.shared.frontmostApplication { SelectionReader.prepare(front) }
+        if let front = NSWorkspace.shared.frontmostApplication {
+            if front != NSRunningApplication.current { lastOtherApp = front }
+            SelectionReader.prepare(front)
+        }
 
         #if DEV_TOOLS
         // Debug (dev builds only: scripts/build-app.sh --dev): describe an app's accessibility
@@ -696,6 +711,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Text from the Services menu. The app hands over only the selected text, so the sentence
+    /// around it is read with Accessibility when the selection there is the same text; otherwise
+    /// the card has just the text, as with ⌘C. A service doesn't say where the text is on screen,
+    /// so without Accessibility's position the card opens by the pointer.
+    private func serviceLookUp(_ text: String) {
+        chip.hide()
+        LocalModel.warmUp()
+        let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Calling a service brings this app to the front, so read the app the text came from.
+        let source = NSWorkspace.shared.frontmostApplication.flatMap { $0 == NSRunningApplication.current ? nil : $0 } ?? lastOtherApp
+        if AXIsProcessTrusted(), case .selection(let s) = SelectionReader.readAccessibility(from: source),
+           s.text.trimmingCharacters(in: .whitespacesAndNewlines) == wanted, s.trimmed().hasChinese {
+            show(s.trimmed(), near: s.bounds.map(Self.appKitRect) ?? Self.mouseBox)
+            return
+        }
+        let passage = Array(text)
+        let s = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .service,
+                          appName: source?.localizedName).trimmed()
+        guard s.hasChinese else { hint("No Chinese text in the selection", near: Self.mouseBox); return }
+        show(s, near: Self.mouseBox)
+    }
+
     private func chipClicked(_ selection: Selection?, chipFrame: NSRect) async {
         var selection = selection
         if selection == nil { selection = await SelectionReader.readByCopying()?.trimmed() }
@@ -720,7 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let selection = selection.wholeWords(dict: dict)
         if selection.isOneWord(dict: dict) {
             let context = Segmenter.context(for: selection.range, in: selection.passage)
-            showWord(context, appName: selection.appName, near: anchor, alone: selection.isAlone, copied: selection.source == .clipboard)
+            showWord(context, appName: selection.appName, near: anchor, alone: selection.isAlone, copied: selection.source != .accessibility)
         } else {
             showPhrase(selection, dict: dict, near: anchor)
         }

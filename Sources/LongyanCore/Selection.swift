@@ -2,7 +2,9 @@ import Foundation
 
 /// Text the user highlighted, with the text around it when the app exposes it.
 package struct Selection {
-    package enum Source: String { case accessibility, clipboard }
+    /// Where the text came from: read with Accessibility, copied with ⌘C, or handed over by the
+    /// Services menu (the selected text only, like copying).
+    package enum Source: String { case accessibility, clipboard, service }
     package let passage: [Character]
     package let range: Range<Int>          // the selection, as character offsets into passage
     package let bounds: CGRect?            // selection on screen, CoreGraphics space (top-left origin)
