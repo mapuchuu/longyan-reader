@@ -143,7 +143,7 @@ Some things differ from the Mac:
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
 - In apps that don't share the selection, the app copies it with Ctrl+C and puts your clipboard back. It doesn't do this in terminals, where Ctrl+C would stop what's running.
 
-Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it.
+Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up, and the count of lookups described under [Privacy](#privacy) in its `Trace` folder. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it.
 
 To uninstall, find Longyan Reader in Settings > Apps > Installed apps (Apps & features on Windows 10) and choose **Uninstall**. It removes your history, settings and the reading model with the app.
 
@@ -151,7 +151,11 @@ To uninstall, find Longyan Reader in Settings > Apps > Installed apps (Apps & fe
 
 Nothing you look up is ever sent anywhere. The app goes online for three things only: downloading the reading model when you ask (a plain file from hf-mirror.com, or huggingface.co if that fails, checked against its SHA-256), checking GitHub for updates once you've agreed to it (nothing about your computer is sent), and Report a Problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it. Add to Anki talks only to Anki on your own computer.
 
-Your history stays in `~/Library/Application Support/LongyanReader/History` on a Mac, or `%LOCALAPPDATA%\LongyanReader` on Windows, unless you export it. Keep 30 days, turn it off, or clear it under **Keep History** in the menu (in Lookup history on Windows). The [privacy page](https://longyan.app/privacy.html) has the details.
+Your history stays in `~/Library/Application Support/LongyanReader/History` on a Mac, or `%LOCALAPPDATA%\LongyanReader` on Windows, unless you export it. Keep 30 days, turn it off, or clear it under **Keep History** in the menu (in Lookup history on Windows).
+
+The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how many characters and meanings, and how long it took. For the eye: how often it appeared, stayed and was clicked. Never the text, a window title or a time of day. It holds 30 days at most, is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
+
+The [privacy page](https://longyan.app/privacy.html) has the details.
 
 ## Under the hood
 
@@ -182,7 +186,7 @@ Only to download the reading model once, and for update checks if you turn them 
 <details>
 <summary><b>Why does it need Accessibility?</b></summary>
 
-It's how a Mac app reads text selected in another app, along with the sentence around it. Longyan only reads it when you click the eye or press ⌃⌥L. On Windows there's no permission to give.
+It's how a Mac app reads text selected in another app, along with the sentence around it. When you finish a selection, Longyan reads it to check whether it's Chinese and whether to show the eye, and starts on the card so it's ready if you click. Nothing you select is kept unless you look it up. On Windows there's no permission to give.
 </details>
 
 <details>
@@ -200,7 +204,7 @@ Choose **Report a Problem** in the menu, or open a [wrong meaning issue](https:/
 <details>
 <summary><b>The app quit, or something else broke</b></summary>
 
-Choose **Report a Problem** from the menu bar icon. If the app quit on its own, macOS kept a crash report: open Console, choose Crash Reports, find LongyanReader and attach the newest one. The app keeps no other log, and your history is never part of a report unless you paste from it. On Windows, the app offers a report the next time it opens, with the end of its log, which never has the text you look up.
+Choose **Report a Problem** from the menu bar icon. If the app quit on its own, macOS kept a crash report: open Console, choose Crash Reports, find LongyanReader and attach the newest one. The app keeps no other log. Your history and the count of lookups are never part of a report unless you paste from them. On Windows, the app offers a report the next time it opens, with the end of its log, which never has the text you look up.
 </details>
 
 <details>

@@ -630,6 +630,20 @@ enum CLI {
         case "--bench-reload" where args.count >= 4:
             // --bench-reload N FILE: the first card after the model, or its saved states, were let go.
             try await Bench.reload(args)
+        case "--trace-check":
+            // The trace's test: its line can't hold text, and real Chinese lookups write none.
+            // Writes only to a temporary folder, and never asks the model.
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("longyan-trace-check-\(getpid())", isDirectory: true)
+            let result = await TraceCheck.run(dict: try CEDict.load(), in: folder)
+            try? FileManager.default.removeItem(at: folder)
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
+        case "--trace-summary":
+            // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
+            // share, the eye). Reads the two files and prints; nothing is sent or changed.
+            let folder = await MainActor.run { Trace.override ?? TraceFolder.url }
+            print(TraceSummary.text(in: args.count >= 3 ? URL(fileURLWithPath: args[2], isDirectory: true) : folder))
         default:
             print("usage: LongyanReader --status | --lookup \"<passage>\" <word|index> | --phrase \"<text>\" | --eval | --render … | --render-phrase …")
         }

@@ -110,6 +110,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let defaults = UserDefaults.standard
         Log.migrate()
         Log.trim()
+        TraceFolder.start()
         applyAppearance()
         if defaults.integer(forKey: "cardSizeVersion") < 2 {
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("card.") { defaults.removeObject(forKey: key) }
@@ -654,6 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Log.clear()
+        Trace.clear()
         HistoryWindow.shared.reloadIfOpen()
     }
     @objc private func refresh() {
@@ -680,6 +682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func hotKeyPressed() {
         chip.hide()
+        Trace.begin(.hotkey)
         // Without Accessibility nothing can be read (and the ⌘C fallback is dropped too):
         // say so, instead of "highlight some Chinese text" when they already have.
         guard AXIsProcessTrusted() else { Onboarding.shared.show(); return }
@@ -717,6 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// so without Accessibility's position the card opens by the pointer.
     private func serviceLookUp(_ text: String) {
         chip.hide()
+        Trace.begin(.service)
         LocalModel.warmUp()
         let wanted = text.trimmingCharacters(in: .whitespacesAndNewlines)
         // Calling a service brings this app to the front, so read the app the text came from.
@@ -734,6 +738,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func chipClicked(_ selection: Selection?, chipFrame: NSRect) async {
+        Trace.begin(.eye)
         var selection = selection
         if selection == nil { selection = await SelectionReader.readByCopying()?.trimmed() }
         guard let s = selection, s.hasChinese else {
@@ -749,6 +754,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// One dictionary word gets the word card; anything longer gets the phrase card.
     func show(_ selection: Selection, near anchor: NSRect) {
+        Trace.reading(selection)
         guard let dict else { hint("Dictionary still loading…", near: anchor); return }
         guard selection.range.count <= Self.maxSelection else {
             hint("That's a lot of text: select a sentence or two", near: anchor)
@@ -764,6 +770,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func showWord(_ captured: CapturedText) {
+        Trace.reading(pointerIn: captured.passage.count)
         guard let dict else { hint("Dictionary still loading…", near: Self.mouseBox); return }
         guard let context = Segmenter.word(at: captured.index, in: captured.passage, dict: dict) else {
             hint("Highlight Chinese text, or point at a word and press ⌃⌥L", near: Self.mouseBox)
@@ -780,10 +787,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let whole = opening.whole {
             state.openPartOf = { [weak self] in
                 self?.popup.nextOpensInPlace()
+                Trace.begin(.partOf)
                 self?.showWord(whole, appName: appName, near: anchor)
             }
         }
         lastLookupState = state
+        Trace.opened(state)
         // Usually started when the text was selected (see `prepare`); otherwise start now. The
         // card waits briefly for the answer, so it opens complete instead of growing after.
         let key = Self.wordKey(context)
@@ -877,6 +886,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // rows fill in from the top as each word's sense is chosen.
         state.resolving = !prep.done
         state.follow(prep)
+        Trace.opened(state, prep)
         popup.show(PhraseView(state: state), kind: .phrase, near: anchor, copyText: { [weak state] in state?.copyText ?? "" },
                    speech: { [weak state] in SpeechPlan(text: state?.selection.text ?? "", help: "Listen") },
                    anki: { [weak state] in state?.ankiNote })
@@ -928,6 +938,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A short message that closes itself, but only if it's still the card on screen:
     /// a lookup opened in the meantime stays open.
     func hint(_ text: String, near anchor: NSRect) {
+        Trace.hint(text)
         // Beside a pinned card, not in its place.
         let target = CardPin.shared.isOn && popup.isShowing ? hintPopup : popup
         target.show(HintView(text: text), kind: .hint, near: anchor)
