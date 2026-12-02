@@ -112,7 +112,7 @@ enum ReadApp {
 
     /// The plan, as lengths: what card would open, and why.
     private static func plan(_ s: Selection, dict: CEDict, showText: Bool) -> String {
-        let clean = LookupPlan.cleaned(s)
+        let clean = LookupPlan.cleaned(s, dict: dict)
         let changed = clean.passage != s.passage ? " | cleaned passage \(s.passage.count)→\(clean.passage.count)" : ""
         let made = LookupPlan.make(s, dict: dict)
         let kind = "kind \(made.kind?.rawValue ?? clean.origin.kind.rawValue)" + (made.inTitleMarks ? " (in title marks)" : "")

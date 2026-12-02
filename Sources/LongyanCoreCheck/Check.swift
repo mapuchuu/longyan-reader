@@ -183,7 +183,7 @@ struct Check {
             .map { "\($1.name) \($1.value)" }.joined(separator: ", "))
 
         // The text cleaning every card goes through (TextNormalizerCheck.swift), on this platform's Unicode tables.
-        let cleaning = TextNormalizerCheck.run()
+        let cleaning = TextNormalizerCheck.run(readings: dict.readings(of:))
         print("\n# text cleaning")
         print("checks \(cleaning.report.filter { $0.hasPrefix("ok") }.count) ok, \(cleaning.failures) failed")
         for line in cleaning.report where line.hasPrefix("FAIL") { print(line) }

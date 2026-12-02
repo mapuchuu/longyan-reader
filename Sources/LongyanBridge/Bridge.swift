@@ -239,7 +239,7 @@ public func ly_lookup2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: I
             return
         }
         let read = readSelection(text, start, end, origin)
-        Trace.reading(LookupPlan.cleaned(read))
+        Trace.reading(LookupPlan.cleaned(read, dict: dict))
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): openWord(id, context, origin: origin)
         case .phrase(let selection): openPhrase(id, selection)

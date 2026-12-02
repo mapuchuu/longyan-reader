@@ -826,7 +826,7 @@ enum CLI {
             if result.failures > 0 { exit(1) }
         case "--normalize-check":
             // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
-            let result = TextNormalizerCheck.run(timed: true)
+            let result = TextNormalizerCheck.run(timed: true, readings: try CEDict.load().readings(of:))
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
@@ -837,10 +837,11 @@ enum CLI {
             // characters pointed at, with the lines not called Mandarin.
             let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
             var lines = 0, counts: [String: Int] = [:], kinds: [TextKind: Int] = [:], points = 0, pointKinds: [TextKind: Int] = [:], titled = 0
+            let dict = try CEDict.load()
             for file in args.dropFirst(2) {
                 for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
                     let passage = Array(String(line))
-                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused)
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused, readings: dict.readings(of:))
                     lines += 1
                     let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
                     for name in fired { counts[name, default: 0] += 1 }

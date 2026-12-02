@@ -7,7 +7,9 @@ package enum TextNormalizerCheck {
     /// The lines it printed, and how many checks failed.
     /// `timed`: also the checks that time the cleaning (`--normalize-check` only; core-check's
     /// lines must be the same on every machine).
-    package static func run(timed: Bool = false) -> (report: [String], failures: Int) {
+    /// `readings`: each character's readings, from the dictionary (`CEDict.readings`), for the
+    /// ruby rule: pinyin goes only where it is the reading of the characters before it.
+    package static func run(timed: Bool = false, readings: @escaping (Character) -> [String]) -> (report: [String], failures: Int) {
         var report: [String] = [], failures = 0
         func check(_ ok: Bool, _ what: String) {
             report.append((ok ? "ok    " : "FAIL  ") + what)
@@ -23,7 +25,7 @@ package enum TextNormalizerCheck {
         }
         func clean(_ text: String, _ origin: ReadOrigin.Source = .focused) -> CleanText {
             let m = marked(text)
-            return TextNormalizer.normalize(m.passage, range: m.range, origin: origin)
+            return TextNormalizer.normalize(m.passage, range: m.range, origin: origin, readings: readings)
         }
         func selected(_ t: CleanText) -> String { String(t.passage[t.range]) }
         /// A fixed case: what is selected after cleaning, and the passage when it is given.
@@ -87,7 +89,7 @@ package enum TextNormalizerCheck {
         expect("【我wǒ的de书shū】", "我的书", passage: "我的书", "a syllable with no tone mark, in text that has pinyin over it")
         expect("【我(wǒ)是(shì)学(xué)生(shēng)】", "我是学生", passage: "我是学生", "pinyin in brackets after each character")
         expect("【银行（yín háng）在哪里】", "银行在哪里", passage: "银行在哪里", "pinyin in full-width brackets, once")
-        expect("【他说nǐ就走了】", "他说nǐ就走了", "one run alone stays: it may be a word someone wrote")
+        expect("【他说nǐ就走了】", "他说nǐ就走了", "pinyin that isn't the reading of the character before it stays")
         expect("【我用app看书，他用wifi上网】", "我用app看书，他用wifi上网", "English words stay")
         expect("【他叫José，她叫Zoë】", "他叫José，她叫Zoë", "one accented name is not pinyin")
         expect("【价格(USD)和重量(kg)。】", "价格(USD)和重量(kg", passage: "价格(USD)和重量(kg)。", "brackets without pinyin stay")
@@ -99,13 +101,36 @@ package enum TextNormalizerCheck {
         expect("今天jīntiān我们wǒmen去qù【公园】gōngyuán", "公园", passage: "今天我们去公园", "and the word selected in it")
         expect("【我wǒ的de朋友péngyou】", "我的朋友", passage: "我的朋友", "a word with a toneless syllable")
         expect("【我Wǒ是shì学xué生shēng】", "我是学生", passage: "我是学生", "a capital that starts the ruby goes with the rest")
-        // Names and places written in pinyin are content, not ruby (review 23, finding 2).
+        // Names and places written in pinyin are content, not ruby (review 23, finding 2), and so
+        // is pinyin a sentence talks about (review 30, N3): none of it is the reading of the
+        // characters right before it.
         for line in ["他叫Lǐ Míng，她叫Wáng Fāng。", "我们在Chóngqìng吃了火锅，然后去Chéngdū。", "我的老师是Zhāng老师，他教我们Hànyǔ。",
-                     "我去了Běijīng和Shànghǎi，在北京Běijīng住de很好", "我姓Wáng，他姓Lǐ。", "我们学了lǎoshī和tóngxué。"] {
-            expect("【\(line)】", String(line.dropLast(line.hasSuffix("。") ? 1 : 0)), passage: line, "pinyin that says what no character does stays: \(line)")
+                     "我姓Wáng，他姓Lǐ。", "我们学了lǎoshī和tóngxué。",
+                     "“妈”读mā，“马”读mǎ。", "这个字读shì，那个字读shí。", "他说的是nǐ hǎo，不是nín hǎo。", "我在café工作，他在café吃饭。",
+                     "我喜欢Pokémon，也喜欢Pokémon卡。"] {
+            let ends = { (c: Character) in isCJK(c) || c.isLetter }
+            let want = line.drop { !ends($0) }.reversed().drop { !ends($0) }.reversed()
+            expect("【\(line)】", String(want), passage: line, "pinyin that isn't the reading before it stays: \(line)")
         }
+        expect("【我去了Běijīng和Shànghǎi，在北京Běijīng住de很好】", "我去了Běijīng和Shànghǎi，在北京住de很好",
+               "a place stays; the same place written after its characters is their reading and goes")
+        expect("【王老师Wáng lǎoshī来了。】", "王老师来了", passage: "王老师来了。", "a name after a title is the reading of both, and goes")
+        expect("【王Wáng老师lǎoshī好hǎo。】", "王老师好", passage: "王老师好。", "pinyin after a name and a title")
+        // In text that has ruby, pinyin that is not a reading still stays.
+        expect("【你nǐ好hǎo，我叫Mǎlì，她是de。】", "你好，我叫Mǎlì，她是de", "beside ruby, a name and a syllable that read no character before them stay")
+        expect("【你nǐ好hǎo，这是a，那是iPhone。】", "你好，这是a，那是iPhone", "beside ruby, English stays")
+        expect("【火锅huǒguō很好吃hǎochī，我们在Chóngqìng吃。】", "火锅很好吃，我们在Chóngqìng吃", "words read, a place kept")
+        expect("【学生xuésheng们men好hǎo】", "学生们好", passage: "学生们好", "a neutral tone and an unmarked syllable")
+        expect("【请问qǐngwèn，你叫什么名字míngzi？】", "请问，你叫什么名字", "readings of two-character words")
+        expect("【女nǚ儿ér，绿lǜ色sè】", "女儿，绿色", "ü as written")
+        expect("【女nv3儿er】", "女nv3儿er", "numbered pinyin is not ruby")
+        expect("【绿lv色sè，去qù哪儿nǎr】", "绿色，去哪儿", "ü written as v, and a syllable with -r read over 儿")
+        expect("【银行yínháng，行xíng不行bùxíng】", "银行，行不行", "a character with two readings, either one")
+        expect("【一yī二èr三sān】", "一二三", passage: "一二三", "pinyin before a numeral")
+        let none = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 0..<9, origin: .focused)
+        check(String(none.passage) == "你nǐ好hǎo世界", "with no readings to compare with, no pinyin goes")
         check(cleanedOf("【你nǐ好hǎo】") == [.ruby], "the ruby rule is the one named")
-        let overRuby = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 2..<2, origin: .pointer)
+        let overRuby = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 2..<2, origin: .pointer, readings: readings)
         check(overRuby.range == 1..<1 && overRuby.passage[1] == "好", "pointing at pinyin lands on the next character")
 
         // 5. The citation Books and Kindle add to copied text. Only copied text is looked at.
@@ -267,7 +292,7 @@ package enum TextNormalizerCheck {
             let passage = Array(text)
             let a = next(passage.count + 1), b = next(6) == 0 ? a : next(passage.count + 1)
             let range = min(a, b)..<max(a, b)
-            let t = TextNormalizer.normalize(passage, range: range, origin: .focused)
+            let t = TextNormalizer.normalize(passage, range: range, origin: .focused, readings: readings)
             newTrials += 1
             fired.formUnion(t.cleaned)
             var failed: [String] = []
@@ -276,7 +301,7 @@ package enum TextNormalizerCheck {
             // No Chinese character is lost, in the selection or anywhere else.
             func chinese(_ text: some Sequence<Character>) -> String { text.filter(isCJK).map(bare).joined() }
             if chinese(passage[range]) != chinese(t.passage[t.range]) || chinese(passage) != chinese(t.passage) { newLost += 1; failed.append("lost") }
-            let twice = TextNormalizer.normalize(t.passage, range: t.range, origin: .focused)
+            let twice = TextNormalizer.normalize(t.passage, range: t.range, origin: .focused, readings: readings)
             if twice.passage != t.passage || twice.range != t.range { newTwice += 1; failed.append("twice") }
             if !failed.isEmpty, firstNew == nil {
                 firstNew = "\(failed.joined(separator: ", ")): \(String(passage).debugDescription) \(range) → \(String(t.passage).debugDescription) \(t.range)"

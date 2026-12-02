@@ -26,7 +26,7 @@ enum EdgeHarness {
             let src = ReadOrigin.Source(rawValue: obj["src"] as? String ?? "") ?? .focused   // "accessibility": focused
             let t0 = Date()
             let s0 = Selection(passage: passage, range: lo..<hi, bounds: nil, source: src, appName: "Edge")
-            let trimmed = LookupPlan.cleaned(s0)
+            let trimmed = LookupPlan.cleaned(s0, dict: dict)
             out["trimmed"] = trimmed.text
             // Only when there is something to say, so outputs for Mandarin text stay as they were.
             if ![.mandarin, .noChinese].contains(trimmed.origin.kind) { out["textKind"] = trimmed.origin.kind.rawValue }

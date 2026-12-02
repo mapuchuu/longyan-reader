@@ -801,7 +801,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// anything longer the phrase card, and text with no card a hint saying why. `read` is as
     /// its reader gave it; with an empty range it is the word under the pointer.
     func show(_ read: Selection, near anchor: NSRect) {
-        Trace.reading(LookupPlan.cleaned(read))
+        Trace.reading(LookupPlan.cleaned(read, dict: dict))
         guard let dict else { hint("Dictionary still loading…", near: anchor); return }
         switch LookupPlan.make(read, dict: dict) {
         case .word(let context, let origin): showWord(context, origin: origin, near: anchor)
