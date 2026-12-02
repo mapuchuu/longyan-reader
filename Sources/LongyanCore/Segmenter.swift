@@ -363,3 +363,54 @@ package extension Segmenter {
         WordInContext(word: String(passage[range]), passage: passage, wordRange: range, alternatives: [])
     }
 }
+
+// MARK: - Tokenizer switch (measurement only)
+
+/// LONGYAN_BREAKER=tagger|runs|chars swaps the tokenizer under the segmenter's rules, so the
+/// splitter corpus (scripts/splitter-check.py) can be scored on each one on a Mac. Only the
+/// command-line modes call this; the app itself always uses the system's tokenizer.
+///   tagger  the Windows app's (Resources/splitter.tsv, loaded as the bridge loads it)
+///   runs    none: each run of Chinese characters is one token, the dictionary rules do it all
+///   chars   one character per token (what longyan-core-check runs)
+package enum BreakerSwitch {
+    /// Run from the repo, after the platform's own tokenizer is installed.
+    package static func apply(_ name: String? = ProcessInfo.processInfo.environment["LONGYAN_BREAKER"]) {
+        switch name {
+        case nil, "": return
+        case "tagger":
+            let dir = URL(fileURLWithPath: "Resources", isDirectory: true)
+            let b = TaggerWordBreaker(weights: dir.appendingPathComponent("splitter.tsv"), cedict: dir.appendingPathComponent("cedict_ts.u8"))
+            guard b.isLoaded else { stop("LONGYAN_BREAKER=tagger: Resources/splitter.tsv or cedict_ts.u8 is missing (run from the repo)") }
+            Platform.wordBreaker = b
+        case "runs": Platform.wordBreaker = RunBreaker(base: Platform.wordBreaker, whole: true)
+        case "chars": Platform.wordBreaker = RunBreaker(base: Platform.wordBreaker, whole: false)
+        default: stop("LONGYAN_BREAKER must be tagger, runs or chars")
+        }
+    }
+
+    /// A wrong switch must not score as the system's tokenizer.
+    private static func stop(_ message: String) -> Never {
+        FileHandle.standardError.write(Data((message + "\n").utf8))
+        exit(2)
+    }
+}
+
+/// No tokenizer: each run of Chinese characters is one token (`whole`), or each character is.
+/// The script still comes from the tokenizer it replaces.
+private struct RunBreaker: WordBreaker {
+    let base: WordBreaker
+    let whole: Bool
+    func script(of text: String) -> ChineseScript { base.script(of: text) }
+    func words(in text: String, script: ChineseScript) -> [Range<String.Index>] {
+        var out: [Range<String.Index>] = []
+        var i = text.startIndex
+        while i < text.endIndex {
+            guard isCJK(text[i]) else { i = text.index(after: i); continue }
+            var j = text.index(after: i)
+            if whole { while j < text.endIndex, isCJK(text[j]) { j = text.index(after: j) } }
+            out.append(i..<j)
+            i = j
+        }
+        return out
+    }
+}

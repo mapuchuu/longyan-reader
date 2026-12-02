@@ -17,6 +17,8 @@ import SwiftUI
 enum CLI {
     /// Keeps the main thread free (SwiftUI rendering needs it) and exits when done.
     static func run(_ args: [String]) -> Never {
+        // LONGYAN_BREAKER swaps the tokenizer for these modes only (Segmenter.swift, BreakerSwitch).
+        BreakerSwitch.apply()
         Task { @MainActor in
             do { try await dispatch(args) } catch { print("error:", error.localizedDescription) }
             exit(0)
