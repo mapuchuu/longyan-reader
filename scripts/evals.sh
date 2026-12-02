@@ -4,22 +4,29 @@
 #   scripts/evals.sh              compare with the baseline; exits 1 on a regression
 #   scripts/evals.sh --update     run, then save the results as the new baseline
 #   scripts/evals.sh --binary B   use another build (default: the app in build/)
+#   scripts/evals.sh --split      only the split-* rows (the word splitter; no model, about a minute)
 #
 # A regression is fewer right answers, more wrong notes shown, or a timing more than
 # 15% slower (timings are this Mac's; refresh the baseline after changing machine).
 # Environment variables reach the app, so LONGYAN_GGUF=… or LONGYAN_BACKEND=ollama
 # evaluates another model. notes/real-eval.tsv quotes a book and isn't in the repo;
 # its evals are skipped when it's missing. Raw outputs go to build/evals/.
+#
+# The split-* rows score the word splitter on notes/splitter-corpus (scripts/splitter-check.py):
+# phrase rows and clicks, on Apple's tokenizer and on the Windows app's (LONGYAN_BREAKER=tagger),
+# how many sentences the two split the same, and how many clicks open the row over them.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 binary="build/Longyan Reader.app/Contents/MacOS/LongyanReader"
 update=0
+split_only=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --update) update=1 ;;
+    --split) split_only=1 ;;
     --binary) binary="$2"; shift ;;
-    *) echo "usage: scripts/evals.sh [--update] [--binary PATH]" >&2; exit 2 ;;
+    *) echo "usage: scripts/evals.sh [--update] [--split] [--binary PATH]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -41,6 +48,7 @@ run() {
 # The summary lines each eval prints, turned into rows of results.tsv.
 fraction() { grep -oE "$1 [0-9]+/[0-9]+" | head -1 | awk '{ split($2, a, "/"); printf "%s\t%s", a[1], a[2] }'; }
 
+model_evals() {
 run words --eval
 f=$(fraction words < "$out/words.txt"); ms=$(sed -nE 's/.*avg ([0-9]+) ms.*/\1/p' "$out/words.txt")
 printf 'words\t%s\t%s\n' "$f" "$ms" >> "$results"
@@ -75,10 +83,23 @@ if [ -f notes/real-eval.tsv ]; then
 else
   echo "real            skipped (notes/real-eval.tsv not present)" >&2
 fi
+}
+[ $split_only = 1 ] || model_evals
+
+printf '%-16s' split >&2
+start=$(date +%s)
+LY_BIN="$binary" python3 -I scripts/splitter-check.py --rows "$out" >> "$results"
+echo "$(( $(date +%s) - start )) s" >&2
 
 baseline=scripts/eval-baseline.tsv
 if [ $update = 1 ]; then
-  cp "$results" "$baseline"
+  if [ $split_only = 1 ] && [ -f "$baseline" ]; then
+    # Only the split rows were run: the other rows keep their saved numbers.
+    { grep -v '^split-' "$baseline"; grep '^split-' "$results"; } > "$out/baseline.tsv"
+    cp "$out/baseline.tsv" "$baseline"
+  else
+    cp "$results" "$baseline"
+  fi
   column -t -s $'\t' "$baseline"
   echo "saved as $baseline"
   exit 0
@@ -104,8 +125,8 @@ awk -F'\t' '
     printf "%-14s %4s/%-4s %s%s\n", $1, $2, ($1 == "wrong-notes" ? "-" : $3), time, note
   }
   END {
-    for (k in br) if (!(k in seen)) printf "%-14s not run\n", k
+    for (k in br) if (!(k in seen) && !(only && k !~ /^split-/)) printf "%-14s not run\n", k
     if (bad) { print "REGRESSION"; exit 1 }
     print "no regressions"
   }
-' "$baseline" "$results"
+' only=$split_only "$baseline" "$results"
