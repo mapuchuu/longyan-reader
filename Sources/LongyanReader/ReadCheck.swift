@@ -287,6 +287,12 @@ enum ReadCheck {
             await read("budget: a text element 20 levels down", from: e, retrying: true)
             await read("budget: the same, where the PDF source would be next", from: e, appID: "com.apple.Preview", retrying: true)
         } else { out.append("== budget: no deep element") }
+        // The shortcut is a request: a selection read that went over its time doesn't stop the
+        // word under the pointer, and a budget skip isn't taken for an app that didn't answer.
+        if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.slowEmpty.rawValue) {
+            await read("budget: the shortcut after a slow selection read: the pointer is still asked", from: e, trigger: .hotkey)
+            await read("budget: the same where the PDF source would be next: skipped for the budget, not for no answer", from: e, appID: "com.apple.Preview")
+        } else { out.append("== budget: no slow element") }
 
         window.orderOut(nil)
         await read("no window, so no focused element")
@@ -418,7 +424,7 @@ private final class FocusWindow: NSWindow {
 private final class StandIn: NSView {
     enum Kind: String, CaseIterable {
         case selectedOnly, emptySelectedOnly, rangeNoString, rangeOnly, emptyRange, rangePastEnd
-        case lateString, slowOnce
+        case lateString, slowOnce, slowEmpty
 
         /// The ones every read is tried on, in one pass.
         static let plain: [Kind] = [.selectedOnly, .emptySelectedOnly, .rangeNoString, .rangeOnly, .emptyRange, .rangePastEnd]
@@ -442,6 +448,7 @@ private final class StandIn: NSView {
             case .rangePastEnd: "gives a range past the end of its text"
             case .lateString: "can't give the text around its range the first time it is asked"
             case .slowOnce: "takes 0.4 s over the first question"
+            case .slowEmpty: "answers its range in 0.2 s, and nothing is selected"
             }
         }
     }
@@ -460,14 +467,16 @@ private final class StandIn: NSView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
-    override func accessibilitySelectedText() -> String? { kind == .emptySelectedOnly ? "" : "关系" }
+    override func accessibilitySelectedText() -> String? { kind == .emptySelectedOnly || kind == .slowEmpty ? "" : "关系" }
     override func accessibilitySelectedTextRange() -> NSRange {
         if kind == .slowOnce {
             asks += 1
             if asks == 1 { Thread.sleep(forTimeInterval: 0.4) }   // busy: the question gets no answer in time
         }
+        // Slow but answering: the pass goes over its time, and no question goes unanswered.
+        if kind == .slowEmpty { Thread.sleep(forTimeInterval: 0.2) }
         switch kind {
-        case .emptyRange: return NSRange(location: 2, length: 0)
+        case .emptyRange, .slowEmpty: return NSRange(location: 2, length: 0)
         case .rangePastEnd: return NSRange(location: 8, length: 6)
         default: return NSRange(location: 2, length: 2)
         }
@@ -492,7 +501,7 @@ private final class StandIn: NSView {
         case .selectedOnly, .emptySelectedOnly: return selector == selected
         case .rangeNoString: return selector == range || selector == selected
         case .rangeOnly: return selector == range
-        case .emptyRange, .rangePastEnd, .lateString, .slowOnce: return [range, selected, string, count].contains(selector)
+        case .emptyRange, .rangePastEnd, .lateString, .slowOnce, .slowEmpty: return [range, selected, string, count].contains(selector)
         }
     }
 }

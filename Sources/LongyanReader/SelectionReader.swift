@@ -232,7 +232,7 @@ enum SelectionReader {
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
             if ax.unanswered > 0 { note("no answer in time: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); break }
-            if ax.spent, !(source is SelectedOnlySource) { note("budget spent: \(source.id.rawValue) not asked"); ax.passed(source.id, .timeout); continue }
+            if ax.spent, !(source is SelectedOnlySource) { note("budget spent: \(source.id.rawValue) not asked"); ax.passed(source.id, .overBudget); continue }
             let unanswered = ax.unanswered
             switch source.read(q, ax) {
             case .found(let read):
@@ -253,9 +253,10 @@ enum SelectionReader {
         }
         if found == nil, q.trigger == .hotkey {
             // Asked on a key press only, and bounded by their own limits (a page of lines), so
-            // the call count doesn't stop them. An app that isn't answering does.
+            // neither the call count nor the time a slow selection read took stops them: the
+            // shortcut is a request. An app that isn't answering does.
             for source in pointerSources {
-                if ax.outOfTime { ax.passed(source.id, .timeout); break }
+                if ax.unanswered > 0 { ax.passed(source.id, .timeout); break }
                 switch source.read(q, ax) {
                 case .found(let s): found = s
                 case .next(let miss): ax.passed(source.id, miss)

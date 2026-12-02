@@ -111,12 +111,12 @@ static class ReadMiss
     public const string NotTrusted = "notTrusted", NoFocus = "noFocus", NoElement = "noElement", NotText = "notText",
         Password = "password", Terminal = "terminal", NoSelection = "noSelection", EmptySelection = "emptySelection",
         NoRange = "noRange", RangeOutside = "rangeOutside", NoDocument = "noDocument", NotFound = "notFound",
-        NoTree = "noTree", Timeout = "timeout", Busy = "busy", NotNear = "notNear", OffScreen = "offScreen",
+        NoTree = "noTree", Timeout = "timeout", Busy = "busy", OverBudget = "overBudget", NotNear = "notNear", OffScreen = "offScreen",
         CopyUnsafe = "copyUnsafe", CopiedNothing = "copiedNothing", CopiedNotText = "copiedNotText", NotWanted = "notWanted";
     public static readonly string[] All =
     {
         NotTrusted, NoFocus, NoElement, NotText, Password, Terminal, NoSelection, EmptySelection, NoRange, RangeOutside, NoDocument, NotFound,
-        NoTree, Timeout, Busy, NotNear, OffScreen, CopyUnsafe, CopiedNothing, CopiedNotText, NotWanted,
+        NoTree, Timeout, Busy, OverBudget, NotNear, OffScreen, CopyUnsafe, CopiedNothing, CopiedNotText, NotWanted,
     };
 }
 

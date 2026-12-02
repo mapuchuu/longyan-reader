@@ -71,6 +71,7 @@ package enum ReadMiss: String, Sendable, Codable, CaseIterable {
     case emptySelection     // it has one and nothing is selected
     case noRange, rangeOutside, noDocument, notFound
     case noTree, timeout, busy
+    case overBudget         // not asked: the pass had used its calls or its time, though the app answered
     case notNear, offScreen
     case copyUnsafe, copiedNothing, copiedNotText
     case notWanted          // Services: the selection there is not the text handed over
