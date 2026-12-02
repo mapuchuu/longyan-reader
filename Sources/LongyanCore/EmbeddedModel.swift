@@ -190,16 +190,15 @@ package final class EmbeddedModel: @unchecked Sendable {
     private func queued() { waitingLock.withLock { waiting += 1 } }
     private func started() { waitingLock.withLock { waiting -= 1 } }
 
-    /// On a CPU, where reading a prompt is most of a card's time, the state after each kind of
-    /// request's instructions is kept even when they're short: made ahead of the first card
-    /// when the model is free (warmUp), else by the first request of the kind as it reads them
-    /// (`read`). On the Mac's GPU those ~50 tokens take ~15 ms, so it keeps its own rule (only
-    /// starts of 64 tokens or more). Everywhere a prompt starts from the longest kept start it
-    /// begins with (`PrefixStore`).
-    /// Reading the instructions apart from the rest changes the last digits of the numbers on
-    /// the CPU, and with them a near tie now and then, but toward the Mac's answers: in the speed
-    /// job 1 of 27 bridge cards and 2 of 184 eval picks differ from the Mac's with it, 3 and 3
-    /// without. Which machines prime is ModelPolicy's; LONGYAN_PRIME=0 or 1 turns it off or on.
+    /// The state after each kind of request's instructions is kept even when they're short
+    /// (about 50 tokens): made ahead of the first card when the model is free (warmUp), else by
+    /// the first request of the kind as it reads them (`read`). A prompt starts from the
+    /// longest kept start it begins with (`PrefixStore`).
+    /// Reading the instructions apart from the rest changes the last digits of the numbers,
+    /// and with them a near tie now and then. On a CPU that went toward the Mac's answers: in
+    /// the speed job 1 of 27 bridge cards and 2 of 184 eval picks differed from the Mac's with
+    /// it, 3 and 3 without. Which machines prime is ModelPolicy's (all that run the model);
+    /// LONGYAN_PRIME=0 or 1 turns it off or on.
     static var primesPrefixes: Bool { ModelPolicy.current.primesPrefixes }
 
     /// Reads in one system turn and keeps its state as a prefix. False when a request is waiting.

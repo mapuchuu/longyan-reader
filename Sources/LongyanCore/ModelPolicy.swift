@@ -142,15 +142,19 @@ package struct ModelPolicy: Equatable, Sendable {
         // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
         threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
         threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
-        primesPrefixes = by(false,              false,              true,               false)
-        prefixMin      = by(64,                 64,                 16,                 64)
+        // Every machine that runs the model keeps each kind of request's instructions (about
+        // 50 tokens): a fifth of a word card's prompt isn't read again. Read apart from the
+        // rest, the last digits of the numbers can differ and a near tie can go the other way.
+        primesPrefixes = by(true,               true,               true,               false)
+        prefixMin      = by(16,                 16,                 16,                 64)
         // Where the instructions are primed there are three starts to keep: a pick's
         // instructions, a translation's, and a translation's with its worked examples.
-        keptPrefixes   = by(2,                  2,                  3,                  2)
+        keptPrefixes   = by(3,                  3,                  3,                  2)
         // Whole prompts on a PC: none. A state is 58 MB or more and costs time to copy out on
         // every request, and none was ever read back there (0 of about 60 requests, 230 to
-        // 244 MB held).
-        keptPrompts    = by(2,                  2,                  0,                  2)
+        // 244 MB held). None on a tight Mac either: with three starts kept, two more states
+        // would make 296 MB where there were 187; without them it is 166.
+        keptPrompts    = by(2,                  0,                  0,                  2)
         idleUnload     = by(300,                300,                300,                300)
         onWarning      = by(.dropStates,        .dropStates,        .dropStates,        .dropStates)
         onCritical     = by(.unloadNow,         .unloadNow,         .unloadNow,         .unloadNow)
@@ -161,13 +165,15 @@ package struct ModelPolicy: Equatable, Sendable {
 
     /// The switches that change one line for a test run:
     /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
-    /// LONGYAN_PREFIX_MIN, LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
+    /// LONGYAN_PREFIX_MIN, LONGYAN_KEPT_PROMPTS (whole-prompt states kept; 0: none saved),
+    /// LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
     /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds.
     package func overridden(by env: [String: String]) -> ModelPolicy {
         var p = self
         if env["LONGYAN_PRIME"] == "1" { p.primesPrefixes = true; p.prefixMin = 16 }
         if env["LONGYAN_PRIME"] == "0" { p.primesPrefixes = false; p.prefixMin = 64 }
         if let v = env["LONGYAN_PREFIX_MIN"].flatMap(Int.init) { p.prefixMin = v }
+        if let v = env["LONGYAN_KEPT_PROMPTS"].flatMap(Int.init) { p.keptPrompts = max(0, v) }
         if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { p.threads = t; p.threadsBatch = t }
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }

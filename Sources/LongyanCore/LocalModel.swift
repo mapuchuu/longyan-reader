@@ -82,7 +82,7 @@ package enum LocalModel {
         guard enabled else { return }
         guard ollamaAllowed || !EmbeddedModel.tooSlow else { return }
         if backend == .embedded {
-            // A pick's instructions, then a translation's (where prefixes are primed: Windows).
+            // A pick's instructions, then a translation's (where the policy primes them).
             EmbeddedModel.shared.warmUp(systems: [chooseAllInstructions, translationInstructions + (promptV2 ? " " + keepWords : "")])
             checkWarmUp(); return
         }
