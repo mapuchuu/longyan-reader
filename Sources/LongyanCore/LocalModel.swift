@@ -420,6 +420,9 @@ package enum LocalModel {
                 await onPick(i, p.number)
             }
         } catch { note(error); throw error }
+        // A cancelled reader's loop ends as if the reply were over: that is a cancel, not a
+        // short reply, and it says nothing about whether the model works.
+        try Task.checkCancellation()
         note(nil)
         guard picks.count == words.count else { throw unexpected("\(picks.count) of \(words.count) picks") }
         return picks
@@ -568,6 +571,7 @@ package enum LocalModel {
                     if t != text { text = t; await onText(text) }
                 }
             } catch { note(error); throw error }
+            try Task.checkCancellation()   // (as in `pickByScoring`)
             note(nil)
             return text
         }

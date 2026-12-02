@@ -250,7 +250,11 @@ package final class PhraseState {
                     onGiveUp()
                     reportMisses(.timedOut)
                     return out
-                } catch { continue }
+                } catch {
+                    // A newer card cancelled this one: nothing more is asked, and no row is told why.
+                    if error is CancellationError || Task.isCancelled { return out }
+                    continue
+                }
                 answered = true
                 for (i, n) in picks.enumerated() {
                     if let n { out[chunk[i].id] = choice(i, n) } else { noFit.insert(chunk[i].id) }

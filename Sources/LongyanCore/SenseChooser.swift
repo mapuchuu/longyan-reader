@@ -112,8 +112,12 @@ package enum SenseChooser {
                 throw e   // the model read the sentence and nothing fit: don't guess another way
             } catch let e as LocalModel.TimedOut {
                 throw e   // the card has waited as long as it waits: it stops here and says so
-            } catch {}    // not answering: fall back below
+            } catch {
+                // A cancel is a cancel: no other model is asked for a card that is gone.
+                if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            }             // not answering: fall back below
         }
+        try Task.checkCancellation()
         fallbackLock.withLock { _fallbacks += 1 }
         var lastError: Error?
         // LONGYAN_SKIP_MODEL=1 exercises the translation fallback in tests.
