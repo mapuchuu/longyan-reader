@@ -88,6 +88,10 @@ enum ReadCheck {
         pdfEnglish.top = Fake.pdfView(in: window, selected: "Reader", identifier: "pdf-en")
         content.addSubview(pdfEnglish)
         let chromium = FakeHost(frame: NSRect(x: 100, y: 432, width: 40, height: 6))
+        // Finder's list of files: rows of names, a row selected, no selected text anywhere.
+        let files = FakeHost(frame: NSRect(x: 200, y: 432, width: 40, height: 6))
+        files.top = Fake.fileList(identifier: "files")
+        content.addSubview(files)
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 430))
         content.addSubview(web)
         window.orderFrontRegardless()
@@ -103,6 +107,7 @@ enum ReadCheck {
         func read(_ label: String, from start: AXUIElement? = nil, in app: NSRunningApplication? = nil, trigger: ReadOrigin.Trigger = .eye,
                   wanted: String? = nil, appID: String? = nil, retrying: Bool = false, acted: Bool = false, switched: Bool = false) async {
             try? await Task.sleep(for: .milliseconds(150))
+            TextCapture.trace = []   // only the pointer sources reset it; a read that skips them would print the last one's
             // The shortcut's point is far off every screen, where there is no element.
             let q = ReadQuery(app: app ?? NSRunningApplication.current, trigger: trigger, point: trigger == .hotkey ? CGPoint(x: -9000, y: -9000) : nil,
                               wanted: wanted, start: start, appID: appID)
@@ -166,6 +171,11 @@ enum ReadCheck {
             await read("stand-in: " + kind.label, from: e)
         }
         if let e = await find(kAXButtonRole) { await read("a button", from: e) } else { out.append("== a button: not found") }
+        // The focus rules text out (EyePolicy.ruledOut): the chain isn't walked, nor a second pass made.
+        if let e = await find(kAXListRole, identifier: "files") {
+            await read("Finder-like: a drag over files in a list (the eye)", from: e, retrying: true)
+            await read("Finder-like: the same, by the shortcut", from: e, trigger: .hotkey, retrying: true)
+        } else { out.append("== Finder-like: no list") }
 
         // A web page, as Safari has: selections are text-marker ranges on the web area.
         let cases: [(String, String)] = [
@@ -558,6 +568,19 @@ private final class Fake: NSObject {
             kAXWindowAttribute: { [weak window] in window }, kAXVisibleChildrenAttribute: { [weak view] in view?.children },
         ]
         return view
+    }
+
+    /// A list of files as Finder has: rows with a name each, one selected, and no text
+    /// selection on any of them.
+    static func fileList(identifier: String) -> Fake {
+        let list = Fake(role: kAXListRole, values: ["AXIdentifier": { identifier }])
+        for name in ["笔记.txt", "照片.jpg", "test.txt"] {
+            let row = Fake(role: kAXRowRole, parent: list)
+            row.children = [Fake(role: kAXStaticTextRole, parent: row, values: [kAXValueAttribute: { name }])]
+            list.children.append(row)
+        }
+        list.values[kAXSelectedRowsAttribute] = { [weak list] in list.map { [$0.children[1]] } }
+        return list
     }
 
     /// `levels` groups one inside the next, the innermost a text element that gives its range

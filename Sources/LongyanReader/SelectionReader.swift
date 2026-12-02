@@ -231,7 +231,12 @@ enum SelectionReader {
         trace = []
         let ax = AXSession(q)
         var found: Selection?
-        for source in selectionSources(ax) {
+        // The focus already rules text out (a list of files, a row, a control, a window:
+        // `EyePolicy.ruledOut`): no source is asked, so a drag in Finder costs the few calls
+        // that found the focus, and the miss isn't one a second pass could change.
+        let ruledOut = EyePolicy.ruledOut(byFocus: ax.focusedRole)
+        if ruledOut { note("the focus is no text: nothing asked"); ax.passed(.focused, .notText) }
+        for source in ruledOut ? [] : selectionSources(ax) {
             // An app that isn't answering is asked nothing more. With the budget spent, only the
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
