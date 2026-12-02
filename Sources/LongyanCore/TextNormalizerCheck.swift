@@ -5,7 +5,9 @@ import Foundation
 /// must keep on random text. No dictionary and no model.
 package enum TextNormalizerCheck {
     /// The lines it printed, and how many checks failed.
-    package static func run() -> (report: [String], failures: Int) {
+    /// `timed`: also the checks that time the cleaning (`--normalize-check` only; core-check's
+    /// lines must be the same on every machine).
+    package static func run(timed: Bool = false) -> (report: [String], failures: Int) {
         var report: [String] = [], failures = 0
         func check(_ ok: Bool, _ what: String) {
             report.append((ok ? "ok    " : "FAIL  ") + what)
@@ -279,6 +281,26 @@ package enum TextNormalizerCheck {
         check(newLost == 0, "no Chinese character is lost, selected or not (\(newLost) wrong)")
         check(newTwice == 0, "cleaning clean text changes nothing (\(newTwice) wrong)")
         if let firstNew { report.append("      first: " + firstNew) }
+
+        // 10. Long copied text (review 23, finding 4): 200,000 characters in 3,000 paragraphs,
+        // with Books' citation after them, clean in one pass over the text, and once per read.
+        let paragraph = "他们在会议上讨论了经济发展的问题，大家都很认真地听着，也提出了很多不同的想法和意见。会议一直开到很晚才结束。"
+        var long = ""
+        while long.count < 200_000 { long += paragraph + "\n\n" }
+        long += "Excerpt From\n活着\n余华\nThis material may be protected by copyright."
+        let longRead = Selection(passage: Array(long), range: 0..<long.count, bounds: nil, origin: ReadOrigin(source: .clipboard))
+        let clock = ContinuousClock()
+        var longClean: CleanText?
+        let once = clock.measure { longClean = TextNormalizer.normalize(longRead.passage, range: longRead.range, origin: .clipboard) }
+        check(longClean.map { !String($0.passage).contains("Excerpt From") && $0.passage.count > 199_000 } ?? false,
+              "the citation is cut after \(long.count) copied characters, and nothing before it")
+        _ = LookupPlan.cleaned(longRead)
+        let again = clock.measure { for _ in 0..<3 { _ = LookupPlan.worth(longRead) } }
+        if timed {
+            let ms = { (d: Duration) in Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15 }
+            check(ms(once) < 50, String(format: "%d copied characters clean in under 50 ms (%.1f ms on this machine)", long.count, ms(once)))
+            check(ms(again) < 1, String(format: "the same read asked about three more times is not cleaned again (%.2f ms)", ms(again)))
+        }
         return (report, failures)
     }
 }

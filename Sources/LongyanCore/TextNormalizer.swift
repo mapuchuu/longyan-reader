@@ -57,10 +57,12 @@ package enum TextNormalizer {
     package static func normalize(_ passage: [Character], range: Range<Int>, origin: ReadOrigin.Source) -> CleanText {
         var text: [Kept] = passage.enumerated().map { ($0.element, $0.offset) }
         var cleaned: Cleaned = []
-        /// Runs one rule; true when it changed the text.
+        /// Runs one rule; true when it changed the text. Every rule but the invisible one only
+        /// removes characters, so for them the same count is the same text: comparing every
+        /// character of a long text after each rule cost more than the rules.
         func run(_ rule: Cleaned, _ pass: ([Kept]) -> [Kept]) -> Bool {
             let out = pass(text)
-            guard out.count != text.count || zip(out, text).contains(where: { $0.c != $1.c }) else { return false }
+            guard out.count != text.count || (rule == .invisible && zip(out, text).contains(where: { $0.c != $1.c })) else { return false }
             cleaned.insert(rule)
             text = out
             return true
@@ -68,13 +70,14 @@ package enum TextNormalizer {
         // What one rule takes out can leave something for an earlier one (pinyin gone from
         // between spaced characters), so they run until nothing changes: cleaning clean text
         // changes nothing. Ordinary text passes once.
+        // Taking a line wrap out, or a citation off the end, leaves nothing for another rule.
         for _ in 0..<4 {
             var changed = run(.invisible, dropInvisible)
             changed = run(.unwrapped, unwrap) || changed
             changed = run(.spaced, closeUp) || changed
             changed = run(.ruby, dropRuby) || changed
-            if origin == .clipboard { changed = run(.citation, cutCitation) || changed }
-            if !changed || cleaned.subtracting(.unwrapped).isEmpty { break }
+            if origin == .clipboard { _ = run(.citation, cutCitation) }
+            if !changed || cleaned.subtracting([.unwrapped, .citation]).isEmpty { break }
         }
         let kept = text.map(\.c), source = text.map(\.at)
         let mapped = map(range, source: source)
@@ -116,6 +119,8 @@ package enum TextNormalizer {
 
     /// Words of written Cantonese that Mandarin text doesn't use.
     private static let cantonese: Set<Character> = ["嘅", "咗", "冇", "哋", "嚟", "佢", "唔", "乜", "啲", "喺", "睇", "嘢"]
+    /// The same by code point, which is quicker to ask on a long text than the characters.
+    private static let cantoneseScalars = Set(cantonese.compactMap { $0.unicodeScalars.first?.value })
     /// Characters Mandarin writes all the time and Japanese doesn't: with one of them in the
     /// sentence, kana beside it is a quoted word, not the language of the sentence.
     private static let mandarinOnly: Set<Character> = ["你", "您", "她", "们", "們", "这", "這", "吗", "嗎", "呢", "吧", "啊", "很", "沒", "么", "麼", "吃", "说", "說", "对", "个"]
@@ -145,7 +150,8 @@ package enum TextNormalizer {
         guard passage[target].contains(where: isCJK) else { return .noChinese }
         let bounds = sentence(around: target, in: passage)
         // Almost all text ends here: no kana and no Cantonese word in the sentence.
-        guard passage[bounds].contains(where: { isKana($0) || cantonese.contains($0) }) else { return .mandarin }
+        guard passage[bounds].contains(where: { isKana($0) || $0.unicodeScalars.first.map { cantoneseScalars.contains($0.value) } == true && cantonese.contains($0) })
+        else { return .mandarin }
 
         // Hiragana written in among the characters, and how much of the sentence it is.
         var written: [Int] = [], chinese = 0
@@ -233,7 +239,8 @@ package enum TextNormalizer {
     /// set apart by spaces (在吗 我到了) keep theirs.
     static func closeUp(_ text: [Kept]) -> [Kept] {
         func space(_ i: Int) -> Bool { text.indices.contains(i) && (text[i].c == " " || text[i].c == "\u{3000}") }
-        guard text.indices.contains(where: space) else { return text }
+        guard text.contains(where: { $0.c.unicodeScalars.first.map { $0.value == 0x20 || $0.value == 0x3000 } == true }),
+              text.indices.contains(where: space) else { return text }
         func chinese(_ i: Int) -> Bool { text.indices.contains(i) && isCJK(text[i].c) }
         func member(_ i: Int) -> Bool {
             guard text.indices.contains(i) else { return false }
@@ -266,6 +273,13 @@ package enum TextNormalizer {
         "a", "ba", "bian", "bo", "bu", "de", "er", "ge", "guo", "la", "lai", "le", "li", "lou", "ma", "me", "men",
         "mian", "na", "ne", "o", "qu", "shang", "shi", "tian", "tou", "wa", "xia", "ya", "yi", "yo", "zhe", "zhi", "zi",
     ]
+    /// A letter with a tone mark. Its first scalar is Latin, so the test asks the set only
+    /// about Latin letters: hashing every Chinese character of a long text was most of the
+    /// rule's time.
+    private static func isToneLetter(_ c: Character) -> Bool {
+        guard !c.isASCII, let v = c.unicodeScalars.first?.value, v < 0x2000 else { return false }
+        return toneLetters.contains(c)
+    }
     private static let opening: Set<Character> = ["(", "（"], closing: Set<Character> = [")", "）"]
 
     /// Pages and books for beginners put pinyin over the characters, and apps read it as text
@@ -278,7 +292,7 @@ package enum TextNormalizer {
     /// with two runs in small letters. In text that has ruby, a syllable written without
     /// a mark (的de) goes too. Pinyin in brackets right after a character, 字(zì), always goes.
     static func dropRuby(_ text: [Kept]) -> [Kept] {
-        guard text.contains(where: { !$0.c.isASCII && toneLetters.contains($0.c) }) else { return text }
+        guard text.contains(where: { isToneLetter($0.c) }) else { return text }
         func at(_ i: Int) -> Character? { text.indices.contains(i) ? text[i].c : nil }
         func chinese(_ i: Int) -> Bool { at(i).map(isCJK) ?? false }
         func letter(_ i: Int) -> Bool {
@@ -379,22 +393,27 @@ package enum TextNormalizer {
         guard text.contains(where: { $0.c.isNewline }) else { return text }
         // Each blank line: where its white space starts, and where the paragraph after it does.
         var blanks: [(from: Int, next: Int)] = []
+        /// No white space is past U+3000, so a Chinese character is passed without asking.
+        func white(_ c: Character) -> Bool { (c.unicodeScalars.first?.value ?? 0) <= 0x3000 && c.isWhitespace }
         var i = 0
         while i < text.count {
-            guard text[i].c.isWhitespace else { i += 1; continue }
+            guard white(text[i].c) else { i += 1; continue }
             var end = i, breaks = 0
-            while end < text.count, text[end].c.isWhitespace {
+            while end < text.count, white(text[end].c) {
                 if text[end].c.isNewline { breaks += 1 }
                 end += 1
             }
             if breaks >= 2, i > 0, end < text.count { blanks.append((i, end)) }
             i = end
         }
-        func paragraph(_ from: Int) -> String { String(text[from...].map(\.c)) }
-        if let books = blanks.last(where: { b in citationStarts.contains { paragraph(b.next).hasPrefix($0) } }) {
+        // Only as much of each paragraph as the longest start: the whole rest of the text for
+        // every blank line made long copied text take seconds.
+        let longest = citationStarts.map(\.count).max() ?? 0
+        func start(_ from: Int) -> String { String(text[from...].prefix(longest).map(\.c)) }
+        if let books = blanks.last(where: { b in citationStarts.contains { start(b.next).hasPrefix($0) } }) {
             return Array(text[..<books.from])
         }
-        if let last = blanks.last, citationHolds.contains(where: { paragraph(last.next).contains($0) }) {
+        if let last = blanks.last, citationHolds.contains(where: String(text[last.next...].map(\.c)).contains) {
             return Array(text[..<last.from])
         }
         return text
