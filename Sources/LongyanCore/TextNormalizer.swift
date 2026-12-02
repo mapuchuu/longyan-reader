@@ -106,6 +106,14 @@ package enum TextNormalizer {
             || (0xFF66...0xFF6F).contains(v) || (0xFF71...0xFF9D).contains(v)
     }
 
+    /// Hiragana letters: the endings and particles Japanese writes among its characters
+    /// (します, の, を). Mandarin text borrows words in katakana (カラオケ, アニメ), so katakana
+    /// among the characters is no sign of Japanese.
+    static func isHiragana(_ c: Character) -> Bool {
+        guard let v = c.unicodeScalars.first?.value else { return false }
+        return (0x3041...0x3096).contains(v)
+    }
+
     /// Words of written Cantonese that Mandarin text doesn't use.
     private static let cantonese: Set<Character> = ["嘅", "咗", "冇", "哋", "嚟", "佢", "唔", "乜", "啲", "喺", "睇", "嘢"]
     /// Characters Mandarin writes all the time and Japanese doesn't: with one of them in the
@@ -125,10 +133,11 @@ package enum TextNormalizer {
     /// character pointed at. A pure function of the cleaned text, so its mistakes can be counted
     /// on fixed sentences (`--clean-file`).
     ///
-    /// Japanese: kana written in among the characters (a run of kana and Chinese characters
-    /// with both in it, so the kana of an emoticon doesn't count), at least two different
-    /// kana, and either kana in the selection or kana a third or more of the sentence's kana
-    /// and Chinese characters. Never with a character only Mandarin uses in the selection, and
+    /// Japanese: hiragana written in among the characters (a run of kana and Chinese
+    /// characters with both in it, so the kana of an emoticon doesn't count), at least two
+    /// different hiragana, and either hiragana in the selection or hiragana a third or more of
+    /// the sentence's hiragana and Chinese characters. Katakana alone is a loanword in a
+    /// Mandarin sentence (他喜欢カラオケ。) and says nothing. Never with a character only Mandarin uses in the selection, and
     /// only by kana in the selection with one elsewhere in the sentence. Cantonese: one of
     /// its own words in the sentence.
     static func kind(of passage: [Character], range: Range<Int>) -> TextKind {
@@ -138,14 +147,14 @@ package enum TextNormalizer {
         // Almost all text ends here: no kana and no Cantonese word in the sentence.
         guard passage[bounds].contains(where: { isKana($0) || cantonese.contains($0) }) else { return .mandarin }
 
-        // Kana written in among the characters, and how much of the sentence it is.
+        // Hiragana written in among the characters, and how much of the sentence it is.
         var written: [Int] = [], chinese = 0
         var i = bounds.lowerBound
         while i < bounds.upperBound {
             guard isKana(passage[i]) || isCJK(passage[i]) else { i += 1; continue }
             var end = i, kana: [Int] = [], han = 0
             while end < bounds.upperBound, isKana(passage[end]) || isCJK(passage[end]) {
-                if isKana(passage[end]) { kana.append(end) } else { han += 1 }
+                if isHiragana(passage[end]) { kana.append(end) } else if isCJK(passage[end]) { han += 1 }
                 end += 1
             }
             chinese += han

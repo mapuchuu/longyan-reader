@@ -144,6 +144,18 @@ package enum TextNormalizerCheck {
         kind("彼は【先生】です。这是中文。", .japanese, "and the other way round")
         let pointedKind = TextNormalizer.normalize(Array("手紙を書く"), range: 0..<0, origin: .pointer).kind
         check(pointedKind == .japanese, "a pointed character is judged by its sentence too")
+        // Mandarin with a loanword in kana (review 23, finding 1): never Japanese, as a whole
+        // line or at any of its characters pointed at.
+        let loanwords = ["他喜欢カラオケ。", "我们去唱カラオケ吧。", "朋友送我一本マンガ。", "妹妹买了ポケモン卡片。", "日本的おでん真好吃。", "他在家里看アニメ。",
+                         "这家店叫すき家。", "她最近迷上了コスプレ。", "他喜歡カラオケ。", "朋友送我一本漫畫和一些グッズ。", "下班后去居酒屋喝ビール。", "我買了一台ソニー的電視。"]
+        let calledJapanese = loanwords.filter { line in
+            let p = Array(line)
+            return TextNormalizer.normalize(p, range: 0..<p.count, origin: .focused).kind == .japanese
+                || p.indices.contains { isCJK(p[$0]) && TextNormalizer.normalize(p, range: $0..<$0, origin: .pointer).kind == .japanese }
+        }
+        check(calledJapanese.isEmpty, "Mandarin with a word in kana is not Japanese, selected or pointed at (\(calledJapanese.count) of \(loanwords.count) wrong\(calledJapanese.isEmpty ? "" : ": " + calledJapanese.joined(separator: " ")))")
+        kind("他喜欢【カラオケ】。", .noChinese, "a katakana word alone is not Chinese text")
+        kind("【東京の天気は晴れです】", .japanese, "Japanese with katakana and hiragana")
 
         // In title marks.
         func titled(_ text: String, _ want: Bool, _ what: String) { check(clean(text).inTitleMarks == want, what) }
