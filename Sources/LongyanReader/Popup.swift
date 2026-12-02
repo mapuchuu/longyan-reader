@@ -328,7 +328,7 @@ final class PopupController {
             monitors = []
             panel = nil; hosting = nil; layout = nil; self.kind = nil
         } else {
-            close()
+            takeDown()   // replaced: the new card's work is the app's to sort out, not a close
         }
         wasMoved = false
         revealPending = false
@@ -737,8 +737,18 @@ final class PopupController {
     /// Kept for callers that changed content: the card follows its own size now.
     func reposition() { applySize(animated: true) }
 
+    /// Told when a word or phrase card closes: Esc, a click or scroll elsewhere, its close
+    /// button. Not when the next card replaces it, nor when a hint closes.
+    var onClose: (() -> Void)?
+
     /// Fades the card out, then removes it.
     func close() {
+        let card = kind
+        takeDown()
+        if let card, card != .hint { onClose?() }
+    }
+
+    private func takeDown() {
         if kind != nil && kind != .hint { Speaker.shared.stop() }
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []

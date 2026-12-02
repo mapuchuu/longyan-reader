@@ -14,6 +14,7 @@ import LongyanCore
 ///                                            the next card opens (the Mac before 1.2), to
 ///                                            compare with `close`
 ///   wait<TAB>seconds
+///   counts                                   print the requests so far, without waiting
 ///   settle                                   wait for the open card to have all it will get,
 ///                                            and for the model to finish what it has
 ///
@@ -90,6 +91,7 @@ enum CardWorkCheck {
             case "close": cancelCardWork()
             case "close-keep": break   // the next card's click stops it, as on the Mac before
             case "wait" where f.count == 2: try await Task.sleep(for: .seconds(Double(f[1]) ?? 0))
+            case "counts": counts("now")
             case "settle":
                 await settle()
                 counts("so far")
