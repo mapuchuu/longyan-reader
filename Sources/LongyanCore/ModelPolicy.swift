@@ -176,9 +176,13 @@ package struct ModelPolicy: Equatable, Sendable {
         // (On a PC a request of 5 to 8 words took 24 to 39 s before its first row showed: the
         // cpu column is where a smaller first request would go.)
         firstPick      = by(8,                  8,                  8,                  8)
-        // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
-        threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, n - 1),   atMost(8, n - 2))
-        threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, n - 1),  atMost(8, n - 2))
+        // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the
+        // app, except with 4 or fewer: there 2, so a card holds half the PC, not three quarters.
+        // On CI's 2 cores and 4 threads, 2 threads read a prompt 6% slower than 3 (report 21);
+        // on 4 whole cores 22% slower (report 16's VM).
+        let cpuThreads = n <= 4 ? min(2, n - 1) : n - 1
+        threads        = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(8, cpuThreads), atMost(8, n - 2))
+        threadsBatch   = by(atMost(8, n - 2),   atMost(8, n - 2),   atMost(16, cpuThreads), atMost(8, n - 2))
         lowPriority    = by(false,              false,              true,               false)
         // Every machine that runs the model keeps each kind of request's instructions (about
         // 50 tokens): a fifth of a word card's prompt isn't read again. Read apart from the
