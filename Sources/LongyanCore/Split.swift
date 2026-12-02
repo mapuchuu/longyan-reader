@@ -26,6 +26,8 @@ package struct Split: Sendable {
         case resplit       // A|BC|D → A|BCD
         case adverb        // 真心|疼 → 真|心疼
         case rejoin        // two lone characters that make a word
+        case number        // a number cut from the time word it ran into: 十分|钟 → 十|分钟
+        case mixed         // letters and digits that touch, or a word with them in it: 3D, U盘
     }
 
     package let passage: [Character]
@@ -33,11 +35,15 @@ package struct Split: Sendable {
     package let pieces: [Piece]            // in order, no overlaps; what the tokenizer skipped (spaces, punctuation) is in none
     package let units: [Range<Int>]        // pieces after the 3+ merge: what a phrase card lists
 
-    /// The rows of a phrase card for `range`: the units inside it that have Chinese in them.
+    /// The rows of a phrase card for `range`: the units inside it that have Chinese in them, and
+    /// the Latin words the rules name (PUA). Other tokens with no Chinese get no row: the card
+    /// has nothing to say about iPhone or 500, and the dictionary's entries for most letters and
+    /// numbers are slang that would be wrong beside them (A "to steal", word "my", 88 "bye-bye").
     package func rows(in range: Range<Int>) -> [PhraseToken] {
-        units.filter { range.lowerBound <= $0.lowerBound && $0.upperBound <= range.upperBound }
+        let latin = SplitterRules.shared.latinWords
+        return units.filter { range.lowerBound <= $0.lowerBound && $0.upperBound <= range.upperBound }
             .enumerated()
-            .filter { _, r in r.contains(where: { isCJK(passage[$0]) }) }
+            .filter { _, r in r.contains(where: { isCJK(passage[$0]) }) || (!latin.isEmpty && latin.contains(String(passage[r]))) }
             .map { n, r in PhraseToken(id: n, text: String(passage[r]), range: r) }
     }
 
@@ -45,10 +51,11 @@ package struct Split: Sendable {
     /// its own: the piece under the character, or the whole unit when that is an idiom (a merged
     /// word of four or more characters) or when the piece is a lone character of a merged word
     /// (打 in 打工人). So a click opens a row of the phrase card or a named part of one (老实 in
-    /// 老实说). Nil when the character isn't Chinese or the split left it out.
+    /// 老实说). Nil when the split left the character out, or its piece has no Chinese in it:
+    /// the U of U盘 opens U盘, a letter of iPhone opens nothing.
     package func target(at index: Int) -> Range<Int>? {
-        guard passage.indices.contains(index), isCJK(passage[index]),
-              let piece = pieces.first(where: { $0.range.contains(index) })?.range else { return nil }
+        guard passage.indices.contains(index), let piece = pieces.first(where: { $0.range.contains(index) })?.range,
+              piece.contains(where: { isCJK(passage[$0]) }) else { return nil }
         if let unit = units.first(where: { $0.contains(index) }), unit.count >= 4 || (piece.count == 1 && unit.count >= 3) { return unit }
         return piece
     }

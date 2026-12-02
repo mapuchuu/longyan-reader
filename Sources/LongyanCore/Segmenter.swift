@@ -53,8 +53,10 @@ package enum Segmenter {
     /// the phrase-card row it is part of (`Split.target`). It has no rules of its own, so a click
     /// and a phrase card never disagree.
     package static func word(at index: Int, in passage: [Character], dict: CEDict) -> WordInContext? {
-        guard passage.indices.contains(index), isCJK(passage[index]) else { return nil }
-        let chosen = split(passage, around: index..<(index + 1), dict: dict).target(at: index) ?? index..<(index + 1)
+        guard passage.indices.contains(index) else { return nil }
+        // A letter or digit opens a word only as part of one with Chinese in it: the U of U盘.
+        guard let chosen = split(passage, around: index..<(index + 1), dict: dict).target(at: index)
+                ?? (isCJK(passage[index]) ? index..<(index + 1) : nil) else { return nil }
         let word = String(passage[chosen])
         return WordInContext(word: word, passage: passage, wordRange: chosen, alternatives: alternatives(to: word, at: index, in: passage, dict: dict))
     }
@@ -62,6 +64,7 @@ package enum Segmenter {
     /// Up to four other dictionary words that cover `index`, longest first: a card lists them
     /// under "Other words here". They play no part in choosing the word.
     private static func alternatives(to word: String, at index: Int, in passage: [Character], dict: CEDict) -> [String] {
+        guard isCJK(passage[index]) else { return [] }
         var covering: [Range<Int>] = []
         let maxLen = min(dict.maxWordLength, 12)
         // Only all-Chinese words count: they lie inside the run of Chinese around `index`.
@@ -106,7 +109,8 @@ package struct PhraseToken: Identifiable, Sendable {
 //                   Mac, the tagger on Windows. Nothing above this layer asks which it is.
 //   L1  cover       every token becomes a piece; a token the dictionary lacks is split by
 //                   longest match, and Chinese the tokenizer left out is split again
-//   L2  repairs     `repairs`, in order: each takes the pieces and gives back pieces
+//   L2  repairs     `repairs`, in order: each takes the pieces and gives back pieces. The
+//                   lists they read are data (Resources/splitter-rules.tsv)
 //   L3  merge       neighbouring pieces that make a dictionary word of 3+ become one unit
 //
 // L1 to L3 are our rules and are the same on every platform.
@@ -171,6 +175,8 @@ package extension Segmenter {
 
     /// L2, in the order the rules run.
     private static let repairs: [@Sendable ([Cut], [Character], CEDict) -> [Cut]] = [
+        { joinMixed($0, in: $1, dict: $2) },
+        { splitNumberFromTime($0, in: $1, dict: $2) },
         { resplitStraddled($0, in: $1, dict: $2) },
         { resplitAdverbs($0, in: $1, dict: $2) },
         { rejoinSingles($0, in: $1, dict: $2) },
@@ -186,7 +192,8 @@ package extension Segmenter {
             while j < pieces.count, pieces[j].range.upperBound - pieces[i].range.lowerBound <= dict.maxWordLength {
                 let candidate = pieces[i].range.lowerBound..<pieces[j].range.upperBound
                 if pieces[j].range.lowerBound == pieces[j - 1].range.upperBound, candidate.count >= 3,
-                   dict.contains(String(passage[candidate])) { best = j }
+                   dict.contains(String(passage[candidate])),
+                   !SplitterRules.shared.neverJoins(candidate, in: passage, dict: dict) { best = j }
                 j += 1
             }
             merged.append(pieces[i].range.lowerBound..<pieces[best].range.upperBound)
@@ -207,6 +214,68 @@ package extension Segmenter {
     /// that end in 得 are a verb and its particle, and the dictionary's entry for the pair means
     /// something else (去得 "can go", 要得 "fine", 见得 "to seem").
     private static let joinedWithDe: Set<String> = ["长得", "变得", "懒得", "害得"]
+
+    /// Letters and digits. The tokenizers cut a digit from a letter and both from Chinese
+    /// (3|D, U|盘, 卡拉|OK). A run of them that touches is one piece (3D, iPhone16), and such a
+    /// piece joins its neighbours when together they are one dictionary word: U盘, B站, 4S店,
+    /// 打call, 3D打印机. The longest word wins, and it starts and ends where pieces do.
+    private static func joinMixed(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        func chinese(_ r: Range<Int>) -> Bool { r.contains { isCJK(passage[$0]) } }
+        guard pieces.contains(where: { !chinese($0.range) }) else { return pieces }
+        var runs: [Cut] = []
+        for p in pieces {
+            if let last = runs.last, last.range.upperBound == p.range.lowerBound, !chinese(last.range), !chinese(p.range) {
+                runs[runs.count - 1] = Cut(range: last.range.lowerBound..<p.range.upperBound, by: .mixed)
+            } else {
+                runs.append(p)
+            }
+        }
+        var out: [Cut] = []
+        var i = 0
+        while i < runs.count {
+            var best = i
+            var j = i + 1
+            while j < runs.count, runs[j].range.lowerBound == runs[j - 1].range.upperBound,
+                  runs[j].range.upperBound - runs[i].range.lowerBound <= dict.maxWordLength {
+                let word = runs[i].range.lowerBound..<runs[j].range.upperBound
+                if chinese(word), (i...j).contains(where: { !chinese(runs[$0].range) }), dict.contains(String(passage[word])) { best = j }
+                j += 1
+            }
+            out.append(best == i ? runs[i] : Cut(range: runs[i].range.lowerBound..<runs[best].range.upperBound, by: .mixed))
+            i = best + 1
+        }
+        return out
+    }
+
+    /// A number glued onto the first character of a time word: 十分|钟 → 十|分钟 (十分 is "very",
+    /// 三分 "somewhat"), 四十分|钟 → 四十|分钟. And 分|钟 → 分钟, before anything else can take
+    /// the 分. The time words are the `time` lines of splitter-rules.tsv.
+    private static func splitNumberFromTime(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        let rules = SplitterRules.shared
+        guard !rules.times.isEmpty else { return pieces }
+        var out: [Cut] = []
+        var i = 0
+        while i < pieces.count {
+            let p = pieces[i].range
+            if i + 1 < pieces.count, case let q = pieces[i + 1].range, q.count == 1, q.lowerBound == p.upperBound,
+               p.allSatisfy({ isCJK(passage[$0]) }),
+               rules.times.contains(dict.simplified(String(passage[(p.upperBound - 1)..<q.upperBound]))),
+               p.dropLast().allSatisfy({ rules.numerals.contains(passage[$0]) }) {
+                let number = p.lowerBound..<(p.upperBound - 1)
+                if number.count == 1 || (number.count > 1 && dict.contains(String(passage[number]))) {
+                    out.append(Cut(range: number, by: .number))
+                } else if !number.isEmpty {
+                    out += longestMatch(number, in: passage, dict: dict)
+                }
+                out.append(Cut(range: (p.upperBound - 1)..<q.upperBound, by: .number))
+                i += 2
+            } else {
+                out.append(pieces[i])
+                i += 1
+            }
+        }
+        return out
+    }
 
     /// AB|C → A|BC when A is an adverb, BC is a dictionary word and C on its own is not
     /// joined to anything after it.
@@ -278,13 +347,24 @@ package extension Segmenter {
     /// The tokenizer cuts words it doesn't know (new slang like 躺平, 摸鱼, 破防) into single
     /// characters; join two neighbouring single characters that make a dictionary word.
     private static func rejoinSingles(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        let rules = SplitterRules.shared
+        /// The piece before `i` is a number that `i` follows directly: 两 in 两|个|人, 二十 in 二十|个.
+        func afterNumber(_ i: Int) -> Bool {
+            guard i > 0, case let n = pieces[i - 1].range, n.upperBound == pieces[i].range.lowerBound else { return false }
+            return n.allSatisfy { rules.numerals.contains(passage[$0]) || passage[$0].isNumber }
+        }
         func joinable(_ i: Int) -> Bool {
             guard i + 1 < pieces.count else { return false }
             let a = pieces[i].range, b = pieces[i + 1].range
             guard a.count == 1, b.count == 1, b.lowerBound == a.upperBound, isCJK(passage[a.lowerBound]),
                   !noJoinFirst.contains(passage[a.lowerBound]) else { return false }
             let pair = String(passage[a.lowerBound..<b.upperBound])
-            return dict.contains(pair) && (!noJoinSecond.contains(passage[b.lowerBound]) || joinedWithDe.contains(dict.simplified(pair)))
+            guard dict.contains(pair) else { return false }
+            // The tokenizer cut these on purpose, and the joined word means something else.
+            if rules.neverJoins(a.lowerBound..<b.upperBound, in: passage, dict: dict) { return false }
+            // A measure word after a number is one: 两|个|人 has no 个人.
+            if rules.measures.contains(passage[a.lowerBound]), afterNumber(i) { return false }
+            return !noJoinSecond.contains(passage[b.lowerBound]) || joinedWithDe.contains(dict.simplified(pair))
         }
         var out: [Cut] = []
         var i = 0
@@ -324,7 +404,7 @@ package extension Segmenter {
             if !piece.contains(where: { isCJK(passage[$0]) }) || dict.contains(String(passage[piece])) {
                 pieces.append(Cut(range: piece, by: .tokenizer))
             } else {
-                pieces += longestMatch(piece, in: passage, dict: dict)
+                pieces += bestSplit(piece, in: passage, dict: dict)
             }
         }
         // Only Chinese in a stretch it left out matters: spaces and punctuation it always skips.
@@ -359,6 +439,38 @@ package extension Segmenter {
         let a = max(0, count { $0 <= r.lowerBound } - 1)
         let b = count { $0 < r.upperBound }
         return a..<max(a, b)
+    }
+
+    /// A token the dictionary lacks, split into dictionary words: the split with the fewest lone
+    /// characters, then the fewest pieces, then the commonest words (小|姑娘, not 小姑|娘;
+    /// 这|时候, not 这时|候). Longest match unless another split is strictly better, and always
+    /// for a token with a number in it (第二十五).
+    private static func bestSplit(_ piece: Range<Int>, in passage: [Character], dict: CEDict) -> [Cut] {
+        let greedy = longestMatch(piece, in: passage, dict: dict)
+        let rules = SplitterRules.shared
+        guard !rules.rank.isEmpty, greedy.count > 1, piece.count <= 12, piece.allSatisfy({ isCJK(passage[$0]) }),
+              piece.filter({ rules.numerals.contains(passage[$0]) }).count < 2 else { return greedy }
+        func cost(_ r: Range<Int>) -> (Int, Int, Int) {
+            r.count == 1 ? (1, 1, 0) : (0, 1, rules.rank[dict.simplified(String(passage[r]))] ?? rules.unranked)
+        }
+        func total(_ parts: [Range<Int>]) -> (Int, Int, Int) {
+            parts.reduce((0, 0, 0)) { let c = cost($1); return ($0.0 + c.0, $0.1 + c.1, $0.2 + c.2) }
+        }
+        // best[n]: the cheapest split of the first n characters.
+        let base = piece.lowerBound
+        var best: [(cost: (Int, Int, Int), parts: [Range<Int>])?] = Array(repeating: nil, count: piece.count + 1)
+        best[0] = ((0, 0, 0), [])
+        for end in 1...piece.count {
+            for start in max(0, end - dict.maxWordLength)..<end {
+                guard let before = best[start] else { continue }
+                let r = (base + start)..<(base + end)
+                guard r.count == 1 || dict.contains(String(passage[r])) else { continue }
+                let c = cost(r), sum = (before.cost.0 + c.0, before.cost.1 + c.1, before.cost.2 + c.2)
+                if best[end] == nil || sum < best[end]!.cost { best[end] = (sum, before.parts + [r]) }
+            }
+        }
+        guard let found = best[piece.count], found.cost < total(greedy.map(\.range)) else { return greedy }
+        return found.parts.map { Cut(range: $0, by: .dictionary) }
     }
 
     private static func longestMatch(_ piece: Range<Int>, in passage: [Character], dict: CEDict) -> [Cut] {
@@ -404,6 +516,74 @@ package extension Segmenter {
     /// Context for a word that sits at a known range (a selection or a phrase token).
     static func context(for range: Range<Int>, in passage: [Character]) -> WordInContext {
         WordInContext(word: String(passage[range]), passage: passage, wordRange: range, alternatives: [])
+    }
+}
+
+// MARK: - The lists the repairs read
+
+/// Resources/splitter-rules.tsv: the words and characters the split's repairs go by, as data,
+/// so a list can grow without a code change. One line each: a kind, a tab, a value.
+///
+///   never-join  a word that is never made by joining pieces (simplified)
+///   numerals    characters that write a number
+///   measures    measure words that are not joined to what follows them after a number
+///   time        a time word that a number runs into (simplified)
+///   latin-word  a dictionary word written in letters that gets a phrase-card row (PUA)
+///
+/// It also holds how common each word is (notes/frequency.txt, shipped as frequency.txt).
+///
+/// Every line is there because it raised a row of `scripts/evals.sh --split` on Apple's
+/// tokenizer or the tagger and lowered none on either: check both before adding one.
+struct SplitterRules: Sendable {
+    var neverJoin: [String: Set<Character>] = [:]     // the word: the characters it is still joined after
+    var numerals: Set<Character> = []
+    var measures: Set<Character> = []
+    var times: Set<String> = []
+    var latinWords: Set<String> = []
+    /// How common a word is: its place in notes/frequency.txt, 0 the commonest. Only the best
+    /// split of a token the dictionary lacks reads it.
+    var rank: [String: Int] = [:]
+    let unranked = 30_000
+
+    /// The app's copy, or Resources/ in the repo (and beside the Windows app). LONGYAN_SPLITTER_RULES
+    /// names another file, for scoring a list with a line added or taken out.
+    static let shared: SplitterRules = {
+        let url = ProcessInfo.processInfo.environment["LONGYAN_SPLITTER_RULES"].map { URL(fileURLWithPath: $0) }
+            ?? Bundle.main.url(forResource: "splitter-rules", withExtension: "tsv")
+            ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/Resources/splitter-rules.tsv")
+        var rules = parse((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+        // The word list ships as frequency.txt beside the other data files; in the repo it is in notes/.
+        let here = FileManager.default.currentDirectoryPath
+        let lists = [Bundle.main.url(forResource: "frequency", withExtension: "txt"),
+                     URL(fileURLWithPath: here + "/Resources/frequency.txt"), URL(fileURLWithPath: here + "/notes/frequency.txt")]
+        if let text = lists.lazy.compactMap({ $0 }).compactMap({ try? String(contentsOf: $0, encoding: .utf8) }).first {
+            for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") { rules.rank[String(line)] = rules.rank.count }
+        }
+        return rules
+    }()
+
+    /// Whether pieces must not be joined into the word at `range`: it is a never-join word, and
+    /// the character before it is not one it is still joined after (有 before 才能).
+    func neverJoins(_ range: Range<Int>, in passage: [Character], dict: CEDict) -> Bool {
+        guard !neverJoin.isEmpty, let after = neverJoin[dict.simplified(String(passage[range]))] else { return false }
+        return range.lowerBound == 0 || !after.contains(passage[range.lowerBound - 1])
+    }
+
+    static func parse(_ text: String) -> SplitterRules {
+        var rules = SplitterRules()
+        for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            let f = line.split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+            guard f.count >= 2, !f[1].isEmpty else { continue }
+            switch f[0] {
+            case "never-join": rules.neverJoin[f[1]] = Set(f.count > 2 ? f[2] : "")
+            case "numerals": rules.numerals.formUnion(f[1])
+            case "measures": rules.measures.formUnion(f[1])
+            case "time": rules.times.insert(f[1])
+            case "latin-word": rules.latinWords.insert(f[1])
+            default: break
+            }
+        }
+        return rules
     }
 }
 

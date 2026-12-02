@@ -1,0 +1,45 @@
+# The lists the word splitter's repairs read (Sources/LongyanCore/Segmenter.swift, SplitterRules).
+# One line each: a kind, a tab, a value. Words are written simplified; they match traditional text too.
+#
+# A line stays only if it raises a row of `scripts/evals.sh --split` on Apple's tokenizer or on
+# the tagger (the Windows app's) and lowers none on either. Check both before adding one:
+# LONGYAN_SPLITTER_RULES=<a copy with the line> scripts/evals.sh --split
+#
+# numerals: the characters that write a number.
+numerals	一二两三四五六七八九十几半百千万亿兩幾萬億零〇
+#
+# time: a time word a number runs into. The tokenizers give 十分|钟 and 一下|午 (十分 "very",
+# 一下 "a bit"); the number is cut off: 十|分钟, 一|下午.
+time	分钟
+time	点钟
+time	下午
+#
+# measures: a measure word after a number is not joined to what follows it: 两|个|人 has no 个人.
+measures	个個
+#
+# never-join: a word that is never made by joining pieces the tokenizer cut apart. Both
+# tokenizers cut 才|能 whatever it means, and it is far more often "only then can"
+# (明天才能补货) than "talent", so it stays cut. A third column lists the characters it is still joined
+# after: 有才能 and 他的才能 are "talent".
+never-join	才能	有的
+# 小红书上都说好用 is not 上都 "Xanadu".
+never-join	上都
+# 哈哈哈笑死 is not 哈 + 哈哈笑.
+never-join	哈哈笑
+# 发生了一起事故 is 一 + 起 (the measure word), not 一起 "together". Apple's tokenizer cuts it
+# there; the tagger hands over 一起 joined, so on Windows this line changes nothing.
+never-join	一起
+#
+# latin-word: a dictionary word written in letters that gets a row on a phrase card. Only the
+# ones that mean in Chinese text what the dictionary says. Left out on purpose: word ("my"),
+# OS, IP, PA, MC, PO, PU, BM, cos, ins, Tony, and every single letter and number (A "to steal",
+# 88 "bye-bye", 110), which in most text are the English word, a name or a quantity.
+latin-word	PUA
+latin-word	PK
+latin-word	CP
+latin-word	MV
+latin-word	NG
+latin-word	ACG
+latin-word	TA
+latin-word	ky
+latin-word	3Q
