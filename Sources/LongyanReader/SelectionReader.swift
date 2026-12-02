@@ -46,9 +46,8 @@ struct ReadReport {
 
     /// Nothing is selected: a source reached a text element and it said "empty".
     var nothingSelected: Bool { selection == nil && steps.contains { $0.miss == .emptySelection } }
-    /// Whether an unreadable selection may still be text, so the eye is worth showing.
-    /// (Step 3f moves this to `EyePolicy` in the core.)
-    var unreadableMayBeText: Bool { focusedRole.map { !SelectionReader.notTextRoles.contains($0) } ?? true }
+    /// The app didn't answer in time: it isn't asked anything more about this selection.
+    var unanswered: Bool { steps.contains { $0.miss == .timeout } }
     var overBudget: Bool { calls > AXSession.callBudget * tries || readMs > AXSession.msBudget * tries }
 
     /// A second pass was due and the user pressed, typed or scrolled first: the eye has nothing
@@ -205,14 +204,6 @@ enum SelectionReader {
     /// Why the last read failed, in words; written to the lookup log.
     static var trace: [String] = []
 
-    /// Roles that hold things other than text (files, rows, controls). A drag there selects
-    /// those, so an unreadable "selection" in one isn't text worth offering to look up.
-    fileprivate static let notTextRoles: Set<String> = [
-        kAXListRole, kAXOutlineRole, kAXBrowserRole, kAXImageRole, kAXButtonRole, kAXCheckBoxRole,
-        kAXRadioButtonRole, kAXSliderRole, kAXScrollBarRole, kAXSplitterRole, kAXToolbarRole,
-        kAXMenuRole, kAXMenuBarRole, kAXMenuItemRole, kAXPopUpButtonRole, kAXTabGroupRole,
-        kAXWindowRole, "AXDockItem", kAXColumnRole, kAXRowRole,
-    ]
     fileprivate static func note(_ s: String) { trace.append(s) }
 
     // MARK: The chain (Accessibility only: no side effects)
@@ -318,6 +309,60 @@ enum SelectionReader {
         let second = await pass(q)
         trace = firstNotes + ["second pass"] + trace
         return first.followed(by: second)
+    }
+
+    // MARK: The eye over a selection no source could read
+
+    /// Whether the eye is worth showing for a read that found no text and no "nothing
+    /// selected": `EyePolicy.offer` decides, from the focused element's role and the roles at
+    /// `point` (where the mouse let go, CG space). Never where a click on it could only be
+    /// refused (`copyAllowed`). The roles at the point are asked only when the focus hasn't
+    /// settled it, and not of an app that didn't answer the read.
+    static func offersEye(_ read: ReadReport, at point: CGPoint?, in app: NSRunningApplication?, gaveChineseByCopy: Bool) -> Bool {
+        guard !EyePolicy.ruledOut(byFocus: read.focusedRole), copyAllowed(in: app) else { return false }
+        var roles: [String] = []
+        if let point, !read.unanswered {
+            roles = self.roles(at: point, in: app)
+            note("eye: at the point " + (roles.isEmpty ? "nothing" : roles.joined(separator: " < ")))
+        }
+        let pointed = EyePolicy.Pointed(roles: roles)
+        return EyePolicy.offer(focusedRole: read.focusedRole, pointedRole: pointed.role, inWebArea: pointed.inWebArea, appGaveChineseByCopy: gaveChineseByCopy)
+    }
+
+    /// The role of `app`'s element at `point` and of its parents, nearest first, up to
+    /// `EyePolicy.pointedLevels` of them and no further than the first that settles it (text,
+    /// a web page). Two calls a level. Empty when the app has nothing there or doesn't answer.
+    static func roles(at point: CGPoint, in app: NSRunningApplication?) -> [String] {
+        guard AXIsProcessTrusted(), let app else { return [] }
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(appElement, AXSession.answerTimeout)
+        var hit: AXUIElement?
+        AXSession.count()
+        guard AXSession.answered(AXUIElementCopyElementAtPosition(appElement, Float(point.x), Float(point.y), &hit)) == .success else { return [] }
+        var roles: [String] = []
+        var element = hit
+        let unanswered = AXSession.callsUnanswered
+        while let e = element, roles.count < EyePolicy.pointedLevels, AXSession.callsUnanswered == unanswered {
+            guard let role: String = attribute(e, kAXRoleAttribute) else { break }
+            roles.append(role)
+            if EyePolicy.isSign(role) { break }
+            element = attribute(e, kAXParentAttribute)
+        }
+        return roles
+    }
+
+    /// Whether ⌘C may be sent to `app` (`EyePolicy.copyAllowed`): not into a game, a virtual
+    /// machine or a remote desktop. From the app's bundle, so it costs no Accessibility call;
+    /// worked out once per process.
+    private static var copyAllowedPIDs: [pid_t: Bool] = [:]
+    static func copyAllowed(in app: NSRunningApplication?) -> Bool {
+        guard let app else { return true }
+        if let known = copyAllowedPIDs[app.processIdentifier] { return known }
+        let info = app.bundleURL.flatMap { NSDictionary(contentsOf: $0.appendingPathComponent("Contents/Info.plist")) }
+        let frameworks = app.bundleURL.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0.appendingPathComponent("Contents/Frameworks").path) } ?? []
+        let allowed = EyePolicy.copyAllowed(appID: app.bundleIdentifier, category: info?["LSApplicationCategoryType"] as? String, frameworks: frameworks)
+        copyAllowedPIDs[app.processIdentifier] = allowed
+        return allowed
     }
 
     // MARK: Positions
@@ -669,9 +714,14 @@ enum SelectionReader {
                           focusedRole: earlier?.focusedRole)
     }
 
-    /// (3f: refused with `.copyUnsafe` where ⌘C is not copy, as the Windows app does.)
+    /// Refused with `.copyUnsafe` where ⌘C is not copy (`copyAllowed`), as the Windows app
+    /// refuses Ctrl+C in a terminal: nothing is sent and the clipboard isn't touched.
     @MainActor
     private static func copy() async -> ReadOutcome {
+        guard copyAllowed(in: NSWorkspace.shared.frontmostApplication) else {
+            note("copy: not sent, ⌘C isn't copy in this app")
+            return .next(.copyUnsafe)
+        }
         // One at a time: two would each save and restore the other's ⌘C. And a newer read ends
         // the last one's wait for a late copy, which would otherwise restore over this one.
         guard !copying else { return .next(.busy) }

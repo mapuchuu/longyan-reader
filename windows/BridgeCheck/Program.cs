@@ -18,6 +18,7 @@ namespace Longyan;
 static class Program
 {
     static string modelStatus = "";
+    static string? status;
     static AutoResetEvent? queued;
 
     static readonly List<(string passage, int start, int end, string origin)> lookups = new();
@@ -64,6 +65,11 @@ static class Program
             if (asked && (DateTime.Now - quietSince).TotalSeconds > 3) break;
             if ((DateTime.Now - started).TotalMinutes > 5) { Console.Error.WriteLine("timed out"); return 1; }
         }
+        // First the names an origin's sources and misses go by, from the app's own list
+        // (Native.cs): the Mac's check prints the core's there (ly_read_names).
+        Console.WriteLine(ReadNames.Json);
+        // Then the last "status" event: the app's state and its sentence.
+        Console.WriteLine(status ?? "{\"missing\":true}");
         for (var i = 0; i < lookups.Count; i++) Console.WriteLine(last.TryGetValue(i, out var j) ? j : "{\"missing\":true}");
         return queued == null ? 0 : SignalCheck(queued);
     }
@@ -190,6 +196,7 @@ static class Program
             case "ready": ready = true; modelStatus = (string?)e!["model"] ?? ""; Console.Error.WriteLine(json); break;
             case "model": modelStatus = (string?)e!["model"] ?? ""; Console.Error.WriteLine(json); break;
             case "failed": failed = true; Console.Error.WriteLine(json); break;
+            case "status": status = json; break;
             case "card":
             case "hint":
                 if (byID.TryGetValue((long)e!["id"]!, out var i)) last[i] = json;

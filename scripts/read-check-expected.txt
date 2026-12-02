@@ -22,6 +22,51 @@
   ok    an empty selection
   ok    a block of 5,111 characters with no line break: 2,000 kept, the selection in the middle
   ok    the climb ends at a line break or past 2,000 characters, not at a sentence
+== the eye policy: passed
+  ok    no eye  Finder, a drag in a window: the focus is the window
+  ok    no eye  System Settings: the focus is the sidebar's list
+  ok    no eye  a list of files, the pointer on a name (assumed): the focus says files
+  ok    no eye  Maps: a drag on the map (the point's roles assumed)
+  ok    no eye  FaceTime (the point's roles assumed)
+  ok    no eye  QuickTime Player: a drag on the picture
+  ok    no eye  Preview with a picture, and Screenshot (the point's roles assumed)
+  ok    no eye  Wi-Fi's window, the pointer on a label: the focus is the window
+  ok    no eye  no focused element and nothing under the point (Spotify with no page tree)
+  ok    no eye  no focused element, the pointer on the menu bar
+  ok    no eye  the focus on a button in a web page (Discord)
+  ok    eye     Notes, no focused element: text in a web area
+  ok    eye     Notion, no focused element: a text area seven levels up
+  ok    eye     Notion, the pointer on a wrapper in the page
+  ok    eye     Preview with a PDF: text on the page
+  ok    eye     Books: the focus is a group above the page (the point's roles assumed)
+  ok    eye     Discord, the focus on a group: text in the page
+  ok    eye     Chrome with no focused element: text in the page
+  ok    eye     a text view that won't say what is selected
+  ok    eye     nothing at the point, the focus in a text area
+  ok    eye     nothing at the point, the focus on a web page
+  ok    no eye  nothing at the point, the focus on a group
+  ok    no eye  an app with no text roles, before copying ever gave Chinese there
+  ok    eye     the same app once copying has given Chinese there
+  ok    eye     the same, nothing at the point
+  ok    no eye  the same app, the focus in its list of chats
+  ok    no eye  the same app, no focused element and nothing at the point
+  ok    the roles at a point: the nearest that holds text, and whether a web page is among them
+  ok    no roles: nothing there
+  ok    text and a web page end the walk up; a group doesn't
+  ok    ⌘C      WeChat
+  ok    ⌘C      Preview
+  ok    ⌘C      Maps (no eye there; the shortcut may still copy)
+  ok    ⌘C      Steam's own window (a web page)
+  ok    ⌘C      an app with no bundle identifier
+  ok    no ⌘C   a Parallels virtual machine's window
+  ok    no ⌘C   a Windows app shown by Parallels
+  ok    no ⌘C   Parallels Desktop
+  ok    no ⌘C   UTM
+  ok    no ⌘C   a remote desktop
+  ok    no ⌘C   a game, by its category
+  ok    no ⌘C   a board game, by its category
+  ok    no ⌘C   Roblox, which names no category
+  ok    no ⌘C   a Unity game with no category
 == text view: a word in its sentence
 selection: 他靠【关系】找到了工作。我等一下再给你打电话，好吗？
   2 of 24 characters, source focused, context block, bounds none, app LongyanReader
@@ -85,7 +130,7 @@ selection: 【关系】
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: range outside text | selected text only, no context
   steps: focused:rangeOutside selectedOnly:found | 12 calls | trigger eye
 == a button
-unreadable, not text
+unreadable, no sign of text
   notes: focused AXButton in LongyanReader | web: no text-marker selection
   steps: focused:noSelection selectedOnly:noSelection | 10 calls | trigger -
 == web: a bold word (a whole inline node)
@@ -320,11 +365,11 @@ selection: 【关系】
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | budget spent: pdf not asked | selected text only, no context
   steps: focused:noRange pdf:timeout selectedOnly:found | 52 calls | trigger eye
 == no window, so no focused element
-unreadable, may be text
+unreadable, no sign of text
   notes: no focused element in LongyanReader
   steps: focused:noFocus selectedOnly:noFocus | 2 calls | trigger -
 == retry: no focused element either time
-unreadable, may be text
+unreadable, no sign of text
   notes: no focused element in LongyanReader | second pass | no focused element in LongyanReader
   steps: focused:noFocus selectedOnly:noFocus focused:noFocus selectedOnly:noFocus | 4 calls | trigger - | 2 tries
 == Services: no focused element

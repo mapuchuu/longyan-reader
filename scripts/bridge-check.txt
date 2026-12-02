@@ -1,5 +1,6 @@
 # Lookups for the bridge check (scripts/bridge-check.sh): passage, start, end; offsets in UTF-16 units.
-# A fifth column (after -1 in the fourth) is how the text was read, as ly_lookup2's origin.
+# A fifth column (after -1 in the fourth) is how the text was read, as ly_lookup2's origin: the last
+# row is as the Windows app sends one (Selected.Origin), for text that came with nothing around it.
 他得了感冒，吃不了饭。	2	3
 他得了感冒，吃不了饭。	6	10
 明朝实行海禁，闭关锁国。	0	12
@@ -28,3 +29,4 @@ hello world	0	5
 一石二鸟	0	4
 今天天气不错，我们出去走走吧。	11	13
 关系	0	2	-1	{"source":"clipboard"}
+关系	0	2	-1	{"trigger":"eye","source":"pointed","context":"none","steps":"focused:noSelection pointed:found","tries":1,"readMs":12}

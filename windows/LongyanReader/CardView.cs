@@ -143,7 +143,10 @@ sealed class CardView
     {
         var syllables = c["pinyin"]?.AsArray() ?? new JsonArray();
         var word = (string?)c["word"] ?? "";
-        var slot = AddButtons((string?)c["copy"] ?? word, (string?)c["speech"] ?? word);
+        // What Listen says and its tooltip are the core's (the Mac card's SpeechPlan): a word
+        // with two readings is said in the word or clause it is in. A saved card has none.
+        var speech = c["speech"] as JsonObject;
+        var slot = AddButtons((string?)c["copy"] ?? word, (string?)speech?["text"] ?? word, (string?)speech?["help"]);
 
         // The top group, 4 apart: header, meaning, Part of, Back to, status.
         var top = new StackPanel();
@@ -253,7 +256,8 @@ sealed class CardView
     void Phrase(JsonObject c)
     {
         var text = (string?)c["text"] ?? "";
-        var slot = AddButtons((string?)c["copy"] ?? text, text);
+        var speech = c["speech"] as JsonObject;
+        var slot = AddButtons((string?)c["copy"] ?? text, (string?)speech?["text"] ?? text, (string?)speech?["help"]);
         var top = new StackPanel();
         var source = Lines(new TextBlock
         {
@@ -815,12 +819,13 @@ sealed class CardView
     readonly List<Symbol> symbols = new();
 
     /// The Listen, Copy, Anki and Pin buttons; returns the width their slot takes on the first line.
-    double AddButtons(string copy, string speech)
+    /// `speech` is what Listen says; `listenHelp` its tooltip, when the core gave one.
+    double AddButtons(string copy, string speech, string? listenHelp = null)
     {
         symbols.Clear();
         var n = 0;
         // Listen is always there, as on the Mac; with no Chinese voice installed it says how to add one.
-        buttons.Children.Add(ListenButton(speech)); n++;
+        buttons.Children.Add(ListenButton(speech, listenHelp)); n++;
         buttons.Children.Add(CopyButton(copy)); n++;
         if (AnkiState != null) { buttons.Children.Add(AnkiButton(copy)); n++; }
         var pin = actions.Pinned ? new Symbol(Icons.PinFill, ((SolidColorBrush)Theme.Accent).Color, true, dy: 1) : new Symbol(Icons.Pin, Rest, false, dy: 1);
@@ -874,7 +879,7 @@ sealed class CardView
     string copied = "";
 
     /// Listen: in the accent while the words are being said, when a click stops them.
-    FrameworkElement ListenButton(string speech)
+    FrameworkElement ListenButton(string speech, string? listenHelp)
     {
         var symbol = new Symbol(Icons.Speaker, Rest, false);
         if (!actions.CanListen)
@@ -890,7 +895,7 @@ sealed class CardView
             });
             return none;
         }
-        var help = $"Listen to “{speech}”";
+        var help = listenHelp ?? $"Listen to “{speech}”";
         var button = ActionButton("listen", symbol, help, _ => actions.Listen(speech));
         void Update()
         {

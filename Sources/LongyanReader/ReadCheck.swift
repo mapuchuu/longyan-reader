@@ -14,7 +14,8 @@ import WebKit
 /// Not covered, because they need a real app or a point on a real screen: Preview itself (a
 /// stand-in answers as its PDF view does, over samples/passages.pdf), a web page's first read
 /// (here the focus never reaches the page, so every web read starts from its element), the
-/// word under the pointer, a spreadsheet cell, and copying.
+/// word under the pointer, the roles under the pointer where the eye is offered for a selection
+/// nothing could read, a spreadsheet cell, and copying.
 ///
 /// Chromium is not here either. A stand-in page answers as report 07 measured Chrome, Discord
 /// and Claude answering: the "paragraph" at a marker is the one text node it is in. Its
@@ -55,6 +56,9 @@ enum ReadCheck {
         // The block chooser first: string work, which needs no permission (PassagesCheck.swift).
         let chooser = PassagesCheck.run()
         var out = ["== the block chooser: \(chooser.failures == 0 ? "passed" : "\(chooser.failures) FAILED")"] + chooser.report.map { "  " + $0 }
+        // Then the eye policy on recorded roles: also no permission (EyePolicyCheck.swift).
+        let policy = EyePolicyCheck.run()
+        out += ["== the eye policy: \(policy.failures == 0 ? "passed" : "\(policy.failures) FAILED")"] + policy.report.map { "  " + $0 }
         guard AXIsProcessTrusted() else {
             return (out + ["read check: this program has no Accessibility permission, so nothing can be read"]).joined(separator: "\n")
         }
@@ -106,8 +110,12 @@ enum ReadCheck {
                 report = await Self.offMain { SelectionReader.read(q) }
             }
             let took = Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000
+            // As the eye decides it for a read that found nothing, from the focus alone: the
+            // window is off every screen, where the app has nothing at any point (the roles
+            // under a pointer are in the eye policy's own cases, above).
+            let eye = report.selection == nil ? SelectionReader.offersEye(report, at: nil, in: q.app, gaveChineseByCopy: false) : nil
             out.append("== " + label)
-            out.append(contentsOf: Self.shape(report, q))
+            out.append(contentsOf: Self.shape(report, q, eye: eye))
             if ProcessInfo.processInfo.environment["LONGYAN_READ_TIMES"] == "1" {
                 out[out.count - 1] += String(format: " | %.1f ms", took - (report.tries > 1 ? 250 : 0))
             }
@@ -341,7 +349,8 @@ enum ReadCheck {
     /// What one read gave, as lines. Positions on screen are left out: the window is nowhere.
     /// (`LONGYAN_READ_TIMES=1` adds each read's time, less the wait before a second pass; the
     /// expected file leaves it out.)
-    static func shape(_ read: ReadReport, _ q: ReadQuery) -> [String] {
+    /// `eye`: what the eye decided for a read that found nothing (`SelectionReader.offersEye`).
+    static func shape(_ read: ReadReport, _ q: ReadQuery, eye: Bool? = nil) -> [String] {
         var lines: [String] = []
         if let s = read.selection {
             let marked = String(s.passage[..<s.range.lowerBound]) + "【" + s.text + "】" + String(s.passage[s.range.upperBound...])
@@ -353,7 +362,7 @@ enum ReadCheck {
         } else if read.nothingSelected {
             lines.append("nothing selected")
         } else {
-            lines.append("unreadable, \(read.unreadableMayBeText ? "may be text" : "not text")")
+            lines.append("unreadable, \(eye == true ? "may be text" : "no sign of text")")
         }
         let notes = SelectionReader.trace.map { $0.hasPrefix("bounds dropped") ? "bounds dropped" : $0 }
         lines.append("  notes: " + (notes + (q.trigger == .hotkey ? TextCapture.trace : [])).joined(separator: " | "))
