@@ -24,7 +24,7 @@ package enum LookupPlan {
 
     /// Longer selections get a hint instead of a card (the selection button doesn't appear for
     /// them either): a card for a page of text would take minutes of model time.
-    package static let maxSelection = 400
+    package static var maxSelection: Int { ModelPolicy.current.selectionLimit }
 
     package static func make(_ read: Selection, dict: CEDict) -> LookupPlan {
         if read.isPointed {

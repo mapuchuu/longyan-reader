@@ -120,7 +120,8 @@ enum CLI {
             let dict = try CEDict.load()
             print("dictionary: \(dict.entryCount) entries, longest word \(dict.maxWordLength) chars, loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             print("sense chooser: \(SenseChooser.unavailableReason)")
-            print("profile override: \(MachineProfile.overrideLine)")
+            print("profile: \(MachineProfile.statusLine)")
+            print("policy: " + ModelPolicy.current.lines.map { "\($0.name) \($0.value)" }.joined(separator: ", "))
             await status(entries: dict.entryCount, all: args.count > 2 && args[2] == "all")
         case "--menu", "--render-menu":
             try await menu(args)

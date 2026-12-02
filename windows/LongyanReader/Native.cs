@@ -26,6 +26,9 @@ static class Bridge
     public static extern int ly_worth(byte[] passage, int start, int end);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_cancel_prepare();
+    /// One number of the core's policy for this machine (ModelPolicy), in seconds for a time.
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern double ly_policy(byte[] name);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_pick(long id, int token, int sense);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]

@@ -211,9 +211,9 @@ static class Chip
         var bounds = selection?.Bounds is Rect b ? $"[{b.X:0.#},{b.Y:0.#},{b.Width:0.#},{b.Height:0.#}]" : "null";
         Core.Log($"{{\"event\":\"eye\",\"readable\":{(selection != null ? "true" : "false")},\"up\":[{up.X},{up.Y}],\"bounds\":{bounds},\"window\":[{left},{top},{size}],\"settle\":[{w.SettlePx.X:0.###},{w.SettlePx.Y:0.###}],\"scale\":{ScaleAt(up):0.##},\"oneLine\":{((selection?.OneLine ?? false) ? "true" : "false")},\"drawn\":[{drawn.Right?.ToString("0.#") ?? "null"},{drawn.InkMid?.ToString("0.#") ?? "null"}],\"ms\":{(at == 0 ? -1 : (long)System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds)},\"drawnMs\":{drawnMs},\"warmMs\":{warmMs},\"buildMs\":{buildMs},\"placeMs\":{placeMs},\"lag\":{lag},\"waited\":{waited}}}");
         // The card's work starts once the eye has stayed a moment (or on hover): most selections
-        // are made to copy, and the model's work costs battery.
+        // are made to copy, and the model's work costs battery. How long is the core's policy.
         DispatcherTimer? soon = null;
-        soon = new DispatcherTimer(TimeSpan.FromSeconds(0.3), DispatcherPriority.Normal, (_, _) => { soon!.Stop(); Prepare(w); }, Dispatcher.CurrentDispatcher);
+        soon = new DispatcherTimer(TimeSpan.FromSeconds(Math.Max(0, Bridge.ly_policy(Bridge.Utf8("dwell")))), DispatcherPriority.Normal, (_, _) => { soon!.Stop(); Prepare(w); }, Dispatcher.CurrentDispatcher);
     }
 
     /// Starts the card's work for the eye's selection, once.

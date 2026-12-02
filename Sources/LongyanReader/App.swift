@@ -803,7 +803,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         phrasePrep = nil
         let pick: Task<SenseChoice, Error>? = !modelReady ? nil : prepared ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
         if let pick { cardTasks.append(pick) }
-        popup.show(LookupView(state: state), kind: .word, near: anchor, holdFor: modelReady ? 0.4 : 0,
+        popup.show(LookupView(state: state), kind: .word, near: anchor, holdFor: modelReady ? ModelPolicy.current.wordHold : 0,
                    copyText: { [weak state] in state?.copyText ?? "" },
                    speech: { [weak state] in state?.speech ?? SpeechPlan(text: "", help: "") },
                    anki: { [weak state] in state?.ankiNote })
