@@ -137,15 +137,15 @@ selection: 【关系】
 == a button
 unreadable, no sign of text
   notes: focused AXButton in LongyanReader | the focus is no text: nothing asked
-  steps: focused:notText | 2 calls | trigger -
+  steps: focused:notText | 3 calls | trigger -
 == Finder-like: a drag over files in a list (the eye)
 unreadable, no sign of text
   notes: focused AXList in LongyanReader | the focus is no text: nothing asked
-  steps: focused:notText | 2 calls | trigger -
+  steps: focused:notText | 3 calls | trigger -
 == Finder-like: the same, by the shortcut
 unreadable, no sign of text
   notes: focused AXList in LongyanReader | the focus is no text: nothing asked | ax: no element at point
-  steps: focused:notText pointer:noElement cell:noElement | 4 calls | trigger -
+  steps: focused:notText pointer:noElement cell:noElement | 5 calls | trigger -
 == web: a bold word (a whole inline node)
 selection: 我今天去【图书馆】看书，然后回家吃饭。
   3 of 17 characters, source focused, context block, bounds none, app LongyanReader
@@ -210,6 +210,34 @@ selection: 我今天去图书馆【看书】，然后回家吃饭。
   2 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | climb: 2 levels, nothing more | web: 2 chars selected, context 17 | bounds dropped
   steps: focused:found | 16 calls | trigger eye
+== web: the focus on a AXList, a word selected inside it (the eye)
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXList in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 10 | bounds dropped
+  steps: focused:found | 9 calls | trigger eye
+== web: the same, by the shortcut
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXList in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 10 | bounds dropped
+  steps: focused:found | 9 calls | trigger hotkey
+== web: the same, the app's own focus (never reaches the page here)
+unreadable, no sign of text
+  notes: no focused element in LongyanReader
+  steps: focused:noFocus selectedOnly:noFocus | 2 calls | trigger -
+== web: the focus on a AXRow, a word selected inside it (the eye)
+selection: 我们【明天】一起去公园散步。
+  2 of 12 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXRow in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 12 | bounds dropped
+  steps: focused:found | 9 calls | trigger eye
+== web: the same, by the shortcut
+selection: 我们【明天】一起去公园散步。
+  2 of 12 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXRow in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 12 | bounds dropped
+  steps: focused:found | 9 calls | trigger hotkey
+== web: the same, the app's own focus (never reaches the page here)
+unreadable, no sign of text
+  notes: no focused element in LongyanReader
+  steps: focused:noFocus selectedOnly:noFocus | 2 calls | trigger -
 == web: in a text field
 selection: 我想喝【咖啡】再走
   2 of 7 characters, source focused, context block, bounds none, app LongyanReader

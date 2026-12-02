@@ -35,6 +35,8 @@ enum ReadCheck {
     <p id=r><ruby>你<rt>nǐ</rt></ruby><ruby>好<rt>hǎo</rt></ruby>世界真大。</p>
     <input id=i value="我想喝咖啡再走" style="font-size:18px">
     <div id=v style="writing-mode:vertical-rl;height:120px">竖排的文字也能读吗我们试试看。</div>
+    <div id=g role=list tabindex=-1 aria-label=msgs><div id=gi role=listitem>他靠关系找到了工作。</div></div>
+    <div id=rw role=row tabindex=-1><span id=rwt>我们明天一起去公园散步。</span></div>
     <p id=w>这是一个很长的句子，它会在窄窄的栏里换行，所以选中的词可能正好跨在两行之间，看看位置对不对。</p>
     </body></html>
     """
@@ -204,6 +206,16 @@ enum ReadCheck {
             // nothing, since WebKit's paragraph is already the block.
             await js(cases[1].1)
             await read("web, read as Chromium is: a word in the text after the bold", from: area, appID: "org.chromium.Chromium")
+            // Chat and mail pages focus the list or row around a message on a click (review 30
+            // N1): a role that rules text out, and the page's selection is still read through it.
+            for (id, inner, role) in [("g", "gi", "AXList"), ("rw", "rwt", "AXRow")] {
+                await js("document.getElementById('\(id)').focus();" + range + "var t=document.getElementById('\(inner)').firstChild;r.setStart(t,2);r.setEnd(t,4);s.addRange(r)")
+                if let e = await find(role, identifier: id) {
+                    await read("web: the focus on a \(role), a word selected inside it (the eye)", from: e)
+                    await read("web: the same, by the shortcut", from: e, trigger: .hotkey)
+                } else { out.append("== web: no \(role)") }
+                await read("web: the same, the app's own focus (never reaches the page here)")
+            }
             await js("getSelection().removeAllRanges();var i=document.getElementById('i');i.focus();i.setSelectionRange(3,5)")
             if let field = await find(kAXTextFieldRole) { await read("web: in a text field", from: field) } else { out.append("== web: in a text field: not found") }
         } else {
@@ -439,7 +451,7 @@ enum ReadCheck {
             let e = queue.removeFirst()
             seen += 1
             if (SelectionReader.attribute(e, kAXRoleAttribute) as String?) == role,
-               identifier == nil || (SelectionReader.attribute(e, "AXIdentifier") as String?) == identifier { return e }
+               identifier == nil || ((SelectionReader.attribute(e, "AXIdentifier") as String?) == identifier || (SelectionReader.attribute(e, "AXDOMIdentifier") as String?) == identifier) { return e }
             queue += (SelectionReader.attribute(e, kAXChildrenAttribute) as [AXUIElement]?) ?? []
         }
         return nil

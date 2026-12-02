@@ -233,10 +233,21 @@ enum SelectionReader {
         var found: Selection?
         // The focus already rules text out (a list of files, a row, a control, a window:
         // `EyePolicy.ruledOut`): no source is asked, so a drag in Finder costs the few calls
-        // that found the focus, and the miss isn't one a second pass could change.
-        let ruledOut = EyePolicy.ruledOut(byFocus: ax.focusedRole)
-        if ruledOut { note("the focus is no text: nothing asked"); ax.passed(.focused, .notText) }
-        for source in ruledOut ? [] : selectionSources(ax) {
+        // that found the focus, and the miss isn't one a second pass could change. Except in a
+        // web page, where a click focuses the nearest list, row or button around the text
+        // (chat apps' message rows): there the page's selection is still read.
+        var sources = selectionSources(ax)
+        if EyePolicy.ruledOut(byFocus: ax.focusedRole) {
+            if let focused = ax.focused, inWebPage(focused, ax) {
+                note("the focus is no text, in a web page: only the page's selection asked")
+                sources = [WebSource()]
+            } else {
+                note("the focus is no text: nothing asked")
+                ax.passed(.focused, .notText)
+                sources = []
+            }
+        }
+        for source in sources {
             // An app that isn't answering is asked nothing more. With the budget spent, only the
             // selected text alone is still asked for: it is one call, and going without it
             // would send the user to ⌘C for the same text.
@@ -449,6 +460,27 @@ enum SelectionReader {
             return .next(miss == .noSelection ? webMiss : miss)
         }
     }
+
+    /// The page's selection alone, from a focus that is no text itself (a list or a row in a
+    /// web page): `FocusedSource` without the element's own range, which such an element has none of.
+    private struct WebSource: TextSource {
+        let id = ReadOrigin.Source.focused
+        func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
+            guard let focused = ax.focused else { return .next(ax.noFocus) }
+            return webSelection(focused, ax)
+        }
+    }
+
+    /// Whether a focus that rules text out sits in a web page. Free in a browser or a Chromium
+    /// app (by the bundle: there the selection may be several parents up); elsewhere one call,
+    /// since WebKit's elements answer for the page's selection themselves and a native list
+    /// (Finder's) has no such attribute.
+    private static func inWebPage(_ focused: AXUIElement, _ ax: AXSession) -> Bool {
+        if ax.chromium || webKitBrowsers.contains(ax.appID ?? "") { return true }
+        let marker: CFTypeRef? = attribute(focused, "AXSelectedTextMarkerRange")
+        return marker != nil
+    }
+    static let webKitBrowsers: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.kagimacOS"]
 
     /// Preview: the selected text found again in the PDF's own text. Only asked in Preview.
     /// (3e: the page and the match under the point, not the first of each.)
