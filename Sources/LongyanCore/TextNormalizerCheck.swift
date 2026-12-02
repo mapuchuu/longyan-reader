@@ -45,7 +45,66 @@ package enum TextNormalizerCheck {
         expect("【他跟着师\n】　　父学了三年。", "他跟着师", passage: "他跟着师父学了三年。", "a selection that ends inside a removed break keeps its words")
         expect("他跟着师\n　【　父学】了三年。", "父学", passage: "他跟着师父学了三年。", "a selection that starts inside a removed break starts at the next word")
 
-        // 2. A pointed character (an empty range) lands on the same character.
+        // 2. Invisible characters (report 06, the c6 lines), written as escapes.
+        expect("【经\u{200B}济】", "经济", passage: "经济", "a zero-width space inside a word goes")
+        expect("我们的【经\u{200B}济】发展很快", "经济", passage: "我们的经济发展很快", "and inside a sentence")
+        expect("【你\u{200D}好】", "你好", passage: "你好", "a zero-width joiner after a Chinese character goes")
+        expect("【\u{FEFF}你好世界】", "你好世界", passage: "你好世界", "a byte-order mark at the start goes")
+        expect("【中\u{00AD}国】", "中国", passage: "中国", "a soft hyphen goes")
+        expect("【经\u{2060}济发展】", "经济发展", passage: "经济发展", "a word joiner goes")
+        expect("【经\u{200C}济】", "经济", passage: "经济", "a zero-width non-joiner goes")
+        expect("\u{200B}我们的【经济】\u{200B}发展", "经济", passage: "我们的经济发展", "outside the selection too, and the selection stays on its word")
+        expect("我们【\u{200B}】的", "", passage: "我们的", "a selection of only an invisible character is empty")
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+        expect("【他们一家\(family)很好】", "他们一家\(family)很好", "the joiners inside an emoji stay")
+        let cleanedOf = { (text: String) in clean(text).cleaned }
+        check(cleanedOf("【经\u{200B}济】") == [.invisible] && cleanedOf("【你\u{200D}好】") == [.invisible], "the invisible rule is the one named")
+
+        // 3. Spaced characters (c6, and the splitter corpus's formatting lines).
+        expect("【经 济 发 展】", "经济发展", passage: "经济发展", "a space between every character goes")
+        expect("【我 们 今 天 去 公 园】", "我们今天去公园", "seven spaced characters")
+        expect("【中 国 人 民 银 行】", "中国人民银行", "six spaced characters")
+        expect("【经\u{3000}济\u{3000}发\u{3000}展】", "经济发展", passage: "经济发展", "full-width spaces the same")
+        expect("【他 是 研 究 生 ， 学 的 是 人 工 智 能 。】", "他是研究生，学的是人工智能", passage: "他是研究生，学的是人工智能。", "spaced punctuation goes with them")
+        expect("他 是 【研 究 生】 ， 学 的", "研究生", passage: "他是研究生，学的", "the selection stays on its characters")
+        expect("【中 国】", "中 国", passage: "中 国", "two characters with a space stay apart")
+        expect("【在吗 我到了 你在哪】", "在吗 我到了 你在哪", "words set apart by spaces keep them")
+        expect("【经  济  发  展】", "经  济  发  展", "two spaces between is not this layout")
+        expect("【经-济发展】", "经-济发展", "a hyphen is not a space")
+        expect("【姓名\t张三\t年龄\t二十】", "姓名\t张三\t年龄\t二十", "tabs between cells stay")
+        expect("【A B C 和 D】", "A B C 和 D", "letters with spaces stay")
+        check(cleanedOf("【经 济 发 展】") == [.spaced], "the spacing rule is the one named")
+
+        // 4. Ruby: pinyin an app reads after each character (report 07's page), and in brackets.
+        expect("【你nǐ好hǎo】世界真大。", "你好", passage: "你好世界真大。", "pinyin over the characters goes (07's page, the two characters selected)")
+        expect("你nǐ好hǎo【世界】真大。", "世界", passage: "你好世界真大。", "and from the sentence around another word")
+        expect("【中国zhōng guó人rén】", "中国人", passage: "中国人", "a run of two syllables")
+        expect("【学xué 生shēng】", "学生", passage: "学生", "the space after a run goes with it")
+        expect("【我wǒ的de书shū】", "我的书", passage: "我的书", "a syllable with no tone mark, in text that has pinyin over it")
+        expect("【我(wǒ)是(shì)学(xué)生(shēng)】", "我是学生", passage: "我是学生", "pinyin in brackets after each character")
+        expect("【银行（yín háng）在哪里】", "银行在哪里", passage: "银行在哪里", "pinyin in full-width brackets, once")
+        expect("【他说nǐ就走了】", "他说nǐ就走了", "one run alone stays: it may be a word someone wrote")
+        expect("【我用app看书，他用wifi上网】", "我用app看书，他用wifi上网", "English words stay")
+        expect("【他叫José，她叫Zoë】", "他叫José，她叫Zoë", "one accented name is not pinyin")
+        expect("【价格(USD)和重量(kg)。】", "价格(USD)和重量(kg", passage: "价格(USD)和重量(kg)。", "brackets without pinyin stay")
+        expect("【漢字かんじ】", "漢字かんじ", "kana is not pinyin")
+        expect("【你nǐ】好hǎo", "你", passage: "你好", "a selection that ends in pinyin ends at its character")
+        expect("你【nǐ】好hǎo", "", passage: "你好", "a selection of only the pinyin is empty")
+        check(cleanedOf("【你nǐ好hǎo】") == [.ruby], "the ruby rule is the one named")
+        let overRuby = TextNormalizer.normalize(Array("你nǐ好hǎo世界"), range: 2..<2, origin: .pointer)
+        check(overRuby.range == 1..<1 && overRuby.passage[1] == "好", "pointing at pinyin lands on the next character")
+
+        // 5. The citation Books and Kindle add to copied text. Only copied text is looked at.
+        let books = "“活着”\n\nExcerpt From\n活着\n余华\nThis material may be protected by copyright."
+        expect("【\(books)】", "活着", passage: "“活着”", origin: .clipboard, "Books' block is cut from copied text")
+        check(String(clean("【\(books)】", .focused).passage).contains("Excerpt From"), "and stays in text that was not copied")
+        expect("【“他笑了。”\n\n摘录来自\n活着\n余华\n此材料可能受版权保护。】", "他笑了", passage: "“他笑了。”", origin: .clipboard, "the same block in Chinese")
+        expect("【“他笑了。”\n\nExcerpt From: 余华. “活着.” Apple Books. 】", "他笑了", passage: "“他笑了。”", origin: .clipboard, "the older one-line form")
+        expect("【他笑了。\n\n余华. 活着 (Kindle Locations 12-13). Kindle Edition. 】", "他笑了", passage: "他笑了。", origin: .clipboard, "Kindle's paragraph")
+        expect("【第一段。\n\n第二段。】", "第一段。\n\n第二段", origin: .clipboard, "copied paragraphs without a citation stay")
+        check(TextNormalizer.normalize(Array(books), range: 0..<books.count, origin: .clipboard).cleaned.contains(.citation), "the citation rule is the one named")
+
+        // 6. A pointed character (an empty range) lands on the same character.
         let pointed = TextNormalizer.normalize(Array("他跟着师\n父学了三年。"), range: 5..<5, origin: .pointer)
         check(pointed.range == 4..<4 && pointed.passage[4] == "父", "a pointed character after a removed break is still the one pointed at")
         let onBreak = TextNormalizer.normalize(Array("他跟着师\n父学了三年。"), range: 4..<4, origin: .pointer)
@@ -53,7 +112,7 @@ package enum TextNormalizerCheck {
         let atEnd = TextNormalizer.normalize(Array("师\n父"), range: 3..<3, origin: .pointer)
         check(atEnd.range == 2..<2, "pointing past the end stays past the end")
 
-        // 3. The property, on random text: Chinese, Latin, punctuation and what the rules remove,
+        // 7. The property, on random text: Chinese, Latin, punctuation and what the rules remove,
         // with a random selection (one in six is a pointed character).
         var seed: UInt64 = 0x1A2B3C4D5E6F7788
         func next(_ n: Int) -> Int {
@@ -62,7 +121,7 @@ package enum TextNormalizerCheck {
         }
         let ordinary: [Character] = Array("我们的经济发展很快跟着师父学了三年研究生命起源abcXYZ12，。！？“”《》()-")
         let removable: [Character] = ["\n", "\n", "\n", " ", " ", "\r\n", "\t", "\u{3000}"]
-        var wrongOld = 0, oldLost = 0, wrongSource = 0, wrongLost = 0, wrongAlone = 0, wrongTwice = 0, trials = 0
+        var wrongOld = 0, oldLost = 0, spaced = 0, wrongSource = 0, wrongLost = 0, wrongAlone = 0, wrongTwice = 0, trials = 0
         var firstFailure: String?
         for _ in 0..<4000 {
             let length = 1 + next(24)
@@ -73,9 +132,13 @@ package enum TextNormalizerCheck {
             trials += 1
             var failed: [String] = []
             // The rules as they were written before the normaliser, tracking the range by hand.
+            // (Spaced characters are closed up now; those texts are counted apart.)
             let old = OldRules.trimmed(passage, range)
+            let alone = TextNormalizer.normalize(Array(passage[range]), range: 0..<range.count, origin: .focused)
+            let closedUp = t.cleaned.contains(.spaced) || alone.cleaned.contains(.spaced)
+            if closedUp { spaced += 1 }
             // (An empty selection has no place: the old rules left one after a kept break, not in it.)
-            if old.passage != t.passage || (old.range != t.range && !(old.range.isEmpty && t.range.isEmpty)) {
+            if !closedUp, old.passage != t.passage || (old.range != t.range && !(old.range.isEmpty && t.range.isEmpty)) {
                 // The old rules never set an end that fell inside a removed break (师⏎|　父, after the
                 // break and before the next line's indent): the start went to the passage's start,
                 // the end to 0. Those are counted apart; anything else is a difference.
@@ -88,9 +151,10 @@ package enum TextNormalizerCheck {
             // No selected word character is lost.
             func word(_ c: Character) -> Bool { isCJK(c) || c.isLetter || c.isNumber }
             if passage[range].filter(word) != t.passage[t.range].filter(word) { wrongLost += 1; failed.append("lost") }
-            // The same as cleaning the selected text on its own.
-            let alone = TextNormalizer.normalize(Array(passage[range]), range: 0..<range.count, origin: .focused)
-            if alone.passage[alone.range] != t.passage[t.range] { wrongAlone += 1; failed.append("alone") }
+            // The same as cleaning the selected text on its own (but for the spaces of spaced
+            // characters: whether those go depends on the characters around the selection).
+            func unspaced(_ c: Character) -> Bool { !closedUp || !c.isWhitespace }
+            if alone.passage[alone.range].filter(unspaced) != t.passage[t.range].filter(unspaced) { wrongAlone += 1; failed.append("alone") }
             // Cleaning what is already clean changes nothing.
             let twice = TextNormalizer.normalize(t.passage, range: t.range, origin: .focused)
             if twice.passage != t.passage || twice.range != t.range { wrongTwice += 1; failed.append("twice") }
@@ -98,12 +162,53 @@ package enum TextNormalizerCheck {
                 firstFailure = "\(failed.joined(separator: ", ")): \(String(passage).debugDescription) \(range) → \(String(t.passage).debugDescription) \(t.range), before \(old.range)"
             }
         }
-        check(wrongOld == 0, "the same passage and range as the rules had before, on \(trials) random texts (\(wrongOld) differ; \(oldLost) more where the old rules lost an end inside a removed break)")
+        check(wrongOld == 0, "the same passage and range as the rules had before, on \(trials - spaced) random texts (\(wrongOld) differ; \(oldLost) more where the old rules lost an end inside a removed break; \(spaced) texts with spaced characters left out)")
         check(wrongSource == 0, "every selected character maps back to one the reader selected (\(wrongSource) wrong)")
         check(wrongLost == 0, "no selected character, letter or digit is lost (\(wrongLost) wrong)")
         check(wrongAlone == 0, "the selection reads the same as when cleaned on its own (\(wrongAlone) wrong)")
         check(wrongTwice == 0, "cleaning clean text changes nothing (\(wrongTwice) wrong)")
         if let firstFailure { report.append("      first: " + firstFailure) }
+
+        // 8. The same on random text with what the new rules remove in it: invisible characters,
+        // single spaces, pinyin after characters and in brackets.
+        let pieces: [[Character]] = [
+            ["\u{200B}"], ["\u{200C}"], ["\u{200D}"], ["\u{2060}"], ["\u{FEFF}"], ["\u{00AD}"], [" "], [" "], [" "], ["\u{3000}"], ["\n"],
+            Array("nǐ"), Array("hǎo"), Array("zhōng guó"), Array("de"), Array("(shì)"), Array("（xué）"), Array("app"), Array("é"),
+        ]
+        let hidden: Set<UInt32> = [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0x00AD]
+        /// A character as the invisible rule leaves it.
+        func bare(_ c: Character) -> String { String(String.UnicodeScalarView(c.unicodeScalars.filter { !hidden.contains($0.value) })) }
+        var fired: Cleaned = [], newSource = 0, newLost = 0, newTwice = 0, newTrials = 0
+        var firstNew: String?
+        for _ in 0..<4000 {
+            var text = ""
+            for _ in 0..<(1 + next(16)) {
+                if next(5) < 2 { text.append(String(pieces[next(pieces.count)])) } else { text.append(ordinary[next(ordinary.count)]) }
+            }
+            // As an app hands it over: a joiner is part of the character before it.
+            let passage = Array(text)
+            let a = next(passage.count + 1), b = next(6) == 0 ? a : next(passage.count + 1)
+            let range = min(a, b)..<max(a, b)
+            let t = TextNormalizer.normalize(passage, range: range, origin: .focused)
+            newTrials += 1
+            fired.formUnion(t.cleaned)
+            var failed: [String] = []
+            // Every selected character is one the reader selected, with at most a joiner taken off it.
+            if !t.range.allSatisfy({ range.contains(t.source[$0]) && bare(passage[t.source[$0]]) == bare(t.passage[$0]) }) { newSource += 1; failed.append("source") }
+            // No Chinese character is lost, in the selection or anywhere else.
+            func chinese(_ text: some Sequence<Character>) -> String { text.filter(isCJK).map(bare).joined() }
+            if chinese(passage[range]) != chinese(t.passage[t.range]) || chinese(passage) != chinese(t.passage) { newLost += 1; failed.append("lost") }
+            let twice = TextNormalizer.normalize(t.passage, range: t.range, origin: .focused)
+            if twice.passage != t.passage || twice.range != t.range { newTwice += 1; failed.append("twice") }
+            if !failed.isEmpty, firstNew == nil {
+                firstNew = "\(failed.joined(separator: ", ")): \(String(passage).debugDescription) \(range) → \(String(t.passage).debugDescription) \(t.range)"
+            }
+        }
+        check(fired.isSuperset(of: [.invisible, .unwrapped, .spaced, .ruby]), "\(newTrials) random texts with invisible characters, spaces and pinyin: every rule ran")
+        check(newSource == 0, "every selected character maps back to one the reader selected (\(newSource) wrong)")
+        check(newLost == 0, "no Chinese character is lost, selected or not (\(newLost) wrong)")
+        check(newTwice == 0, "cleaning clean text changes nothing (\(newTwice) wrong)")
+        if let firstNew { report.append("      first: " + firstNew) }
         return (report, failures)
     }
 }

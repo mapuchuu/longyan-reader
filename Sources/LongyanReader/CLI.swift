@@ -649,6 +649,22 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--clean-file" where args.count >= 3:
+            // --clean-file FILE…: the normaliser on every line of the files, each line read as a
+            // whole selection. Prints how many lines each rule changed, and those lines.
+            let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
+            var lines = 0, counts: [String: Int] = [:]
+            for file in args.dropFirst(2) {
+                for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
+                    let passage = Array(String(line))
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused)
+                    lines += 1
+                    let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
+                    for name in fired { counts[name, default: 0] += 1 }
+                    if !fired.isEmpty { print("\(fired.joined(separator: ","))\t\(String(line).debugDescription)\t\(String(t.passage).debugDescription)") }
+                }
+            }
+            print("\(lines) lines: " + names.map { "\($0.1) \(counts[$0.1] ?? 0)" }.joined(separator: ", "))
         case "--trace-summary":
             // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
             // share, the eye). Reads the two files and prints; nothing is sent or changed.
