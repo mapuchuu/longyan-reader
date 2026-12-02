@@ -10,7 +10,8 @@
 
 Corpus lines: a space is a boundary a learner needs, "_" one that may or may not be there
 (看_完, 这_个), "␣" a real space in the text. Punctuation always separates. A unit is wrong in
-phrase mode when a row cuts inside it or runs across its edge; a character is wrong in click
+phrase mode when a row cuts inside it or runs across its edge, or when no row holds one of its
+letters or Chinese characters (the U of U盘, PUA); a character is wrong in click
 mode when the word it opens does. Also counted: characters of one word that open different
 words (i/i+1), and clicks that open neither the phrase row over them nor a part of it
 (老实 in the row 老实说 is a part). Failures go to out.json.
@@ -19,6 +20,9 @@ Marking: a unit is what a learner should look up as one thing to get the right e
 both cuts lead to a right entry both pass (verb + complement, number + measure, a compound
 whose parts mean the same). A join that changes the meaning is an error even when the joined
 word exists (一起 in 发生了一起事故). Names are one unit. issue5.txt holds issue #5's sentences.
+A Latin word of two or more characters is a unit when the dictionary has it (PUA); iPhone,
+a lone letter and a number are not. latin.txt holds words with letters or digits in them
+(U盘, B站, 3D打印机).
 formatting.raw is unmarked text for looking at odd input by hand; it isn't scored.
 This is a test set: never train the tagger (Resources/splitter.tsv) on it.
 """
@@ -52,10 +56,13 @@ def parse_gold(line):
         if not cjk(c) and not c.isalnum(): hard.add(i); hard.add(i+1)
     hard.add(0); hard.add(len(raw))
     return raw, hard, opt-hard
-def units(raw, hard):
+def latin(c):
+    return c.isascii() and c.isalpha()
+def units(raw, hard, D):
+    """Units with Chinese in them, and Latin words of two or more characters that the dictionary has (PUA)."""
     hs=sorted(hard); out=[]
     for a,b in zip(hs,hs[1:]):
-        if any(cjk(c) for c in raw[a:b]): out.append((a,b))
+        if any(cjk(c) for c in raw[a:b]) or (b-a>1 and raw[a:b] in D and any(latin(c) for c in raw[a:b])): out.append((a,b))
     return out
 def run(args, path):
     p=subprocess.run([BIN,'--segment-file',path]+args, cwd=CWD, capture_output=True, text=True, env=dict(os.environ))
@@ -93,11 +100,13 @@ def main(files):
         for n,(raw,hard,opt) in enumerate(G):
             toks=ph[n].split(' ') if ph[n] else []
             tr=align(raw,toks)
-            us=units(raw,hard); r['units']+=len(us)
+            us=units(raw,hard,D); r['units']+=len(us)
             bad=[]
             for (a,b) in us:
                 inside=[t for t in tr if t[0]<b and t[1]>a]
-                if not inside or any(not ok_range(x,y,hard,opt,raw) for x,y in inside):
+                # A letter or Chinese character of the unit that no row holds is wrong too (the U of U盘).
+                lost=any((cjk(raw[i]) or latin(raw[i])) and not any(x<=i<y for x,y in inside) for i in range(a,b))
+                if not inside or lost or any(not ok_range(x,y,hard,opt,raw) for x,y in inside):
                     bad.append((raw[a:b],' '.join(raw[x:y] for x,y in inside)))
             # dedupe by offending token set
             r['ph_bad_units']+=len(bad); r['ph_bad_sent']+=bool(bad)
