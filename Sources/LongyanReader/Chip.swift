@@ -98,12 +98,13 @@ final class SelectionChip {
             } else {
                 // The app won't say what's selected: the eye is offered, to copy on its click,
                 // only on a sign of text (`EyePolicy.offer`): text or a web page under the
-                // pointer, or an app that has given Chinese by copying before. Not where the
+                // pointer, or an app known to give text only by copying or that has given
+                // Chinese by copying before. Not where the
                 // drag picked files or rows (Finder), nor over a map, a picture or a game: an
                 // eye there could only fail, and its click would send ⌘C. Nothing is loaded
                 // for one that is shown (`CardWork.eyeShown` with no selection).
                 let app = NSWorkspace.shared.frontmostApplication
-                let copied = app?.bundleIdentifier.map(self.copyApps.contains) ?? false
+                let copied = EyePolicy.givesTextByCopying(app?.bundleIdentifier, learned: self.copyApps)
                 guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: copied) else { return }
                 self.show(at: upPoint, selectionBounds: nil, read: read)
             }
