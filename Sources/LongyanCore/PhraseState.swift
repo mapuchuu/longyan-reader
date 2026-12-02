@@ -489,6 +489,16 @@ package final class PhrasePrep {
         picksMeanings = selection.origin.kind.picksMeanings
         rows = 0..<min(tokens.count, ModelPolicy.current.rowLimit)
         let first = rows
+        // Rows a cue or a position rule settles need no model, and `resolve` gives them the same
+        // answer later: they are final from the start, not after the translation.
+        if picksMeanings {
+            for k in first {
+                let t = tokens[k]
+                if case .rule(let choice) = SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
+                    picks[t.id] = choice
+                }
+            }
+        }
         tasks = [Task { [weak self] in await self?.run(selection, rows: first) }]
     }
 
