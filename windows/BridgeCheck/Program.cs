@@ -20,12 +20,14 @@ static class Program
     static string modelStatus = "";
     static AutoResetEvent? queued;
 
-    static readonly List<(string passage, int start, int end)> lookups = new();
+    static readonly List<(string passage, int start, int end, string origin)> lookups = new();
     static readonly Dictionary<long, int> byID = new();
     static readonly Dictionary<int, string> last = new();
     static bool ready, failed;
     static long events;
     static Bridge.Callback? keep;
+
+    static long Ask(int i) => Bridge.ly_lookup2(Bridge.Utf8(lookups[i].passage), lookups[i].start, lookups[i].end, Bridge.Utf8(lookups[i].origin));
 
     static int Main(string[] args)
     {
@@ -34,7 +36,8 @@ static class Program
         {
             if (line.StartsWith("#") || line.Length == 0) continue;
             var p = line.Split('\t');
-            lookups.Add((p[0], int.Parse(p[1]), int.Parse(p[2])));
+            // A fifth column is how the text was read (ly_lookup2's origin); the fourth is the Mac check's.
+            lookups.Add((p[0], int.Parse(p[1]), int.Parse(p[2]), p.Length > 4 ? p[4] : "{}"));
         }
         keep = OnEvent;
         if (args.Length >= 3) return WithModel(args[0], args[2]);
@@ -54,7 +57,7 @@ static class Program
             if (failed) return 1;
             if (ready && !asked)
             {
-                for (var i = 0; i < lookups.Count; i++) byID[Bridge.ly_lookup(Bridge.Utf8(lookups[i].passage), lookups[i].start, lookups[i].end)] = i;
+                for (var i = 0; i < lookups.Count; i++) byID[Ask(i)] = i;
                 asked = true;
             }
             if (events != seen) { seen = events; quietSince = DateTime.Now; }
@@ -78,7 +81,7 @@ static class Program
         var first = new Dictionary<int, string>(last);
         last.Clear();
         byID.Clear();
-        for (var i = 0; i < lookups.Count; i++) byID[Bridge.ly_lookup(Bridge.Utf8(lookups[i].passage), lookups[i].start, lookups[i].end)] = i;
+        for (var i = 0; i < lookups.Count; i++) byID[Ask(i)] = i;
         var drains = 0;
         clock.Restart();
         // Only on a signal: a missed one shows as a lookup left without its card.
@@ -123,7 +126,7 @@ static class Program
             // As the app does when the shortcut is pressed.
             Bridge.ly_warm_up();
             var t = System.Diagnostics.Stopwatch.StartNew();
-            byID[Bridge.ly_lookup(Bridge.Utf8(lookups[i].passage), lookups[i].start, lookups[i].end)] = i;
+            byID[Ask(i)] = i;
             double? first = null, settled = null;
             while (t.Elapsed < limit)
             {

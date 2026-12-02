@@ -15,7 +15,13 @@ namespace Longyan;
 /// beside it whatever the line's height.
 /// `Trimmed`: white space at its end (a line break, a space) was left out of `Bounds`, and its
 /// highlight on screen goes further.
-record Selected(string Passage, int Start, int End, Rect? Bounds, bool OneLine = false, bool Trimmed = false);
+/// `Source` and `Trigger`: how it was read and what asked, in the names of the core's ReadOrigin
+/// (Sources/LongyanCore/Reading.swift).
+record Selected(string Passage, int Start, int End, Rect? Bounds, bool OneLine = false, bool Trimmed = false, string Source = "focused", string Trigger = "eye")
+{
+    /// For ly_lookup2 and ly_prepare2: the core's ReadOrigin as JSON.
+    public string Origin => $"{{\"trigger\":\"{Trigger}\",\"source\":\"{Source}\"}}";
+}
 
 /// Reads the selection in another app, as the Mac app does with Accessibility: through UI
 /// Automation's text pattern when the app offers one, else by copying (Ctrl+C) and putting
@@ -303,20 +309,14 @@ static class SelectionReader
         catch (Exception) { return 0; }
     }
 
-    /// True when the selected part has a Chinese character (CJK ideographs, extensions included).
-    public static bool HasChinese(Selected s)
-    {
-        var text = s.Passage.Substring(s.Start, s.End - s.Start);
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (c is >= '\u3400' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF') return true;
-            if (i + 1 < text.Length && char.IsSurrogatePair(c, text[i + 1]) && char.ConvertToUtf32(c, text[i + 1]) is >= 0x20000 and <= 0x3134F) return true;
-        }
-        return false;
-    }
+    /// What the core says of the selected part (ly_worth): 0 no Chinese character, 1 worth a
+    /// card, 2 Chinese but too long for one. The core's own test, so the eye and the card agree.
+    public static int Worth(Selected s) => Bridge.ly_worth(Bridge.Utf8(s.Passage), s.Start, s.End);
 
-    /// The selected part's length without the white space around it, in characters.
+    /// True when the selected part has a Chinese character.
+    public static bool HasChinese(Selected s) => Worth(s) != 0;
+
+    /// The selected part's length without the white space around it, in characters. For the log.
     public static int Length(Selected s) => s.Passage.Substring(s.Start, s.End - s.Start).Trim().Length;
 
     /// Copies the selection and reads it from the clipboard, then puts back what was there.
@@ -349,7 +349,7 @@ static class SelectionReader
         if (Core.Logging) Core.Log($"{{\"event\":\"copy\",\"ms\":{clock.ElapsedMilliseconds},\"finished\":{(finished ? "true" : "false")}}}");
         var text = finished ? done.Task.Result : null;
         if (string.IsNullOrWhiteSpace(text)) return null;
-        return new Selected(text, 0, text.Length, null);
+        return new Selected(text, 0, text.Length, null, Source: "clipboard");
     }
 
     static int copying;

@@ -420,7 +420,7 @@ enum CLI {
         case "--phrase" where args.count >= 3:
             let dict = try CEDict.load()
             let raw = Array(args[2])
-            let selection = Selection(passage: raw, range: 0..<raw.count, bounds: nil, source: .accessibility, appName: nil).trimmed()
+            let selection = Selection(passage: raw, range: 0..<raw.count, bounds: nil, source: .focused, appName: nil).trimmed()
             let passage = selection.passage, text = selection.text
             let tokens = Segmenter.phrase(selection.range, in: passage, dict: dict)
             // The phrase card's pipeline: translation first, then every word's sense, streamed.
@@ -793,7 +793,7 @@ enum CLI {
                  "hasNote": NotesStore.hasExactNote(w, s), "note": noteJSON(NotesStore.note(w, s))]
             }
         }
-        let full = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .accessibility, appName: nil).trimmed()
+        let full = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .focused, appName: nil).trimmed()
         let tokens = Segmenter.phrase(full.range, in: passage, dict: dict)
         var tokenJSON: [[String: Any]] = []
         for t in tokens { tokenJSON.append(["text": t.text, "range": [t.range.lowerBound, t.range.upperBound]]) }
@@ -808,7 +808,7 @@ enum CLI {
         }
         for a in passage.indices where everySelection {
             for b in (a + 1)...passage.count {
-                let s = Selection(passage: passage, range: a..<b, bounds: nil, source: .accessibility, appName: nil).trimmed()
+                let s = Selection(passage: passage, range: a..<b, bounds: nil, source: .focused, appName: nil).trimmed()
                 guard s.hasChinese else { continue }
                 let w = s.wholeWords(dict: dict)
                 let single = w.isOneWord(dict: dict)
@@ -871,7 +871,7 @@ enum CLI {
         // Every phrase a selection can come to, as App.showPhrase and PhrasePrep do it.
         var phrases: [String: Any] = [:]
         for range in phraseRanges.sorted(by: { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }) {
-            let selection = Selection(passage: passage, range: range, bounds: nil, source: .accessibility, appName: nil)
+            let selection = Selection(passage: passage, range: range, bounds: nil, source: .focused, appName: nil)
             let state = PhraseState(selection: selection, dict: dict)
             var translation: String?
             if await LocalModel.isAvailable() {
@@ -913,7 +913,7 @@ enum CLI {
     static func renderPhrase(_ text: String, expand: String?, to url: URL) async throws {
         let dict = try CEDict.load()
         let passage = Array(text)
-        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .accessibility, appName: "Safari")
+        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .focused, appName: "Safari")
         let state = PhraseState(selection: selection, dict: dict)
         let look = ProcessInfo.processInfo.environment["LONGYAN_RENDER_STATE"] ?? ""
         if look != "translating" {

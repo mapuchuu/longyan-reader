@@ -55,7 +55,7 @@ enum SelectionReader {
             note("selected text only, no context")
             let passage = Array(selected)
             return .selection(Selection(passage: passage, range: 0..<passage.count, bounds: nil,
-                                        source: .accessibility, appName: app.localizedName))
+                                        origin: ReadOrigin(source: .selectedOnly, context: .none, app: app.localizedName)))
         }
         return .unreadable
     }
@@ -135,9 +135,11 @@ enum SelectionReader {
         var window = CFRange(location: start, length: end - start)
         var text: String? = parameterized(element, kAXStringForRangeParameterizedAttribute, AXValueCreate(.cfRange, &window))
         var selStart = sel.location - start
+        var origin = ReadOrigin(source: .focused, context: .block, app: app)
         if text == nil, let selected: String = attribute(element, kAXSelectedTextAttribute) {
             text = selected      // no context available, just the selection
             selStart = 0
+            origin = ReadOrigin(source: .selectedOnly, context: .none, app: app)
         }
         guard let text else { note("native: no text for range"); return nil }
 
@@ -154,8 +156,7 @@ enum SelectionReader {
             if AXValueGetValue(b, .cgRect, &r) { bounds = r }
         }
         note("native: \(selected.count) chars selected")
-        return .selection(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds,
-                                    source: .accessibility, appName: app))
+        return .selection(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds, origin: origin))
     }
 
     /// Web pages (Safari, Chrome): selection as a text-marker range.
@@ -181,6 +182,7 @@ enum SelectionReader {
         // Context: the paragraph (else the line) containing the selection's start.
         var passageText = selected
         var lo = 0
+        var context = ReadOrigin.Context.none   // until a paragraph or line is read
         let start = AXTextMarkerRangeCopyStartMarker(range as! AXTextMarkerRange)
         for attr in ["AXParagraphTextMarkerRangeForTextMarker", "AXLineTextMarkerRangeForTextMarker"] {
             guard let around: CFTypeRef = parameterized(e, attr, start), CFGetTypeID(around) == AXTextMarkerRangeGetTypeID(),
@@ -193,6 +195,7 @@ enum SelectionReader {
             if let found = nearest(selected, in: Array(text), to: prefix?.count) {
                 passageText = text
                 lo = found
+                context = .block
                 break
             }
         }
@@ -203,7 +206,7 @@ enum SelectionReader {
         }
         note("web: \(selected.count) chars selected, context \(passageText.count)")
         return .selection(Selection(passage: Array(passageText), range: lo..<(lo + selected.count), bounds: bounds,
-                                    source: .accessibility, appName: app))
+                                    origin: ReadOrigin(source: .focused, context: context, app: app)))
     }
 
     /// Where `needle` appears in `hay`, the copy nearest `offset` when it appears more than once
@@ -254,7 +257,7 @@ enum SelectionReader {
         let lo = max(0, found.lowerBound - 300), hi = min(chars.count, found.upperBound + 300)
         note("pdf: page \(index), \(found.count) chars selected")
         return .selection(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
-                                    bounds: nil, source: .accessibility, appName: app))
+                                    bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: app)))
     }
 
     /// PDF text breaks lines mid-sentence. Join lines between Chinese characters without
@@ -345,8 +348,9 @@ enum SelectionReader {
 
         guard let copied, !copied.isEmpty else { return nil }
         let passage = Array(copied)
-        return Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .clipboard,
-                         appName: NSWorkspace.shared.frontmostApplication?.localizedName)
+        return Selection(passage: passage, range: 0..<passage.count, bounds: nil,
+                         origin: ReadOrigin(source: .clipboard, context: .none,
+                                            app: NSWorkspace.shared.frontmostApplication?.localizedName))
     }
 
     private static func postCommandC() {

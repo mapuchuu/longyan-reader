@@ -182,12 +182,13 @@ sealed class Core
         }
     }
 
-    /// Opens a card for passage[start..end] (UTF-16 offsets). `onCard` gets its contents now
-    /// and on every change; `onHint` instead when there's nothing to show.
-    public long Lookup(string passage, int start, int end, Action<JsonObject> onCard, Action<string> onHint)
+    /// Opens a card for passage[start..end] (UTF-16 offsets), read as `origin` says
+    /// (Selected.Origin). `onCard` gets its contents now and on every change; `onHint` instead
+    /// when there's nothing to show.
+    public long Lookup(string passage, int start, int end, string origin, Action<JsonObject> onCard, Action<string> onHint)
     {
         Busy();
-        var id = Bridge.ly_lookup(Bridge.Utf8(passage), start, end);
+        var id = Bridge.ly_lookup2(Bridge.Utf8(passage), start, end, Bridge.Utf8(origin));
         // The bridge answers on a later turn of this thread's loop, so these are in place first.
         cardHandlers[id] = onCard;
         hintHandlers[id] = onHint;
@@ -195,7 +196,7 @@ sealed class Core
     }
 
     /// Starts a card's work before the reader clicks: call it when the selection button appears.
-    public void Prepare(string passage, int start, int end) { Busy(); Bridge.ly_prepare(Bridge.Utf8(passage), start, end); }
+    public void Prepare(string passage, int start, int end, string origin) { Busy(); Bridge.ly_prepare2(Bridge.Utf8(passage), start, end, Bridge.Utf8(origin)); }
     public void CancelPrepare() { Busy(); Bridge.ly_cancel_prepare(); }
 
     /// Dev only (--show): a card built from a saved card JSON instead of a lookup. It answers

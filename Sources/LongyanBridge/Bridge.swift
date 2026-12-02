@@ -147,9 +147,12 @@ public func ly_shutdown() { EmbeddedModel.shared.shutdown() }
 /// contents arrive as "card" events, or one "hint" event when there's nothing to show.
 /// With `start` equal to `end`, the card is for the word at `start`, as when pointing at a
 /// word without selecting (the Mac's TextCapture).
-@_cdecl("ly_lookup")
-public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int64 {
-    let text = String(cString: passage)
+/// `origin` says how the app read the text, as JSON with ReadOrigin's names (Reading.swift):
+/// {"source":"clipboard"} for text read by copying, so a word that came without its sentence
+/// says why. Every key may be left out; see `readOrigin`.
+@_cdecl("ly_lookup2")
+public func ly_lookup2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) -> Int64 {
+    let text = String(cString: passage), origin = origin.map { String(cString: $0) }
     let id = newID()
     onMain {
         Trace.begin()
@@ -158,42 +161,36 @@ public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: In
             hint(startFailure == nil ? "Dictionary still loading…" : "The dictionary didn't load. Exit Longyan Reader and open it again.")
             return
         }
-        if start == end {
-            let at = characterRange(text, Int(start), Int(start) + 1).lowerBound
-            Trace.reading(pointerIn: text.count)
-            guard let context = Segmenter.word(at: at, in: Array(text), dict: dict) else { hint("No Chinese text in the selection"); return }
-            openWord(id, context, alone: false)
-            return
-        }
-        let range = characterRange(text, Int(start), Int(end))
-        var selection = Selection(passage: Array(text), range: range, bounds: nil, source: .accessibility, appName: nil).trimmed()
-        Trace.reading(selection)
-        guard !selection.range.isEmpty, selection.hasChinese else { hint("No Chinese text in the selection"); return }
-        guard selection.range.count <= 400 else { hint("That's a lot of text: select a sentence or two"); return }
-        selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            openWord(id, Segmenter.context(for: selection.range, in: selection.passage), alone: selection.isAlone)
-        } else {
-            openPhrase(id, selection)
+        let read = readSelection(text, start, end, origin)
+        Trace.reading(LookupPlan.cleaned(read))
+        switch LookupPlan.make(read, dict: dict) {
+        case .word(let context, let origin): openWord(id, context, origin: origin)
+        case .phrase(let selection): openPhrase(id, selection)
+        case .refused(let why): hint(why.hint)
         }
     }
     return id
 }
 
+/// `ly_lookup2` for text read from the focused element.
+@_cdecl("ly_lookup")
+public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int64 {
+    ly_lookup2(passage, start, end, nil)
+}
+
 /// Starts the work of a card for `passage`'s text from `start` to `end` before the reader
-/// asks for it: call it when the selection button appears. Sends no events; a ly_lookup of the
-/// same text then uses the work already started.
-@_cdecl("ly_prepare")
-public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) {
-    let text = String(cString: passage)
+/// asks for it: call it when the selection button appears. Sends no events; a ly_lookup2 of the
+/// same text then uses the work already started. `origin` is as for ly_lookup2.
+@_cdecl("ly_prepare2")
+public func ly_prepare2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) {
+    let text = String(cString: passage), origin = origin.map { String(cString: $0) }
     onMain {
-        guard let dict else { return }
-        let range = characterRange(text, Int(start), Int(end))
-        var selection = Selection(passage: Array(text), range: range, bounds: nil, source: .accessibility, appName: nil).trimmed()
-        guard !selection.range.isEmpty, selection.hasChinese, selection.range.count <= 400 else { return }
-        selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            let context = Segmenter.context(for: selection.range, in: selection.passage)
+        guard let dict, start != end else { return }
+        let selection: Selection
+        switch LookupPlan.make(readSelection(text, start, end, origin), dict: dict) {
+        case .refused: return
+        case .phrase(let s): selection = s
+        case .word(let context, _):
             let key = wordKey(context)
             let senses = dict.senses(for: context.word)
             guard wordPrep?.key != key, SenseChooser.canChoose,
@@ -210,6 +207,53 @@ public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: I
         phrasePrep?.cancel()
         phrasePrep = PhrasePrep(selection, dict: dict)
     }
+}
+
+/// `ly_prepare2` for text read from the focused element.
+@_cdecl("ly_prepare")
+public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) {
+    ly_prepare2(passage, start, end, nil)
+}
+
+/// Whether the text from `start` to `end` is worth offering a card for: 0 when it has no
+/// Chinese, 1 when it does, 2 when it does and is too long for a card. The same test ly_lookup2
+/// makes, for the eye before it appears. It reads no dictionary and no shared state, so it
+/// may be called from any thread.
+@_cdecl("ly_worth")
+public func ly_worth(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int32 {
+    // Only the selected part: what is around it doesn't change the answer (LookupPlan.worth),
+    // and the passage can be long.
+    let units = Array(String(cString: passage).utf16)
+    let lo = min(max(0, Int(start)), units.count), hi = min(max(lo, Int(end)), units.count)
+    let selected = Array(String(decoding: units[lo..<hi], as: UTF16.self))
+    switch LookupPlan.worth(Selection(passage: selected, range: 0..<selected.count, bounds: nil, origin: ReadOrigin(source: .focused))) {
+    case .noChinese?, .noWordHere?: return 0
+    case nil: return 1
+    case .tooLong?: return 2
+    }
+}
+
+/// The app's selection as the core's. An empty one is the word at `start`, under the pointer.
+private func readSelection(_ text: String, _ start: Int32, _ end: Int32, _ origin: String?) -> Selection {
+    var origin = readOrigin(origin)
+    guard start != end else {
+        let at = characterRange(text, Int(start), Int(start) + 1).lowerBound
+        origin.source = .pointer
+        origin.context = .block
+        return Selection(passage: Array(text), range: at..<at, bounds: nil, origin: origin)
+    }
+    return Selection(passage: Array(text), range: characterRange(text, Int(start), Int(end)), bounds: nil, origin: origin)
+}
+
+/// The origin an app sent, as JSON. A key left out, or a value this build doesn't know, is
+/// read as: the eye; text from the focused element; the context that source gives (the
+/// selection only when copied). So an app can say only what it knows.
+private func readOrigin(_ json: String?) -> ReadOrigin {
+    let sent = json.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+    func name<T: RawRepresentable>(_ key: String) -> T? where T.RawValue == String { (sent[key] as? String).flatMap(T.init(rawValue:)) }
+    let source: ReadOrigin.Source = name("source") ?? .focused
+    return ReadOrigin(trigger: name("trigger") ?? .eye, source: source, context: name("context") ?? ReadOrigin.usualContext(of: source),
+                      tries: sent["tries"] as? Int ?? 1, readMs: sent["readMs"] as? Int ?? 0, app: sent["app"] as? String)
 }
 
 /// Stops the work ly_prepare started, when the selection button went away without a click.
@@ -285,7 +329,7 @@ public func ly_open_part_of(_ id: Int64) -> Int64 {
         }
         guard case .word(_, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
         Trace.begin(.partOf)
-        openWord(new, whole, alone: false)
+        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block))
     }
     return new
 }
@@ -344,9 +388,9 @@ private func wordKey(_ context: WordInContext) -> String {
     if wordPrep?.task == task { wordPrep = nil }
 }
 
-@MainActor private func openWord(_ id: Int64, _ context: WordInContext, alone: Bool) {
+@MainActor private func openWord(_ id: Int64, _ context: WordInContext, origin: ReadOrigin) {
     guard let dict else { return }
-    let opening = LookupState.opening(context, dict: dict, alone: alone)
+    let opening = LookupState.opening(context, dict: dict, origin: origin)
     let state = opening.state
     var tasks: [Task<Void, Never>] = []
     // Usually started when the text was selected (see `ly_prepare`); otherwise start now.

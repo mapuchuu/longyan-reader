@@ -296,7 +296,8 @@ static class Program
         // Timings only: the selected text never goes in the log.
         Core.Log(FormattableString.Invariant($"{{\"event\":\"selection\",\"how\":\"{(selected == null ? "none" : how)}\",\"warm\":{warm:F1},\"automation\":{read - warm:F1},\"point\":{point - read:F1},\"copy\":{done - point:F1},\"probe\":\"{probed.Found}\",\"why\":\"{probed.Why ?? ""}\",\"length\":{(probed.Selection is Selected p ? SelectionReader.Length(p) : -1)}}}"));
         if (selected == null) { CardWindow.Hint($"Highlight Chinese text, or point at a word and press {Shortcut.Name}"); return; }
-        Present(selected);
+        // Pointed text says so itself; a selection read or copied here was asked for by the shortcut.
+        Present(how == "point" ? selected : selected with { Trigger = "hotkey" });
     }
 
     /// The icon's menu, kept short as Windows tray menus are: how to look up, the reading

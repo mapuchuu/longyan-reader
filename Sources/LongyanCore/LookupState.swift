@@ -170,19 +170,17 @@ package extension LookupState {
 }
 
 package extension LookupState {
-    /// What a word card opens with. Without a model to pick, the everyday meaning goes first
-    /// and the card says why it's in dictionary order. Copied text (the ⌘C fallback) is only
-    /// the word itself (`alone`; `copied` when it came from ⌘C): with no sentence a pick would
-    /// be a guess shown as an answer, so dictionary order then too. A lone character inside a longer word (彻 in 彻底) also
-    /// shows that word: a word with one meaning, or one a cue settles, at once; otherwise
-    /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
-    /// What needs the model is `SenseChooser.settle`'s to say. A word with one meaning opens
-    /// chosen, with no pick to wait for, whether or not there is a model.
-    /// Why a word with no sentence around it is in dictionary order. Only copied text (the ⌘C
-    /// fallback) means the app kept the sentence back; otherwise the word was all the text there
-    /// was, as in a chat message or a note holding one idiom.
-    static func aloneReason(copied: Bool) -> String {
-        copied ? "this app doesn't share the sentence" : "there's no sentence around it"
+    /// Why a word with no sentence around it is in dictionary order, from how it was read:
+    /// the word was all the text there was (a chat message, a note holding one idiom); the app
+    /// hands over only what is selected (copied, or the Services menu); or there was more
+    /// and the reader got only the selection.
+    static func aloneReason(_ origin: ReadOrigin) -> String {
+        switch (origin.context, origin.source) {
+        case (.whole, _): "there's no sentence around it"
+        case (.none, .clipboard), (.none, .service): "this app doesn't share the sentence"
+        case (.none, _): "couldn't read the sentence around it here"
+        case (.block, _): ""      // not word-only
+        }
     }
 
     struct Opening {
@@ -195,7 +193,16 @@ package extension LookupState {
         package let partPick: (context: WordInContext, senses: [Sense])?
     }
 
-    static func opening(_ context: WordInContext, dict: CEDict, alone: Bool = false, copied: Bool = false) -> Opening {
+    /// What a word card opens with. Without a model to pick, the everyday meaning goes first
+    /// and the card says why it's in dictionary order. A word that came with no sentence
+    /// (`origin.context` is not `block`) stays in dictionary order too: a pick would be a
+    /// guess shown as an answer. A lone character inside a longer word (彻 in 彻底) also
+    /// shows that word: a word with one meaning, or one a cue settles, at once; otherwise
+    /// `partPick` is the pick to make after the character's own (八卦 is gossip, not trigrams).
+    /// What needs the model is `SenseChooser.settle`'s to say. A word with one meaning opens
+    /// chosen, with no pick to wait for, whether or not there is a model.
+    static func opening(_ context: WordInContext, dict: CEDict, origin: ReadOrigin = ReadOrigin(source: .focused)) -> Opening {
+        let alone = origin.context != .block
         var senses = dict.senses(for: context.word)
         let settled = SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses, alone: alone)
         let modelReady = SenseChooser.canChoose && settled.startsPick
@@ -204,7 +211,7 @@ package extension LookupState {
         case .noSenses: why = Gloss.notInDictionary
         case .grammar: fixedLine = true   // `init` sets its line
         case .only(let choice): known = choice
-        case .alone: why = Self.aloneReason(copied: copied)
+        case .alone: why = Self.aloneReason(origin)
         case .rule, .ask: break
         }
         // No model will pick, so nothing reads this list but the card: the everyday meaning goes first.

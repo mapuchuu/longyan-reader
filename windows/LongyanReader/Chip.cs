@@ -169,7 +169,7 @@ static class Chip
         switch (probed.Found)
         {
             case SelectionReader.Found.Selection when probed.Selection is Selected selection:
-                if (!SelectionReader.HasChinese(selection) || SelectionReader.Length(selection) > 400) { Skip($"not Chinese or too long ({SelectionReader.Length(selection)} characters)"); return; }
+                if (SelectionReader.Worth(selection) != 1) { Skip($"not Chinese or too long ({SelectionReader.Length(selection)} characters)"); return; }
                 // Not in a terminal, even though it says what's selected: a drag there is a copy.
                 if (ForegroundApp.IsTerminal(probed.Process)) { Skip("terminal"); return; }
                 Show(up, Near(selection) ? selection : selection with { Bounds = null }, app, at);
@@ -221,7 +221,7 @@ static class Chip
     {
         if (shown != w || w.Prepared || w.Selection is not Selected s) return;
         w.Prepared = true;
-        Core.Shared.Prepare(s.Passage, s.Start, s.End);
+        Core.Shared.Prepare(s.Passage, s.Start, s.End, s.Origin);
     }
 
     /// Gone without a click: the work started for it stops too.

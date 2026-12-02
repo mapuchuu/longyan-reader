@@ -19,6 +19,12 @@ static class Bridge
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_prepare(byte[] passage, int start, int end);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern long ly_lookup2(byte[] passage, int start, int end, byte[] origin);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_prepare2(byte[] passage, int start, int end, byte[] origin);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int ly_worth(byte[] passage, int start, int end);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_cancel_prepare();
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_pick(long id, int token, int sense);

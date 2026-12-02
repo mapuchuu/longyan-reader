@@ -7,8 +7,7 @@ import LongyanCore
 /// service"}; without marks the whole passage is the selection. Prints one JSON line per
 /// input with what the card would hold: the hint, or the status line, pinyin, pick, rows,
 /// translation, and the speech, copy and Anki text. "png": path also draws the card.
-/// It follows the selection entries and AppDelegate.show by hand (trimmed, the 400 limit,
-/// wholeWords, isOneWord, then LookupState.opening or PhrasePrep): keep it in step with them.
+/// It asks LookupPlan.make, as AppDelegate.show does, then LookupState.opening or PhrasePrep.
 /// Nothing is written to History. Output is the same from run to run unless `ms` adds timings.
 /// notes/edge-inputs holds input files and their saved outputs (scripts/edge-check.sh).
 enum EdgeHarness {
@@ -24,21 +23,22 @@ enum EdgeHarness {
                 if c == "【" { lo = passage.count } else if c == "】" { hi = passage.count } else { passage.append(c) }
             }
             if hi < 0 { lo = 0; hi = passage.count }
-            let src = Selection.Source(rawValue: obj["src"] as? String ?? "accessibility") ?? .accessibility
+            let src = ReadOrigin.Source(rawValue: obj["src"] as? String ?? "") ?? .focused   // "accessibility": focused
             let t0 = Date()
             let s0 = Selection(passage: passage, range: lo..<hi, bounds: nil, source: src, appName: "Edge")
-            let trimmed = s0.trimmed()
+            let trimmed = LookupPlan.cleaned(s0)
             out["trimmed"] = trimmed.text
-            guard trimmed.hasChinese else { out["hint"] = "No Chinese text in the selection"; emit(out); continue }
-            guard trimmed.range.count <= AppDelegate.maxSelection else { out["hint"] = "That's a lot of text: select a sentence or two"; out["count"] = trimmed.range.count; emit(out); continue }
-            let selection = trimmed.wholeWords(dict: dict)
-            out["selected"] = selection.text
-            if selection.isOneWord(dict: dict) {
-                let context = Segmenter.context(for: selection.range, in: selection.passage)
-                let alone = selection.isAlone, copied = selection.source != .accessibility
-                let opening = LookupState.opening(context, dict: dict, alone: alone, copied: copied)
+            switch LookupPlan.make(s0, dict: dict) {
+            case .refused(let why):
+                out["hint"] = why.hint
+                if why == .tooLong { out["count"] = trimmed.range.count }
+                emit(out)
+                continue
+            case .word(let context, let origin):
+                out["selected"] = context.word
+                let opening = LookupState.opening(context, dict: dict, origin: origin)
                 let state = opening.state
-                out["kind"] = "word"; out["alone"] = alone; out["sentence"] = context.sentence
+                out["kind"] = "word"; out["alone"] = origin.context != .block; out["sentence"] = context.sentence
                 out["nSenses"] = state.senses.count
                 if opening.modelReady {
                     do { state.receive(try await SenseChooser.choose(for: context, senses: state.senses)) }
@@ -73,7 +73,8 @@ enum EdgeHarness {
                 if let a = state.ankiNote {
                     out["anki"] = ["Chinese": a.chinese, "Pinyin": a.pinyin, "Meaning": a.meaning, "Sentence": a.sentence, "Dictionary": a.dictionary, "Note": a.note]
                 } else { out["anki"] = NSNull() }
-            } else {
+            case .phrase(let selection):
+                out["selected"] = selection.text
                 let prep = PhrasePrep(selection, dict: dict)
                 let state = PhraseState(selection: selection, dict: dict)
                 state.follow(prep)
