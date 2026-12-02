@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import LongyanCore
+import PDFKit
 import WebKit
 
 /// The readers' test (`LongyanReader --read-check`, scripts/read-check.sh). This process puts
@@ -275,6 +276,17 @@ enum ReadCheck {
         // page's text (the policy's "Preview with a PDF: text on the page" case).
         if let e = await find(kAXGroupRole, identifier: "pdf-none") {
             await read("stand-in: Preview's PDF view with nothing selected: no eye", from: e, appID: "com.apple.Preview")
+            // A scanned PDF: its pages have no text, and a selection made on them with Live
+            // Text is no page's (review 30, N5). Nothing there says nothing is selected.
+            let scanned = FileManager.default.temporaryDirectory.appendingPathComponent("longyan-read-check-scanned-\(getpid()).pdf")
+            let picture = NSImage(size: NSSize(width: 200, height: 100), flipped: false) { r in NSColor.white.setFill(); r.fill(); return true }
+            let doc = PDFDocument()
+            if let page = PDFPage(image: picture) { doc.insert(page, at: 0) }
+            if doc.write(to: scanned) {
+                window.representedURL = scanned
+                await read("stand-in: Preview's PDF view of a scanned page, no page with a selection: as before the rule (Live Text may hold one)", from: e, appID: "com.apple.Preview")
+            } else { out.append("== stand-in: no scanned PDF") }
+            try? FileManager.default.removeItem(at: scanned)
         } else { out.append("== stand-in: no empty PDF view") }
         window.representedURL = nil
 

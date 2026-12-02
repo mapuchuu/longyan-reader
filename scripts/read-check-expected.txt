@@ -384,7 +384,11 @@ selection: 【Reader】
 == stand-in: Preview's PDF view with nothing selected: no eye
 nothing selected
   notes: focused AXGroup in LongyanReader | web: no text-marker selection | pdf: no page has a selection
-  steps: focused:noSelection pdf:emptySelection selectedOnly:noSelection | 15 calls | trigger -
+  steps: focused:noSelection pdf:emptySelection selectedOnly:noSelection | 17 calls | trigger -
+== stand-in: Preview's PDF view of a scanned page, no page with a selection: as before the rule (Live Text may hold one)
+unreadable, no sign of text
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | pdf: no page has a selection, but a page in view has no text (Live Text?)
+  steps: focused:noSelection pdf:noSelection selectedOnly:noSelection | 17 calls | trigger -
 == retry: the text around the range can be read the second time
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader

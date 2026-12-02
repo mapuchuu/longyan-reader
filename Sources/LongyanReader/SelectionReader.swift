@@ -732,10 +732,17 @@ enum SelectionReader {
         guard let selected = ax.selectedText else {
             // With nothing selected Preview says nothing about a selection at all; its pages
             // say which holds one. Pages, and none with a selection: nothing is selected (else
-            // the eye would show over the page's text, for a click that copies nothing).
+            // the eye would show over the page's text, for a click that copies nothing). But
+            // only where every page in view has text of its own: on a scanned page Live Text
+            // can hold a selection that is not the PDF's, which no page reports. There nothing
+            // says that nothing is selected, and the read goes on as before this rule.
             let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
-            let pages = visible.filter { (attribute($0, "AXPageIndex") as Int?) != nil }
-            if !pages.isEmpty, !pages.contains(where: { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }) {
+            let pages = visible.compactMap { page in (attribute(page, "AXPageIndex") as Int?).map { (page, $0) } }
+            if !pages.isEmpty, !pages.contains(where: { (attribute($0.0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }) {
+                guard let doc = document(container), pages.allSatisfy({ hasText(doc, page: $0.1) }) else {
+                    note("pdf: no page has a selection, but a page in view has no text (Live Text?)")
+                    return .next(.noSelection)
+                }
                 note("pdf: no page has a selection")
                 return .next(.emptySelection)
             }
@@ -744,9 +751,7 @@ enum SelectionReader {
         if selected.isEmpty { return .next(.emptySelection) }
         // No Chinese selected: no card, so the file isn't opened for its sentence.
         guard selected.contains(where: isCJK) else { note("pdf: no Chinese selected"); return .next(.notText) }
-        guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
-              let path: String = attribute(window, kAXDocumentAttribute),
-              let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return .next(.noDocument) }
+        guard let doc = document(container) else { return .next(.noDocument) }
 
         // The page holding the selection (visible pages first).
         let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
@@ -754,13 +759,6 @@ enum SelectionReader {
         let page = all.first { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
         guard let page, let index: Int = attribute(page, "AXPageIndex") else { note("pdf: no page with the selection"); return .next(.notFound) }
 
-        let doc: PDFDocument
-        if let cached = cachedPDF, cached.url == url { doc = cached.doc }
-        else {
-            guard let d = PDFDocument(url: url) else { note("pdf: couldn't open the file"); return .next(.noDocument) }
-            doc = d
-            cachedPDF = (url, d)
-        }
         guard let pageText = doc.page(at: index)?.string else { note("pdf: page \(index) has no text"); return .next(.notFound) }
         let text = Passages.joinLines(pageText)
         guard let found = Passages.find(selected, in: Array(text)) else { note("pdf: selection not found on page \(index)"); return .next(.notFound) }
@@ -771,6 +769,27 @@ enum SelectionReader {
         note("pdf: page \(index), \(found.count) chars selected")
         return .found(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
                                 bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: ax.app?.localizedName)))
+    }
+
+    /// The PDF open in the view's window, from the window's document path; the last one is kept.
+    private static func document(_ container: AXUIElement) -> PDFDocument? {
+        guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
+              let path: String = attribute(window, kAXDocumentAttribute),
+              let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return nil }
+        if let cached = cachedPDF, cached.url == url { return cached.doc }
+        guard let d = PDFDocument(url: url) else { note("pdf: couldn't open the file"); return nil }
+        cachedPDF = (url, d)
+        pagesWithText = [:]
+        return d
+    }
+
+    /// Whether a page of the kept PDF has text of its own (a scanned page has none), asked once a page.
+    private static var pagesWithText: [Int: Bool] = [:]
+    private static func hasText(_ doc: PDFDocument, page index: Int) -> Bool {
+        if let known = pagesWithText[index] { return known }
+        let has = doc.page(at: index)?.string.map { $0.contains { !$0.isWhitespace } } ?? false
+        pagesWithText[index] = has
+        return has
     }
 
     // MARK: Copy fallback (only on an explicit click or hotkey)
