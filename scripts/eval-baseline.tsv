@@ -9,3 +9,9 @@ phrase-notes	81	90	311
 real-P	132	136	211
 real-S	36	39	135
 real-T	48	52	229
+split-phrase-apple	2998	3083	-
+split-click-apple	4980	5182	-
+split-phrase-tagger	2993	3083	-
+split-click-tagger	4979	5182	-
+split-mac-vs-win	462	473	-
+split-click-vs-rows	4910	5182	-

@@ -18,6 +18,8 @@ import SwiftUI
 enum CLI {
     /// Keeps the main thread free (SwiftUI rendering needs it) and exits when done.
     static func run(_ args: [String]) -> Never {
+        // LONGYAN_BREAKER swaps the tokenizer for these modes only (Segmenter.swift, BreakerSwitch).
+        BreakerSwitch.apply()
         Task { @MainActor in
             do { try await dispatch(args) } catch { print("error:", error.localizedDescription) }
             exit(0)
@@ -617,6 +619,9 @@ enum CLI {
             print("compiled \(try dict.compile(to: URL(fileURLWithPath: args[2]))) headwords to \(args[2])")
         case "--eval-notes":
             try await evalNotes(dict: try CEDict.load())
+        case "--edge" where args.count >= 3:
+            // --edge FILE [ms]: the selection path on a file of inputs (EdgeHarness.swift).
+            try await EdgeHarness.run(args[2], timings: args.count >= 4 && args[3] == "ms")
         case "--eval":
             try await eval(dict: try CEDict.load())
         case "--bench" where args.count >= 3:
