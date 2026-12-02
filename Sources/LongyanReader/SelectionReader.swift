@@ -55,11 +55,11 @@ struct ReadReport {
     var superseded = false
 
     /// Whether a second pass a moment later could do better: this one found no text, or the
-    /// selection with nothing around it, and a source passed for a reason that may not last
+    /// selection with nothing around it (and Chinese in it: other text gets no card), and a source passed for a reason that may not last
     /// (`ReadMiss.retryable`: no focus yet, the app busy, the text around a range not ready).
     /// Not when the pass ended on its call count: the same elements would cost the same again.
     var worthAnotherPass: Bool {
-        (selection.map { $0.origin.context == .none } ?? true) && calls < AXSession.callBudget
+        (selection.map { $0.origin.context == .none && $0.hasChinese } ?? true) && calls < AXSession.callBudget
             && steps.contains { $0.miss?.retryable == true }
     }
 
@@ -600,8 +600,9 @@ enum SelectionReader {
         var passage = Array(passageText)
         var source = ReadOrigin.Source.focused
         // In Chromium that paragraph is the one text node the selection starts in; and
-        // anywhere it can fail to hold the selection. Then the sentence is further up.
-        if ax.chromium || context == .none, !ax.spent, let block = climb(e, from: start, selected: selected, paragraph: passageText, spent: { ax.spent }) {
+        // anywhere it can fail to hold the selection. Then the sentence is further up. Not for
+        // a selection with no Chinese: it gets no card, and this runs on every mouse-up.
+        if ax.chromium || context == .none, !ax.spent, selected.contains(where: isCJK), let block = climb(e, from: start, selected: selected, paragraph: passageText, spent: { ax.spent }) {
             passage = block.passage
             lo = block.range.lowerBound
             context = .block
@@ -657,6 +658,8 @@ enum SelectionReader {
     private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession) -> ReadOutcome {
         guard let selected = ax.selectedText else { return .next(.noSelection) }
         if selected.isEmpty { return .next(.emptySelection) }
+        // No Chinese selected: no card, so the file isn't opened for its sentence.
+        guard selected.contains(where: isCJK) else { note("pdf: no Chinese selected"); return .next(.notText) }
         guard let window: AXUIElement = attribute(container, kAXWindowAttribute),
               let path: String = attribute(window, kAXDocumentAttribute),
               let url = URL(string: path), url.isFileURL else { note("pdf: no document path"); return .next(.noDocument) }

@@ -84,6 +84,9 @@ enum ReadCheck {
         let pdf = FakeHost(frame: NSRect(x: 50, y: 432, width: 40, height: 6))
         pdf.top = Fake.pdfView(in: window, selected: "海禁", identifier: "pdf")
         content.addSubview(pdf)
+        let pdfEnglish = FakeHost(frame: NSRect(x: 150, y: 432, width: 40, height: 6))
+        pdfEnglish.top = Fake.pdfView(in: window, selected: "Reader", identifier: "pdf-en")
+        content.addSubview(pdfEnglish)
         let chromium = FakeHost(frame: NSRect(x: 100, y: 432, width: 40, height: 6))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 420, height: 430))
         content.addSubview(web)
@@ -234,6 +237,9 @@ enum ReadCheck {
             await read("stand-in: Preview's PDF view (the range and the selected text; the pages say which holds it)", from: e, appID: "com.apple.Preview")
             await read("stand-in: the same element in an app that isn't Preview", from: e)
         } else { out.append("== stand-in: no PDF view") }
+        if let e = await find(kAXGroupRole, identifier: "pdf-en") {
+            await read("stand-in: Preview's PDF view, an English word selected: the file isn't opened", from: e, appID: "com.apple.Preview")
+        } else { out.append("== stand-in: no English PDF view") }
         window.representedURL = nil
 
         // One more pass a moment later, when the first was too early or the app was busy.
@@ -242,6 +248,13 @@ enum ReadCheck {
             standIns[kind.rawValue]?.arm()
             await read("retry: " + kind.retryLabel, from: e, retrying: true)
         }
+        // A selection with no Chinese gets no card, so no second pass however it was read.
+        func alone(_ text: String) -> ReadReport {
+            let s = Selection(passage: Array(text), range: 0..<text.count, bounds: nil, origin: ReadOrigin(source: .selectedOnly, context: .none))
+            return ReadReport(selection: s, steps: [ReadStep(source: .focused, miss: .noRange), ReadStep(source: .selectedOnly, miss: nil)],
+                              tries: 1, readMs: 1, calls: 12, focusedRole: kAXTextAreaRole)
+        }
+        out.append("== retry: read alone after a miss that may not last: a second pass for 关系 \(alone("关系").worthAnotherPass ? "yes" : "no"), for library \(alone("library").worthAnotherPass ? "yes" : "no")")
         // The busy app: its first question gets no answer in time, and the pass ends there.
         let busy = Process()
         busy.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
@@ -710,6 +723,8 @@ private final class FakePage {
             FakePage("the second of two 火锅 in a chat", chat, select: "火锅", occurrence: 1),
             FakePage("lines in one block, the same words on two of them", [.block([.text("这一行有字。"), .br, .text("这一行有"), .inline([.text("粗体字")]),
                                                                               .text("和别的。"), .br, .text("下一行。")])], select: "一行", occurrence: 1),
+            FakePage("an English word: no climb (no card for it, and this is every mouse-up)", [.block([.text("We went to the "), .inline([.text("library")]),
+                                                                                                      .text(" after school.")])], select: "library"),
             FakePage("nine wrappers before the paragraph: the climb stops at eight", [.block([.text("前面"), .inline([.inline([.inline([.inline([.inline([.inline([.inline([.inline([
                 .inline([.text("很深")])])])])])])])])]), .text("的地方。")])], select: "很深"),
         ]
