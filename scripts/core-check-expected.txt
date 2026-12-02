@@ -166,7 +166,9 @@ line	gpuRoomy (18 threads)	gpuTight (8 threads)	cpu (4 threads)	cpu (16 threads)
 loadAt	shown	shown	shown	shown	shown
 prepareAt	shown	shown	dwelt	dwelt	shown
 dwell	0	0	0.3	0.3	0
+abandonAfter	0.5	0.5	0	0	0.5
 wordHold	0.4	0.4	0.4	0.4	0.4
+cardTimeout	20	20	120	120	60
 selectionLimit	400	400	400	400	400
 rowLimit	24	24	24	24	24
 threads	8	6	3	8	6

@@ -109,6 +109,20 @@ package final class EmbeddedModel: @unchecked Sendable {
         let c = call()
         callLock.withLock { calls.append(c) }
     }
+    /// How the requests asked of the model ended, since the process began: for the checks that
+    /// count work (--card-work). `skipped` were cancelled before the model read anything,
+    /// `stopped` part way.
+    /// `prepared` of those asked were started before a click (`JobLevel.prepared`).
+    package struct JobCounts: Sendable { package var asked = 0, prepared = 0, answered = 0, skipped = 0, stopped = 0, failed = 0, loads = 0 }
+    private static var _jobCounts = JobCounts()
+    package static var jobCounts: JobCounts { callLock.withLock { _jobCounts } }
+    private static func count(_ change: (inout JobCounts) -> Void) { callLock.withLock { change(&_jobCounts) } }
+    /// Counts how a request ended, from the error it ended with (nil: it answered).
+    private static func countEnd(_ error: Error?, read: Bool) {
+        count { n in
+            if error == nil { n.answered += 1 } else if error is CancellationError { if read { n.stopped += 1 } else { n.skipped += 1 } } else { n.failed += 1 }
+        }
+    }
     /// What the latest `read` started from, and how long it spent saving states. Set on the queue.
     private var lastReuse = Call.Reuse.none
     private var lastSaveMs = 0.0
@@ -125,6 +139,13 @@ package final class EmbeddedModel: @unchecked Sendable {
     package func benchFree() -> Double {
         queue.sync { let t = Date(); self.free(); return Date().timeIntervalSince(t) * 1000 }
     }
+    /// For --bench-cancel: returns once the model has finished what it had when this was called.
+    package func benchIdle() { queue.sync {} }
+    /// For --bench-cancel: the next time llama asks whether to stop (the abort callback), the
+    /// answer is yes, once. That is a stop landing inside a piece, as every stop does on a CPU.
+    package func benchStopInsideNextPiece() { stopInsideNext.set() }
+    package func benchStopInsideWasTaken() -> Bool { let taken = !stopInsideNext.isSet; stopInsideNext.clear(); return taken }
+    private let stopInsideNext = StopFlag()
     /// For --bench-reload: drops the saved states, as a memory warning does.
     package func benchDropStates() { queue.sync { self.snapshots = []; self.prefixes = [] } }
     /// For --bench's header: the loaded model and context, in numbers.
@@ -203,9 +224,13 @@ package final class EmbeddedModel: @unchecked Sendable {
         let tokens = tokenize("<|im_start|>system\n\(system)<|im_end|>\n")
         guard tokens.count >= Self.prefixMin, !prefixes.contains(where: { $0.tokens == tokens }) else { return true }
         let started = Date()
+        // While this is set, a request that joins the queue stops the read (`shouldStop`).
+        runLock.withLock { priming = true }
+        defer { runLock.withLock { priming = false } }
         llama_memory_clear(llama_get_memory(ctx), true)
         cached = []
         do { try decode(tokens, startingAt: 0) } catch { cached = []; return false }
+        if shouldStop() { llama_memory_clear(llama_get_memory(ctx), true); cached = []; return false }
         if let p = save(tokens) {
             prefixes.append(p)
             if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
@@ -326,6 +351,18 @@ package final class EmbeddedModel: @unchecked Sendable {
             #endif
         }
         model = m; ctx = c; vocab = llama_model_get_vocab(m)
+        Self.count { $0.loads += 1 }
+        // A stop reaches a read in progress: llama asks this between the steps of its work on
+        // a CPU (ggml's CPU backend, before each graph node), so a cancelled read ends at the
+        // next step there instead of running on for seconds. A GPU's part of the work isn't
+        // asked about (in this llama.cpp Metal's backend doesn't take the callback): there a
+        // read stops between pieces (`decode`). On the Mac only the first step of a piece, the
+        // word table's rows, runs on the CPU and asks.
+        llama_set_abort_callback(c, { data in
+            let m = Unmanaged<EmbeddedModel>.fromOpaque(data!).takeUnretainedValue()
+            if m.stopInsideNext.isSet { m.stopInsideNext.clear(); return true }
+            return m.shouldStop()
+        }, Unmanaged.passUnretained(self).toOpaque())
         // ggml frees its Metal device at exit and asserts nothing still uses it, so the context
         // and model must go first. Exit handlers run newest first, and ggml registers its own
         // when the device is first used (during the load above), so ours is registered after.
@@ -411,18 +448,26 @@ package final class EmbeddedModel: @unchecked Sendable {
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
             Trace.modelCall()
+            let job = Job(stop: stop)
+            Self.count { $0.asked += 1; if job.levelNow == .prepared { $0.prepared += 1 } }
             queued()
             queue.async {
                 self.started()
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
                     try self.loadIfNeeded()
+                    self.begin(job)
+                    defer { self.end() }
+                    reading = true
                     try self.generate(prompt: Self.render(messages), maxTokens: maxTokens ?? 512, grammar: grammar,
                                       banned: self.wordTokens(banned), endsAt: endsAt, stop: stop) { continuation.yield($0) }
                     self.noteUse()
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }
@@ -506,6 +551,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                 } else if cut >= Self.prefixMin {
                     llama_memory_clear(memory, true)
                     try decode(Array(body[..<cut]), startingAt: 0)
+                    if shouldStop() { try stopRead() }
                     let saveStarted = Date()
                     if let p = save(Array(body[..<cut])) {
                         prefixes.append(p)
@@ -516,6 +562,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                     llama_memory_clear(memory, true)
                 }
                 try decode(Array(body[cached.count...]), startingAt: cached.count)
+                if shouldStop() { try stopRead() }
                 let saveStarted = Date()
                 if let snap = save(body) {
                     lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
@@ -634,13 +681,19 @@ package final class EmbeddedModel: @unchecked Sendable {
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
             Trace.modelCall()
+            let job = Job(stop: stop)
+            Self.count { $0.asked += 1; if job.levelNow == .prepared { $0.prepared += 1 } }
             queued()
             queue.async {
                 self.started()
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
                     try self.loadIfNeeded()
+                    self.begin(job)
+                    defer { self.end() }
+                    reading = true
                     let started = Date()
                     let digits = (0...9).map { self.tokenize(String($0)) }
                     guard digits.allSatisfy({ $0.count == 1 }), let first = steps.first else { throw Self.error("digits aren't single tokens") }
@@ -667,8 +720,10 @@ package final class EmbeddedModel: @unchecked Sendable {
                             tokens.count, tokens.count - keep, promptMs, steps.count, Date().timeIntervalSince(started) * 1000).utf8))
                     }
                     self.noteUse()
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }
@@ -708,21 +763,36 @@ package final class EmbeddedModel: @unchecked Sendable {
         return (Pick(number: j == 0 ? 1 : 9 + j, confidence: share * share2), j == 0 ? [] : [digits[j - 1]])
     }
 
-    private func decode(_ tokens: [llama_token], startingAt pos: Int, allLogits: Bool = false) throws {
+    /// Reads tokens into the context, leaving the logits for what comes after the last one.
+    /// They go in pieces of the size llama cuts a batch into itself (n_ubatch, 512 tokens):
+    /// the same pieces as one call makes, so the same numbers, with a look at the stop before
+    /// each. Inside a piece a CPU backend asks `shouldStop` itself (the abort callback); a
+    /// GPU's piece runs to its end.
+    private func decode(_ tokens: [llama_token], startingAt pos: Int) throws {
         guard let ctx, !tokens.isEmpty else { return }
-        guard decodeRaw(ctx, tokens, at: pos, allLogits: allLogits) else {
-            cached = []
-            #if os(Windows)
-            // A GPU that fails mid-card: the next request loads the model on the CPU.
-            if onGPU { Self.gpuFailed("a decode failed on the GPU"); queue.async { self.free() } }
-            #endif
-            throw Self.error("decode failed")
+        let piece = max(1, Int(llama_n_ubatch(ctx)))
+        var done = 0
+        while done < tokens.count {
+            if shouldStop() { try stopRead() }
+            let part = Array(tokens[done..<min(done + piece, tokens.count)])
+            let status = decodeRaw(ctx, part, at: pos + done, logits: done + part.count == tokens.count)
+            if status == 2 { try stopRead(insidePiece: true) }   // llama's "aborted": `shouldStop` said so mid-piece
+            guard status == 0 else {
+                cached = []
+                #if os(Windows)
+                // A GPU that fails mid-card: the next request loads the model on the CPU.
+                if onGPU { Self.gpuFailed("a decode failed on the GPU"); queue.async { self.free() } }
+                #endif
+                throw Self.error("decode failed")
+            }
+            cached += part
+            done += part.count
         }
-        cached += tokens
     }
 
-    private func decodeRaw(_ ctx: OpaquePointer, _ tokens: [llama_token], at pos: Int, allLogits: Bool = false) -> Bool {
-        guard !tokens.isEmpty else { return true }
+    /// `logits`: whether the last token's are wanted (only a read's last piece).
+    private func decodeRaw(_ ctx: OpaquePointer, _ tokens: [llama_token], at pos: Int, logits: Bool) -> Int32 {
+        guard !tokens.isEmpty else { return 0 }
         var batch = llama_batch_init(Int32(tokens.count), 0, 1)
         defer { llama_batch_free(batch) }
         for (i, t) in tokens.enumerated() {
@@ -730,10 +800,53 @@ package final class EmbeddedModel: @unchecked Sendable {
             batch.pos[i] = Int32(pos + i)
             batch.n_seq_id[i] = 1
             batch.seq_id[i]![0] = 0
-            batch.logits[i] = allLogits || i == tokens.count - 1 ? 1 : 0
+            batch.logits[i] = logits && i == tokens.count - 1 ? 1 : 0
         }
         batch.n_tokens = Int32(tokens.count)
-        return llama_decode(ctx, batch) == 0
+        return llama_decode(ctx, batch)
+    }
+
+    // MARK: Stopping
+
+    /// A request as the model runs it: its stop, and what it is for. The level is read where
+    /// the request is made (`ModelJob`), before the hop to the queue.
+    private struct Job {
+        let stop: StopFlag
+        let level = ModelJob.level
+        let ticket = ModelJob.ticket
+        /// A job started before a click counts as asked for once a card has claimed it.
+        var levelNow: JobLevel { ticket?.isClaimed == true ? .asked : level }
+    }
+    private let runLock = NSLock()
+    private var running: Job?
+    private var priming = false
+    private func begin(_ job: Job) { runLock.withLock { running = job } }
+    private func end() { runLock.withLock { running = nil } }
+
+    /// What the model is working on now: nil when it is idle (or only loading). Never waits
+    /// for the queue.
+    package var busy: JobLevel? { runLock.withLock { priming ? .priming : running?.levelNow } }
+
+    /// Whether the work in progress should end now: its request was cancelled, the app is
+    /// quitting, or it is priming and a request is waiting. Asked on the queue between pieces
+    /// of a read, and by llama's compute thread inside one (the abort callback).
+    private func shouldStop() -> Bool {
+        if Self.exiting.isSet { return true }
+        let (job, priming) = runLock.withLock { (running, self.priming) }
+        if let job { return job.stop.isSet }
+        return priming && waitingLock.withLock({ waiting }) > 0
+    }
+
+    /// A read was stopped part way. The context then holds part of a prompt (llama drops the
+    /// piece it was in, not the ones before), which the next read must not build on: it is
+    /// emptied here, and no state of it is ever saved.
+    private func stopRead(insidePiece: Bool = false) throws -> Never {
+        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
+            FileHandle.standardError.write(Data("timing: stopped \(insidePiece ? "inside a piece" : "between pieces"), \(cached.count) tokens in\n".utf8))
+        }
+        if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
+        cached = []
+        throw CancellationError()
     }
 
     private func tokenize(_ text: String) -> [llama_token] {
@@ -787,6 +900,31 @@ package final class EmbeddedModel: @unchecked Sendable {
 }
 
 /// A thread-safe yes/no: stop a decode, or note that a reply was cut short.
+/// What a request to the model is for: the instructions read in ahead of any card, work
+/// started on a guess before a click, or work a reader asked for.
+package enum JobLevel: Int, Comparable, Sendable {
+    case priming, prepared, asked
+    package static func < (a: JobLevel, b: JobLevel) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// Carried by work started before a click (`CardWork`): the card that takes the work over
+/// claims it, and its requests count as asked for from then on.
+package final class JobTicket: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    package init() {}
+    package func claim() { lock.withLock { claimed = true } }
+    package var isClaimed: Bool { lock.withLock { claimed } }
+}
+
+/// The level of the requests the current task makes of the model. Task-local, so nothing
+/// between a card and the model passes it along:
+/// `ModelJob.$level.withValue(.prepared) { … }` around work started before a click.
+package enum ModelJob {
+    @TaskLocal package static var level: JobLevel = .asked
+    @TaskLocal package static var ticket: JobTicket?
+}
+
 package final class StopFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false

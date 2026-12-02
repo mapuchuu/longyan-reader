@@ -289,7 +289,7 @@ package extension LookupState {
     /// status's words. The error's own text goes no further than here.
     func pickFailed(_ error: Error) {
         let status = StatusCenter.shared.fresh
-        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit)) : .failed(status.noPickLine(.noAnswer))
+        phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit)) : .failed(status.noPickLine(.unanswered))
     }
 
     /// The meaning of the word a lone character belongs to arrived (`Opening.partPick`).

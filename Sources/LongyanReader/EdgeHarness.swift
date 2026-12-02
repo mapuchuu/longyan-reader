@@ -7,7 +7,7 @@ import LongyanCore
 /// service"}; without marks the whole passage is the selection. Prints one JSON line per
 /// input with what the card would hold: the hint, or the status line, pinyin, pick, rows,
 /// translation, and the speech, copy and Anki text. "png": path also draws the card.
-/// It asks LookupPlan.make, as AppDelegate.show does, then LookupState.opening or PhrasePrep.
+/// It asks LookupPlan.make, as AppDelegate.show does, then LookupState.opening and CardWork.
 /// Nothing is written to History. Output is the same from run to run unless `ms` adds timings.
 /// notes/edge-inputs holds input files and their saved outputs (scripts/edge-check.sh).
 enum EdgeHarness {
@@ -43,9 +43,14 @@ enum EdgeHarness {
                 let state = opening.state
                 out["kind"] = "word"; out["alone"] = origin.context != .block; out["sentence"] = context.sentence
                 out["nSenses"] = state.senses.count
+                // The card's pick, asked for as the app asks (CardWork), and let go as when the card closes.
                 if opening.modelReady {
-                    do { state.receive(try await SenseChooser.choose(for: context, senses: state.senses)) }
+                    let pick = CardWork.shared.claimWord(context, senses: state.senses)
+                    do { state.receive(try await pick.value) }
                     catch { state.pickFailed(error); out["error"] = String(describing: error) }
+                    CardWork.shared.release(pick)
+                } else {
+                    CardWork.shared.claimNothing(context)
                 }
                 if let pp = opening.partPick, let c = try? await SenseChooser.choose(for: pp.context, senses: pp.senses) {
                     state.receivePartOf(c, senses: pp.senses)
@@ -78,7 +83,7 @@ enum EdgeHarness {
                 } else { out["anki"] = NSNull() }
             case .phrase(let selection):
                 out["selected"] = selection.text
-                let prep = PhrasePrep(selection, dict: dict)
+                let prep = CardWork.shared.claimPhrase(selection, dict: dict)
                 let state = PhraseState(selection: selection, dict: dict)
                 state.follow(prep)
                 await prep.finished()

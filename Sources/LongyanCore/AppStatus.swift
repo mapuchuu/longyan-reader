@@ -352,6 +352,12 @@ extension AppStatus {
         case noAnswer
         /// The text is Japanese or Cantonese (`TextKind`); this matters more than any other reason.
         case notMandarin(TextKind)
+        /// The reading model was asked and nothing came from it in the time a card waits
+        /// (`ModelPolicy.cardTimeout`).
+        case timedOut
+
+        /// Why a pick that was asked for didn't come: the wait ran out, or the answer was no use.
+        package static var unanswered: NoPick { LocalModel.timedOut ? .timedOut : .noAnswer }
     }
 
     /// The words after "Dictionary order · " under a word no model picked. Every wording of a
@@ -367,6 +373,7 @@ extension AppStatus {
             // A pick that failed for want of memory, or on a damaged file, says that.
             if model == .lowMemory || model == .unloadable, let line = modelLine(for: "") { return line }
             return "couldn't tell which meaning fits here"
+        case .timedOut: return "the reading model didn't answer"
         }
     }
 

@@ -1,0 +1,128 @@
+import Foundation
+import LongyanCore
+
+/// --card-work FILE: a script of what a reader does with the eye, run against `CardWork` and
+/// the model without the screen, to count the work it costs. One step per line:
+///
+///   eye<TAB>passage with the 【selection】   the eye appears for a selection the app could read
+///   eye-unreadable                           … for one it couldn't
+///   hover                                    the pointer reaches the eye
+///   gone                                     the eye goes without a click
+///   click<TAB>passage with the 【selection】 its card opens (as AppDelegate.show opens it)
+///   close                                    the open card closes
+///   wait<TAB>seconds
+///   settle                                   wait for the model to finish what it has
+///
+/// Prints each step, each card's answer when it comes, and after every `settle` the model's
+/// requests so far: asked, answered, stopped before the model read anything, stopped part
+/// way, and how many times the model was loaded. Requests are counted, never timed; whether
+/// one was stopped or had already answered depends on this machine's speed.
+/// LONGYAN_TIMING=1 adds the model's own lines on stderr.
+enum CardWorkCheck {
+    @MainActor static func run(_ file: String) async throws {
+        let dict = try CEDict.load()
+        _ = await LocalModel.isAvailable()
+        print("#card-work\t\(file)\tprofile \(MachineProfile.current.kind.rawValue)")
+
+        // The open card's work, as AppDelegate keeps it: one card at a time.
+        var cardTasks: [Task<SenseChoice, Error>] = []
+        var shownPrep: PhrasePrep?
+        var follow: Task<Void, Never>?
+        var cards = 0, eyes = 0
+        func cancelCardWork() {
+            follow?.cancel()
+            cardTasks.forEach(CardWork.shared.release)
+            cardTasks = []
+            shownPrep?.cancel()
+            shownPrep = nil
+        }
+        func selection(_ marked: String) -> Selection {
+            var passage: [Character] = [], lo = 0, hi = -1
+            for c in marked { if c == "【" { lo = passage.count } else if c == "】" { hi = passage.count } else { passage.append(c) } }
+            if hi < 0 { lo = 0; hi = passage.count }
+            return Selection(passage: passage, range: lo..<hi, bounds: nil, source: .focused, appName: "CardWork")
+        }
+        func settle() async {
+            // Until every request asked for has ended one way or another, twice in a row.
+            var quiet = 0
+            while quiet < 2 {
+                try? await Task.sleep(for: .milliseconds(60))
+                await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+                    DispatchQueue.global().async { _ = EmbeddedModel.shared.memoryState(); c.resume() }
+                }
+                let n = EmbeddedModel.jobCounts
+                quiet = n.asked == n.answered + n.skipped + n.stopped + n.failed ? quiet + 1 : 0
+            }
+        }
+        func counts(_ label: String) {
+            let n = EmbeddedModel.jobCounts
+            print("  \(label): \(eyes) eyes, \(cards) cards; requests asked \(n.asked) (\(n.prepared) before a click), answered \(n.answered), "
+                  + "stopped before reading \(n.skipped), stopped part way \(n.stopped), failed \(n.failed); model loads \(n.loads)")
+        }
+
+        for (i, line) in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").enumerated() {
+            let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
+            guard let step = f.first, !step.hasPrefix("#") else { continue }
+            print("\(i + 1) \(line)")
+            switch step {
+            case "eye" where f.count == 2:
+                eyes += 1
+                CardWork.shared.eyeShown(selection(f[1]), dict: dict)
+            case "eye-unreadable":
+                eyes += 1
+                CardWork.shared.eyeShown(nil, dict: dict)
+            case "hover": CardWork.shared.eyeHovered()
+            case "gone": CardWork.shared.eyeGone()
+            case "close": cancelCardWork()
+            case "wait" where f.count == 2: try await Task.sleep(for: .seconds(Double(f[1]) ?? 0))
+            case "settle":
+                await settle()
+                counts("so far")
+            case "click" where f.count == 2:
+                cards += 1
+                let n = cards
+                switch LookupPlan.make(selection(f[1]), dict: dict) {
+                case .refused(let why): print("  card \(n): \(why.hint)")
+                case .word(let context, let origin):
+                    let opening = LookupState.opening(context, dict: dict, origin: origin)
+                    let senses = opening.state.senses
+                    let pick: Task<SenseChoice, Error>? = opening.modelReady ? CardWork.shared.claimWord(context, senses: senses) : nil
+                    if !opening.modelReady { CardWork.shared.claimNothing(context) }
+                    cancelCardWork()
+                    if let pick { cardTasks.append(pick) }
+                    if pick == nil { print("  card \(n): \(context.word), nothing to ask") }
+                    follow = Task {
+                        if let pick {
+                            do { print("  card \(n): \(context.word) = \(try await pick.value.senseNumber)") }
+                            catch is CancellationError { print("  card \(n): \(context.word), stopped"); return }
+                            catch { print("  card \(n): \(context.word), no answer") }
+                        }
+                        if let part = opening.partPick, !Task.isCancelled {
+                            let task = Task { try await SenseChooser.choose(for: part.context, senses: part.senses) }
+                            CardWork.shared.keepForLater(part.context, task)
+                            cardTasks.append(task)
+                            if let c = try? await task.value { print("  card \(n): part of \(part.context.word) = \(c.senseNumber)") }
+                        }
+                    }
+                case .phrase(let s):
+                    cancelCardWork()
+                    let prep = CardWork.shared.claimPhrase(s, dict: dict)
+                    shownPrep = prep
+                    let state = PhraseState(selection: s, dict: dict)
+                    state.follow(prep)
+                    print("  card \(n): phrase, \(prep.done ? "ready at the click" : "not ready at the click")")
+                    follow = Task {
+                        await prep.finished()
+                        guard prep.done else { print("  card \(n): phrase, stopped"); return }
+                        try? await Task.sleep(for: .milliseconds(120))
+                        print("  card \(n): \(state.translation ?? "no translation") | "
+                              + state.tokens.map { state.choices[$0.id].map { String($0.senseNumber) } ?? "-" }.joined(separator: " "))
+                    }
+                }
+            default: print("  not a step")
+            }
+        }
+        await settle()
+        counts("end")
+    }
+}

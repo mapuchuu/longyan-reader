@@ -79,16 +79,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// The most recent cards' state, for the usage simulation.
     private(set) var lastLookupState: LookupState?
     private(set) var lastPhraseState: PhraseState?
-    private var phrasePrep: PhrasePrep?
-    private var wordPrep: (key: String, task: Task<SenseChoice, Error>)?
     /// The open card's model work. Ollama answers one request at a time, so work left over
-    /// from a card that's gone would hold up the next one: a new card cancels it all.
+    /// from a card that's gone would hold up the next one: a new card cancels it all. (A pick
+    /// the new card has claimed from `CardWork` is still in use, and carries on.)
     private var cardTasks: [Task<SenseChoice, Error>] = []
     private var shownPhrasePrep: PhrasePrep?
 
-    private func cancelCardWork(keeping kept: Task<SenseChoice, Error>? = nil) {
+    private func cancelCardWork() {
         lookupTask?.cancel()
-        for t in cardTasks where t != kept { t.cancel() }
+        cardTasks.forEach(CardWork.shared.release)
         cardTasks = []
         shownPhrasePrep?.cancel()
         shownPhrasePrep = nil
@@ -815,16 +814,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         lastLookupState = state
         Trace.opened(state)
-        // Usually started when the text was selected (see `prepare`); otherwise start now. The
-        // card waits briefly for the answer, so it opens complete instead of growing after.
-        let key = Self.wordKey(context)
-        let prepared = wordPrep.flatMap { $0.key == key ? $0.task : nil }
-        if prepared == nil { wordPrep?.task.cancel() }
-        wordPrep = nil
-        cancelCardWork(keeping: prepared)
-        phrasePrep?.cancel()
-        phrasePrep = nil
-        let pick: Task<SenseChoice, Error>? = !modelReady ? nil : prepared ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
+        // Usually started when the text was selected (`CardWork.eyeShown`); otherwise it starts
+        // now. The card waits briefly for the answer, so it opens complete instead of growing after.
+        let pick: Task<SenseChoice, Error>? = modelReady ? CardWork.shared.claimWord(context, senses: senses) : nil
+        if !modelReady { CardWork.shared.claimNothing(context) }
+        cancelCardWork()
         if let pick { cardTasks.append(pick) }
         popup.show(LookupView(state: state), kind: .word, near: anchor, holdFor: modelReady ? ModelPolicy.current.wordHold : 0,
                    copyText: { [weak state] in state?.copyText ?? "" },
@@ -880,7 +874,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let partPick, !Task.isCancelled {
                 // Kept as the word's prepared answer, so opening the word doesn't ask again.
                 let task = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
-                wordPrep = (Self.wordKey(partPick.context), task)
+                CardWork.shared.keepForLater(partPick.context, task)
                 cardTasks.append(task)
                 if let c = try? await task.value, !Task.isCancelled {
                     state.receivePartOf(c, senses: partPick.senses)
@@ -894,12 +888,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showPhrase(_ selection: Selection, dict: CEDict, near anchor: NSRect) {
         cancelCardWork()
-        wordPrep?.task.cancel()
-        wordPrep = nil
-        // Usually started when the text was selected (see `prepare`); otherwise start now.
-        let prep = phrasePrep.flatMap { $0.matches(selection) ? $0 : nil } ?? PhrasePrep(selection, dict: dict)
-        if phrasePrep !== prep { phrasePrep?.cancel() }
-        phrasePrep = nil
+        // Usually started when the text was selected (`CardWork.eyeShown`); otherwise it starts now.
+        let prep = CardWork.shared.claimPhrase(selection, dict: dict)
         shownPhrasePrep = prep
         let state = PhraseState(selection: selection, dict: dict)
         state.onLayoutChange = { [weak self] in Task { await self?.relayout() } }
@@ -935,31 +925,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private static func wordKey(_ context: WordInContext) -> String {
-        "\(context.wordRange)|\(String(context.passage))"
-    }
-
-    /// Starts a card's work for a fresh selection, before the reader clicks.
-    func prepare(_ read: Selection) {
-        AnkiLink.shared.check()   // so the card knows whether to offer Add to Anki
+    /// The eye appeared: a card's work starts for a fresh selection, before the reader
+    /// clicks. `read` is nil when the app wouldn't say what is selected: nothing starts.
+    func prepare(_ read: Selection?) {
+        if read != nil { AnkiLink.shared.check() }   // so the card knows whether to offer Add to Anki
         guard let dict else { return }
-        let selection: Selection
-        switch LookupPlan.make(read, dict: dict) {
-        case .refused: return
-        case .phrase(let s): selection = s
-        case .word(let context, let origin):
-            let key = Self.wordKey(context)
-            let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose, origin.kind.picksMeanings,
-                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
-            // Not the open card's own work (its "part of" pick is kept in wordPrep too).
-            if let t = wordPrep?.task, !cardTasks.contains(t) { t.cancel() }
-            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
-            return
-        }
-        if phrasePrep?.matches(selection) == true { return }
-        phrasePrep?.cancel()
-        phrasePrep = PhrasePrep(selection, dict: dict)
+        CardWork.shared.eyeShown(read, dict: dict)
     }
 
     /// Let SwiftUI lay out new content, then resize the popup around it.

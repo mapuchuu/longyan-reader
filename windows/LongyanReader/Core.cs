@@ -198,6 +198,7 @@ sealed class Core
     /// Starts a card's work before the reader clicks: call it when the selection button appears.
     public void Prepare(string passage, int start, int end, string origin) { Busy(); Bridge.ly_prepare2(Bridge.Utf8(passage), start, end, Bridge.Utf8(origin)); }
     public void CancelPrepare() { Busy(); Bridge.ly_cancel_prepare(); }
+    public void EyeHovered() { Busy(); Bridge.ly_eye_hovered(); }
 
     /// Dev only (--show): a card built from a saved card JSON instead of a lookup. It answers
     /// as a lookup's card does, but never asks the model (Sources/LongyanCore/CardFixture.swift).
