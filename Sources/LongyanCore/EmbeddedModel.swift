@@ -106,6 +106,30 @@ package final class EmbeddedModel: @unchecked Sendable {
             if error == nil { n.answered += 1 } else if error is CancellationError { if read { n.stopped += 1 } else { n.skipped += 1 } } else { n.failed += 1 }
         }
     }
+    /// LONGYAN_FAULT, for the checks of what a card does when the model doesn't work: a list such
+    /// as `hang` or `fail,hang,ok`, one item per request in the order they are asked, the last
+    /// item for every request after. `hang`: the request reads nothing and gives nothing until it
+    /// is stopped (a model stuck in a read). `fail`: it fails as a load with no memory for a
+    /// context does. `ok`: it runs. Unset (always, outside a check), nothing changes.
+    private static let faults: [String]? = ProcessInfo.processInfo.environment["LONGYAN_FAULT"].map { $0.split(separator: ",").map(String.init) }
+    private static var faultsUsed = 0
+    /// Called on the queue at the start of each request's work: does what LONGYAN_FAULT says
+    /// for this request, if anything.
+    private static func injectFault(_ stop: StopFlag) throws {
+        guard let faults, !faults.isEmpty else { return }
+        let fault = callLock.withLock { () -> String in
+            defer { faultsUsed += 1 }
+            return faults[min(faultsUsed, faults.count - 1)]
+        }
+        switch fault {
+        case "hang":
+            while !stop.isSet && !exiting.isSet { Thread.sleep(forTimeInterval: 0.01) }
+            throw CancellationError()
+        case "fail": throw error("couldn't create a context")
+        default: return
+        }
+    }
+
     /// What the latest `read` started from, and how long it spent saving states. Set on the queue.
     private var lastReuse = Call.Reuse.none
     private var lastSaveMs = 0.0
@@ -547,6 +571,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                     self.begin(job)
                     defer { self.end() }
                     reading = true
+                    try Self.injectFault(stop)
                     try self.generate(prompt: Self.render(messages), maxTokens: maxTokens ?? 512, grammar: grammar,
                                       banned: self.wordTokens(banned), endsAt: endsAt, stop: stop) { continuation.yield($0) }
                     self.noteUse(asked: job.levelNow == .asked)
@@ -784,6 +809,7 @@ package final class EmbeddedModel: @unchecked Sendable {
                     self.begin(job)
                     defer { self.end() }
                     reading = true
+                    try Self.injectFault(stop)
                     let started = Date()
                     let digits = (0...9).map { self.tokenize(String($0)) }
                     guard digits.allSatisfy({ $0.count == 1 }), let first = steps.first else { throw Self.error("digits aren't single tokens") }

@@ -9,15 +9,23 @@ import LongyanCore
 ///   hover                                    the pointer reaches the eye
 ///   gone                                     the eye goes without a click
 ///   click<TAB>passage with the 【selection】 its card opens (as AppDelegate.show opens it)
-///   close                                    the open card closes
+///   close                                    the open card closes, and its work stops
+///   close-keep                               the open card closes and its work runs on until
+///                                            the next card opens (the Mac before 1.2), to
+///                                            compare with `close`
 ///   wait<TAB>seconds
-///   settle                                   wait for the model to finish what it has
+///   settle                                   wait for the open card to have all it will get,
+///                                            and for the model to finish what it has
 ///
 /// Prints each step, each card's answer when it comes, and after every `settle` the model's
 /// requests so far: asked, answered, stopped before the model read anything, stopped part
 /// way, and how many times the model was loaded. Requests are counted, never timed; whether
 /// one was stopped or had already answered depends on this machine's speed.
-/// LONGYAN_TIMING=1 adds the model's own lines on stderr.
+/// LONGYAN_TIMING=1 adds the model's own lines on stderr. Each card's answer and each count
+/// says when it came, in seconds since the step before (`+1.2 s`); with LONGYAN_FAULT (a model
+/// that hangs or fails, EmbeddedModel.injectFault) and LONGYAN_CARD_TIMEOUT that time is what
+/// the reader would wait. The counts also say how many picks went on to Apple's model or the
+/// translation (`fallbacks`) and how often the model's problem or timed-out flag changed.
 enum CardWorkCheck {
     @MainActor static func run(_ file: String) async throws {
         let dict = try CEDict.load()
@@ -29,6 +37,8 @@ enum CardWorkCheck {
         var shownPrep: PhrasePrep?
         var follow: Task<Void, Never>?
         var cards = 0, eyes = 0
+        var stepAt = Date()
+        func since() -> String { String(format: "+%.1f s", Date().timeIntervalSince(stepAt)) }
         func cancelCardWork() {
             follow?.cancel()
             cardTasks.forEach(CardWork.shared.release)
@@ -43,7 +53,9 @@ enum CardWorkCheck {
             return Selection(passage: passage, range: lo..<hi, bounds: nil, source: .focused, appName: "CardWork")
         }
         func settle() async {
-            // Until every request asked for has ended one way or another, twice in a row.
+            // Until the open card has all it will get, and every request asked for has ended one
+            // way or another, twice in a row.
+            await follow?.value
             var quiet = 0
             while quiet < 2 {
                 try? await Task.sleep(for: .milliseconds(60))
@@ -57,13 +69,15 @@ enum CardWorkCheck {
         func counts(_ label: String) {
             let n = EmbeddedModel.jobCounts
             print("  \(label): \(eyes) eyes, \(cards) cards; requests asked \(n.asked) (\(n.prepared) before a click), answered \(n.answered), "
-                  + "stopped before reading \(n.skipped), stopped part way \(n.stopped), failed \(n.failed); model loads \(n.loads)")
+                  + "stopped before reading \(n.skipped), stopped part way \(n.stopped), failed \(n.failed); model loads \(n.loads); "
+                  + "fallbacks \(SenseChooser.fallbacks), flag changes \(LocalModel.flagChanges) (\(since()))")
         }
 
         for (i, line) in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n").enumerated() {
             let f = line.split(separator: "\t", maxSplits: 1).map(String.init)
             guard let step = f.first, !step.hasPrefix("#") else { continue }
             print("\(i + 1) \(line)")
+            if step != "settle" { stepAt = Date() }
             switch step {
             case "eye" where f.count == 2:
                 eyes += 1
@@ -74,6 +88,7 @@ enum CardWorkCheck {
             case "hover": CardWork.shared.eyeHovered()
             case "gone": CardWork.shared.eyeGone()
             case "close": cancelCardWork()
+            case "close-keep": break   // the next card's click stops it, as on the Mac before
             case "wait" where f.count == 2: try await Task.sleep(for: .seconds(Double(f[1]) ?? 0))
             case "settle":
                 await settle()
@@ -93,15 +108,16 @@ enum CardWorkCheck {
                     if pick == nil { print("  card \(n): \(context.word), nothing to ask") }
                     follow = Task {
                         if let pick {
-                            do { print("  card \(n): \(context.word) = \(try await pick.value.senseNumber)") }
+                            do { print("  card \(n): \(context.word) = \(try await pick.value.senseNumber) (\(since()))") }
                             catch is CancellationError { print("  card \(n): \(context.word), stopped"); return }
-                            catch { print("  card \(n): \(context.word), no answer") }
+                            catch { print("  card \(n): \(context.word), no answer (\(since()))") }
                         }
                         if let part = opening.partPick, !Task.isCancelled {
                             let task = Task { try await SenseChooser.choose(for: part.context, senses: part.senses) }
                             CardWork.shared.keepForLater(part.context, task)
                             cardTasks.append(task)
-                            if let c = try? await task.value { print("  card \(n): part of \(part.context.word) = \(c.senseNumber)") }
+                            if let c = try? await task.value { print("  card \(n): part of \(part.context.word) = \(c.senseNumber) (\(since()))") }
+                            else { print("  card \(n): part of \(part.context.word), no answer (\(since()))") }
                         }
                     }
                 case .phrase(let s):
@@ -116,7 +132,9 @@ enum CardWorkCheck {
                         guard prep.done else { print("  card \(n): phrase, stopped"); return }
                         try? await Task.sleep(for: .milliseconds(120))
                         print("  card \(n): \(state.translation ?? "no translation") | "
-                              + state.tokens.map { state.choices[$0.id].map { String($0.senseNumber) } ?? "-" }.joined(separator: " "))
+                              + state.tokens.map { state.choices[$0.id].map { String($0.senseNumber) } ?? "-" }.joined(separator: " ")
+                              + " (\(since()); rows given up on: \(state.failures.count))")
+                        if let why = Set(state.failures.values).sorted().first { print("  card \(n): \(why)") }
                     }
                 }
             default: print("  not a step")

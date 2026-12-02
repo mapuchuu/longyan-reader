@@ -133,9 +133,10 @@ package enum LocalModel {
 
     private static func note(_ p: Problem?) {
         let changed = lock.withLock { () -> Bool in
-            if p == nil { _timedOut = false }   // it answered, or loaded
+            if p == nil { setTimedOut(false) }   // it answered, or loaded
             guard _problem != p else { return false }
             _problem = p
+            _flagChanges += 1
             return true
         }
         // A file that won't load stays that way: cards stop waiting for it.
@@ -186,6 +187,13 @@ package enum LocalModel {
     /// `cardTimeout`.
     package struct TimedOut: Error {}
     private static var _timedOut = false
+    /// Changes of `problem` and `timedOut` since the process began, for --card-work.
+    private static var _flagChanges = 0
+    package static var flagChanges: Int { lock.withLock { _flagChanges } }
+    /// Under `lock`.
+    private static func setTimedOut(_ on: Bool) {
+        if _timedOut != on { _timedOut = on; _flagChanges += 1 }
+    }
     /// Whether the latest request to the built-in model was given up on. Its next answer
     /// clears it. A card that got no pick asks this to say why (`AppStatus.NoPick.unanswered`).
     package static var timedOut: Bool { lock.withLock { _timedOut } }
@@ -221,7 +229,7 @@ package enum LocalModel {
                     if left <= 0 { break }
                     try await Task.sleep(for: .seconds(left))
                 }
-                lock.withLock { _timedOut = true }
+                lock.withLock { setTimedOut(true) }
                 out.finish(throwing: TimedOut())
                 pump.cancel()
             }

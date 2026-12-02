@@ -91,6 +91,11 @@ package enum SenseChooser {
         return c
     }
 
+    /// How many picks went on to Apple's model or the translation, for --card-work.
+    private static let fallbackLock = NSLock()
+    nonisolated(unsafe) private static var _fallbacks = 0
+    package static var fallbacks: Int { fallbackLock.withLock { _fallbacks } }
+
     private static func chooseRaw(for context: WordInContext, senses: [Sense]) async throws -> SenseChoice {
         // A stronger local model (Ollama), when running, picks on its own: on the held-out
         // note test Qwen3.5 9B alone got 51/52 with no wrong notes, and the tie-break rules
@@ -107,6 +112,7 @@ package enum SenseChooser {
                 throw e   // the model read the sentence and nothing fit: don't guess another way
             } catch {}    // not answering: fall back below
         }
+        fallbackLock.withLock { _fallbacks += 1 }
         var lastError: Error?
         // LONGYAN_SKIP_MODEL=1 exercises the translation fallback in tests.
         let passages = ProcessInfo.processInfo.environment["LONGYAN_SKIP_MODEL"] == "1"
