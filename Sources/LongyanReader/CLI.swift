@@ -5,7 +5,8 @@ import PDFKit
 import SwiftUI
 
 /// Command-line modes for testing the pipeline without the hotkey or screen.
-///   --status
+///   --status [all]   (LONGYAN_STATUS=<state> forces a state, here and in the app)
+///   --menu | --render-menu <out.png>   (the menu bar menu's lines, as text or a picture)
 ///   --lookup "<passage>" <word-or-character-index>
 ///   --phrase "<text>"
 ///   --render "<passage>" <word> <out.png>
@@ -120,6 +121,9 @@ enum CLI {
             print("dictionary: \(dict.entryCount) entries, longest word \(dict.maxWordLength) chars, loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             print("sense chooser: \(SenseChooser.unavailableReason)")
             print("profile override: \(MachineProfile.overrideLine)")
+            await status(entries: dict.entryCount, all: args.count > 2 && args[2] == "all")
+        case "--menu", "--render-menu":
+            try await menu(args)
         case "--lookup" where args.count >= 4:
             let dict = try CEDict.load()
             let passage = Array(args[2])
@@ -944,6 +948,69 @@ enum CLI {
             default: .init(trusted: true, download: .idle, found: false)
             }
         try await writePNG(OnboardingView(model: m) {}.background(Color(nsColor: .windowBackgroundColor)), to: url)
+    }
+
+    /// The app's status, as the menu's top line would say it. `--status all` then lists every
+    /// state with its sentence and its JSON. LONGYAN_STATUS=<state> forces one.
+    @MainActor
+    private static func status(entries: Int, all: Bool) async {
+        _ = await LocalModel.isAvailable()
+        StatusCenter.shared.set(dictionary: .ready(entries: entries))
+        StatusFeed.refresh()
+        let now = StatusCenter.shared.current
+        if let forced = ProcessInfo.processInfo.environment["LONGYAN_STATUS"], AppStatus.forced(forced) == nil {
+            print("LONGYAN_STATUS=\(forced) isn't a state: see --status all")
+        }
+        print("status: \(now.headline.rawValue)")
+        if let sentence = now.sentence { print("says: \(sentence)") }
+        print("status json: \(statusJSON(now))")
+        guard all else { return }
+        for h in AppStatus.Headline.allCases {
+            guard let s = AppStatus.forced(h.rawValue, on: AppStatus(dictionary: .ready(entries: entries), shortcut: .ok("⌃⌥L"))) else { continue }
+            print("\(h.rawValue)\t\(s.sentence ?? "(nothing to say)")\t\(statusJSON(s))")
+            // The JSON must read back as the same value.
+            let back = try? JSONDecoder().decode(AppStatus.self, from: Data(statusJSON(s).utf8))
+            if back != s { print("  MISMATCH: read back as \(back.map(statusJSON) ?? "nothing")") }
+        }
+        // The model's fact from each mix of today's signals.
+        typealias M = AppStatus.ModelSignals
+        let cases: [(String, M)] = [
+            ("file here", M(hasFile: true)),
+            ("file here, no memory at the last try", M(hasFile: true, problem: .noMemory)),
+            ("file here, won't load", M(hasFile: true, fileUnloadable: true)),
+            ("file won't load, new download failed", M(hasFile: true, fileUnloadable: true, download: .failed("x"))),
+            ("file here, an old download failed", M(hasFile: true, download: .failed("x"))),
+            ("no file", M()),
+            ("no file, Ollama has it", M(served: true)),
+            ("no file, the system's picker works", M(systemPicker: true)),
+            ("no file, download failed", M(download: .failed("x"))),
+            ("no file, downloading", M(download: .downloading(0.5))),
+            ("no file, checking the download", M(download: .verifying)),
+            ("Apple's Model Only chosen", M(enabled: false, hasFile: true)),
+            ("PC too slow", M(hasFile: true, problem: .tooSlow)),
+            ("x64 app on an ARM PC", M(hasFile: true, problem: .needsArm64)),
+        ]
+        for (name, signals) in cases { print("signals\t\(name)\t\(AppStatus.Model(signals).code)") }
+    }
+
+    /// --menu prints the menu bar menu's lines; --render-menu <out.png> draws them. With
+    /// LONGYAN_STATUS=<state>, in that state.
+    @MainActor
+    private static func menu(_ args: [String]) async throws {
+        _ = NSApplication.shared
+        _ = await LocalModel.isAvailable()
+        StatusCenter.shared.set(dictionary: .ready(entries: try CEDict.load().entryCount))
+        let menu = AppDelegate().makeMenu()
+        if args[1] == "--menu" { print(MenuListing.text(menu)); return }
+        guard args.count >= 3 else { print("usage: --render-menu <out.png>"); return }
+        try await writePNG(MenuListing.Picture(rows: MenuListing.rows(menu)), to: URL(fileURLWithPath: args[2]))
+        print("wrote \(args[2])")
+    }
+
+    private static func statusJSON(_ s: AppStatus) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(s)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
     }
 
     /// AppKit drawing must happen on the main thread.

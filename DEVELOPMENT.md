@@ -166,7 +166,7 @@ defaults write com.mapuchuu.longyanreader SUFeedURL http://127.0.0.1:8743/appcas
 defaults write com.mapuchuu.longyanreader SULastCheckTime -date "2025-01-01 00:00:00 +0000"
 ```
 
-Unzip the previous release somewhere, open it, and use Check for Updates (or set `SUAutomaticallyUpdate` and quit it). Afterwards the copy should be the new version, have no quarantine flag (`xattr`), keep its designated requirement (`codesign -dr -`), and still say "Accessibility: on" in the menu. Then `defaults delete com.mapuchuu.longyanreader SUFeedURL` and import the saved defaults.
+Unzip the previous release somewhere, open it, and use Check for Updates (or set `SUAutomaticallyUpdate` and quit it). Afterwards the copy should be the new version, have no quarantine flag (`xattr`), keep its designated requirement (`codesign -dr -`), and still have Accessibility (the menu's top line says so when it is off). Then `defaults delete com.mapuchuu.longyanreader SUFeedURL` and import the saved defaults.
 
 Tested from 0.1 (build 97) to 1.0 (build 128) on 2026-11-18: the update installed on quit, nothing quarantined, same requirement. A forged EdDSA signature was refused. An ad-hoc signed update with a good EdDSA signature was installed, which is why the release scripts refuse to sign ad-hoc.
 
