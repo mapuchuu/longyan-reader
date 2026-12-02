@@ -36,6 +36,7 @@ enum CardWorkCheck {
         // The open card's work, as AppDelegate keeps it: one card at a time.
         var cardTasks: [Task<SenseChoice, Error>] = []
         var shownPrep: PhrasePrep?
+        var shownPhrase: PhraseState?
         var follow: Task<Void, Never>?
         var cards = 0, eyes = 0
         var stepAt = Date()
@@ -67,6 +68,12 @@ enum CardWorkCheck {
                 quiet = n.asked == n.answered + n.skipped + n.stopped + n.failed ? quiet + 1 : 0
             }
         }
+        /// What History would keep of a phrase card (AppDelegate.phraseRecord).
+        func history(_ state: PhraseState) {
+            let r = AppDelegate.phraseRecord(state)
+            let t = r["translation"] as? String ?? ""
+            print("  history: translation " + (t.isEmpty ? "none" : "\"\(t)\"") + ", rows picked \(r["resolved"] as? Int ?? 0) of \(state.tokens.count)")
+        }
         func counts(_ label: String) {
             let n = EmbeddedModel.jobCounts
             print("  \(label): \(eyes) eyes, \(cards) cards; requests asked \(n.asked) (\(n.prepared) before a click), answered \(n.answered), "
@@ -88,7 +95,11 @@ enum CardWorkCheck {
                 CardWork.shared.eyeShown(nil, dict: dict)
             case "hover": CardWork.shared.eyeHovered()
             case "gone": CardWork.shared.eyeGone()
-            case "close": cancelCardWork()
+            case "close":
+                let state = shownPhrase
+                cancelCardWork()
+                shownPhrase = nil
+                if let state { await follow?.value; history(state) }
             case "close-keep": break   // the next card's click stops it, as on the Mac before
             case "wait" where f.count == 2: try await Task.sleep(for: .seconds(Double(f[1]) ?? 0))
             case "counts": counts("now")
@@ -98,6 +109,9 @@ enum CardWorkCheck {
             case "click" where f.count == 2:
                 cards += 1
                 let n = cards
+                // The card on screen before this one is replaced: History's record of it, if a phrase.
+                let old = shownPhrase
+                defer { if let old, shownPhrase !== old { history(old) } }
                 switch LookupPlan.make(selection(f[1]), dict: dict) {
                 case .refused(let why): print("  card \(n): \(why.hint)")
                 case .word(let context, let origin):
@@ -106,6 +120,7 @@ enum CardWorkCheck {
                     let pick: Task<SenseChoice, Error>? = opening.modelReady ? CardWork.shared.claimWord(context, senses: senses) : nil
                     if !opening.modelReady { CardWork.shared.claimNothing(context) }
                     cancelCardWork()
+                    shownPhrase = nil
                     if let pick { cardTasks.append(pick) }
                     if pick == nil { print("  card \(n): \(context.word), nothing to ask: \(opening.state.choice.map { "sense \($0.senseNumber)" } ?? "no sense chosen")") }
                     follow = Task {
@@ -127,6 +142,7 @@ enum CardWorkCheck {
                     let prep = CardWork.shared.claimPhrase(s, dict: dict)
                     shownPrep = prep
                     let state = PhraseState(selection: s, dict: dict)
+                    shownPhrase = state
                     state.follow(prep)
                     print("  card \(n): phrase, \(prep.done ? "ready at the click" : "not ready at the click")")
                     follow = Task {
@@ -143,6 +159,7 @@ enum CardWorkCheck {
             }
         }
         await settle()
+        if let state = shownPhrase { history(state) }
         counts("end")
     }
 }

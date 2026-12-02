@@ -919,14 +919,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let readyAtClick = prep.done
         lookupTask = Task {
             await prep.finished()
-            // Replaced by a newer card: kept only if it got as far as a translation.
-            guard !Task.isCancelled || state.translation != nil else { return }
-            Log.write(["event": "phrase", "text": selection.text, "words": state.tokens.map(\.text),
-                       "translation": state.translation ?? "", "app": selection.origin.app ?? "",
-                       "source": Self.historySource(selection.origin.source), "resolved": state.choices.count,
-                       "readyAtClick": readyAtClick, "translationMs": prep.translationMs,
-                       "ms": Int(Date().timeIntervalSince(started) * 1000)])
+            var record = Self.phraseRecord(state)
+            record["readyAtClick"] = readyAtClick
+            record["translationMs"] = prep.translationMs
+            record["ms"] = Int(Date().timeIntervalSince(started) * 1000)
+            Log.write(record)
         }
+    }
+
+    /// History's record of a phrase card, however it ended. Closed or replaced before its
+    /// work finished, it keeps what was complete: the selection, its words, the rows picked so
+    /// far, and the translation only if it had finished, never the start of one.
+    static func phraseRecord(_ state: PhraseState) -> [String: Any] {
+        let selection = state.selection
+        return ["event": "phrase", "text": selection.text, "words": state.tokens.map(\.text),
+                "translation": state.finishedTranslation ?? "", "app": selection.origin.app ?? "",
+                "source": historySource(selection.origin.source), "resolved": state.choices.count]
     }
 
     /// How the text was read, in the three names History has always stored.

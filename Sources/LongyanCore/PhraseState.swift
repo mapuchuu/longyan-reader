@@ -16,6 +16,11 @@ package final class PhraseState {
     /// re-read the whole translation per word and could flip a row's meaning mid-stream.
     package var translation: String? { didSet { if !streaming { alignToTranslation() } } }
     @ObservationIgnored private var streaming = false
+    /// The translation once it is whole. A card closed while it streamed has only its start,
+    /// which History never keeps.
+    package var finishedTranslation: String? { streaming ? nil : translation }
+    /// A translation is streaming in and isn't whole yet.
+    package var translationStreaming: Bool { streaming && translation != nil }
     @ObservationIgnored private var alignedTo: String?
     /// For each word, the sense that agrees with the translation (until the model has chosen).
     var translationSense: [Int: Int] = [:]
