@@ -181,6 +181,12 @@ struct Check {
         let switched = policies[0].overridden(by: ["LONGYAN_PRIME": "1", "LONGYAN_THREADS": "3", "LONGYAN_THREADS_BATCH": "5", "LONGYAN_IDLE_UNLOAD": "0"])
         print("switches on \(shown[0].kind.rawValue): " + zip(policies[0].lines, switched.lines).filter { $0.value != $1.value }
             .map { "\($1.name) \($1.value)" }.joined(separator: ", "))
+
+        // The text cleaning every card goes through (TextNormalizerCheck.swift), on this platform's Unicode tables.
+        let cleaning = TextNormalizerCheck.run()
+        print("\n# text cleaning")
+        print("checks \(cleaning.report.filter { $0.hasPrefix("ok") }.count) ok, \(cleaning.failures) failed")
+        for line in cleaning.report where line.hasPrefix("FAIL") { print(line) }
     }
 
     /// FNV-1a, a piece at a time.

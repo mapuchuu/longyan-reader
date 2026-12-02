@@ -28,6 +28,9 @@ enum EdgeHarness {
             let s0 = Selection(passage: passage, range: lo..<hi, bounds: nil, source: src, appName: "Edge")
             let trimmed = LookupPlan.cleaned(s0)
             out["trimmed"] = trimmed.text
+            // Only when there is something to say, so outputs for Mandarin text stay as they were.
+            if ![.mandarin, .noChinese].contains(trimmed.origin.kind) { out["textKind"] = trimmed.origin.kind.rawValue }
+            if trimmed.origin.inTitleMarks { out["inTitleMarks"] = true }
             switch LookupPlan.make(s0, dict: dict) {
             case .refused(let why):
                 out["hint"] = why.hint
@@ -56,7 +59,7 @@ enum EdgeHarness {
                 case .choosing: out["status"] = "Reading the sentence…"
                 case .dictionaryOnly(let why): out["status"] = why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
                 case .failed(let why): out["status"] = "Dictionary order · \(why)"
-                case .chosen: out["status"] = state.choice?.viaTranslation == true ? "Picked to match the translation" : "chosen"
+                case .chosen: out["status"] = state.kindLine ?? (state.choice?.viaTranslation == true ? "Picked to match the translation" : "chosen")
                 }
                 out["pinyin"] = Pinyin.marked(state.headerPinyin)
                 out["tones"] = Pinyin.syllables(state.headerPinyin).map(\.tone)
@@ -93,6 +96,7 @@ enum EdgeHarness {
                 out["context"] = Segmenter.translationContext(for: selection.range, in: selection.passage) ?? NSNull()
                 out["translation"] = state.translation ?? NSNull()
                 if let e = state.translationError { out["translationError"] = "No translation · \(e)" }
+                if let line = state.kindLine { out["status"] = line }
                 out["nTokens"] = state.tokens.count
                 out["rows"] = state.tokens.prefix(ModelPolicy.current.rowLimit).map { t -> String in
                     let senses = state.senses[t.id] ?? []

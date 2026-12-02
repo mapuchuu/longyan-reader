@@ -105,13 +105,13 @@ import Foundation
         switch LookupPlan.make(read, dict: dict) {
         case .refused:
             dropPrepared()
-        case .word(let context, _):
+        case .word(let context, let origin):
             let key = Self.key(context)
             // Already prepared, or an open card's "part of" pick, kept for this.
             guard wordPrep?.key != key else { return }
             dropPrepared()
             let senses = dict.senses(for: context.word)
-            guard SenseChooser.canChoose,
+            guard SenseChooser.canChoose, origin.kind.picksMeanings,
                   SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
             // The model is told this is work on a guess (`JobLevel.prepared`), until a card takes it.
             let ticket = JobTicket()

@@ -808,7 +808,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.popup.nextOpensInPlace()
                 Trace.begin(.partOf)
                 // The word is read from the passage on the card, whatever came with the character.
-                self?.showWord(whole, origin: ReadOrigin(trigger: .partOf, source: origin.source, context: .block, app: origin.app), near: anchor)
+                self?.showWord(whole, origin: ReadOrigin(trigger: .partOf, source: origin.source, context: .block, app: origin.app, kind: origin.kind), near: anchor)
             }
         }
         lastLookupState = state
