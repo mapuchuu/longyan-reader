@@ -179,3 +179,6 @@ idleUnload	300	300	300	300	300
 relief(warning)	dropStates	dropStates	dropStates	dropStates	dropStates
 relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
 switches on gpuRoomy: threads 3, threadsBatch 5, primesPrefixes yes, prefixMin 16, idleUnload never
+
+# text cleaning
+checks 112 ok, 0 failed

@@ -646,6 +646,45 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--normalize-check":
+            // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
+            let result = TextNormalizerCheck.run()
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
+        case "--clean-file" where args.count >= 3:
+            // --clean-file FILE…: the normaliser on every line of the files, each line read as a
+            // whole selection. Prints how many lines each rule changed and those lines; then
+            // what language each line is called, as a whole and at each of its Chinese
+            // characters pointed at, with the lines not called Mandarin.
+            let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
+            var lines = 0, counts: [String: Int] = [:], kinds: [TextKind: Int] = [:], points = 0, pointKinds: [TextKind: Int] = [:], titled = 0
+            for file in args.dropFirst(2) {
+                for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
+                    let passage = Array(String(line))
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused)
+                    lines += 1
+                    let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
+                    for name in fired { counts[name, default: 0] += 1 }
+                    if !fired.isEmpty { print("\(fired.joined(separator: ","))\t\(String(line).debugDescription)\t\(String(t.passage).debugDescription)") }
+                    kinds[t.kind, default: 0] += 1
+                    if t.inTitleMarks { titled += 1 }
+                    var here: Set<TextKind> = []
+                    for i in passage.indices where isCJK(passage[i]) {
+                        let k = TextNormalizer.normalize(passage, range: i..<i, origin: .pointer).kind
+                        points += 1
+                        pointKinds[k, default: 0] += 1
+                        here.insert(k)
+                    }
+                    if t.kind != .mandarin || !here.subtracting([.mandarin]).isEmpty {
+                        print("\(t.kind.rawValue)\tpointed: \(here.map(\.rawValue).sorted().joined(separator: ","))\t\(String(line).debugDescription)")
+                    }
+                }
+            }
+            let order: [TextKind] = [.mandarin, .japanese, .cantonese, .mixed, .noChinese]
+            print("\(lines) lines: " + names.map { "\($0.1) \(counts[$0.1] ?? 0)" }.joined(separator: ", "))
+            print("\(lines) lines as selections: " + order.map { "\($0.rawValue) \(kinds[$0] ?? 0)" }.joined(separator: ", ") + "; in title marks \(titled)")
+            print("\(points) characters pointed at: " + order.map { "\($0.rawValue) \(pointKinds[$0] ?? 0)" }.joined(separator: ", "))
         case "--read-check":
             // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
             print(await ReadCheck.run())

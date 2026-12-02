@@ -198,10 +198,10 @@ public func ly_prepare2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: 
         switch LookupPlan.make(readSelection(text, start, end, origin), dict: dict) {
         case .refused: return
         case .phrase(let s): selection = s
-        case .word(let context, _):
+        case .word(let context, let origin):
             let key = wordKey(context)
             let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose,
+            guard wordPrep?.key != key, SenseChooser.canChoose, origin.kind.picksMeanings,
                   SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
             release(wordPrep?.task)
             phrasePrep?.cancel()
@@ -335,9 +335,9 @@ public func ly_open_part_of(_ id: Int64) -> Int64 {
             observe(new) { wordCard(state) }
             return
         }
-        guard case .word(_, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
+        guard case .word(let from, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
         Trace.begin(.partOf)
-        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block))
+        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block, kind: from.textKind))
     }
     return new
 }
@@ -535,7 +535,7 @@ private func wordKey(_ context: WordInContext) -> String {
         "alternatives": state.context.alternatives, "copy": word,
     ]
     if let c = state.choice { card["meaning"] = c.meaningHere }
-    if let s = status(state.phase, viaTranslation: state.choice?.viaTranslation == true) { card["status"] = s }
+    if let s = (state.phase == .chosen ? state.kindLine : nil) ?? status(state.phase, viaTranslation: state.choice?.viaTranslation == true) { card["status"] = s }
     if state.userPicked, let s = state.suggested, s.senseNumber != state.choice?.senseNumber { card["back"] = s.meaningHere }
     if let p = state.partOf {
         var part: [String: Any] = ["word": p.word, "pinyin": Pinyin.marked(p.pinyin)]
@@ -550,6 +550,7 @@ private func wordKey(_ context: WordInContext) -> String {
     var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text]
     if let t = state.translation { card["translation"] = t }
     else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
+    if let line = state.kindLine { card["status"] = line }
     let maxRows = ModelPolicy.current.rowLimit
     card["rows"] = state.tokens.prefix(maxRows).map { token -> [String: Any] in
         let senses = state.senses[token.id] ?? []

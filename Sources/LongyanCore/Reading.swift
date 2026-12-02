@@ -31,11 +31,16 @@ package struct ReadOrigin: Sendable, Codable, Equatable {
     package var readMs: Int
     /// The app the text was read in, as the reader names it.
     package var app: String?
+    /// What the text turned out to be once cleaned (`TextNormalizer`). `LookupPlan` sets these,
+    /// so every card opened from the plan can say the text is Japanese or Cantonese; readers
+    /// leave them as they are.
+    package var kind: TextKind = .mandarin
+    package var inTitleMarks = false
 
     /// Without `steps`: the one step that found the text.
     package init(trigger: Trigger = .eye, source: Source, context: Context, steps: [ReadStep]? = nil,
-                 tries: Int = 1, readMs: Int = 0, app: String? = nil) {
-        self.trigger = trigger; self.source = source; self.context = context
+                 tries: Int = 1, readMs: Int = 0, app: String? = nil, kind: TextKind = .mandarin) {
+        self.trigger = trigger; self.source = source; self.context = context; self.kind = kind
         self.steps = steps ?? [ReadStep(source: source, miss: nil)]
         self.tries = tries; self.readMs = readMs; self.app = app
     }

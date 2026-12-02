@@ -350,6 +350,8 @@ extension AppStatus {
         case noneFit
         /// A model was asked and gave no answer it could use.
         case noAnswer
+        /// The text is Japanese or Cantonese (`TextKind`); this matters more than any other reason.
+        case notMandarin(TextKind)
     }
 
     /// The words after "Dictionary order · " under a word no model picked. Every wording of a
@@ -359,6 +361,8 @@ extension AppStatus {
         case .alone(let origin): return LookupState.aloneReason(origin)
         case .noModel: return modelLine(for: "pick the meaning here") ?? "the reading model isn't ready yet"
         case .noneFit: return "none of the listed meanings fit this sentence"
+        case .notMandarin(let kind):
+            return kind == .japanese ? "this looks like Japanese, read here as Chinese" : "this looks like Cantonese, and the pinyin is Mandarin"
         case .noAnswer:
             // A pick that failed for want of memory, or on a damaged file, says that.
             if model == .lowMemory || model == .unloadable, let line = modelLine(for: "") { return line }
