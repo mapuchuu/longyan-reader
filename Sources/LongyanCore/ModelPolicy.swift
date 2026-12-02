@@ -90,6 +90,10 @@ package struct ModelPolicy: Equatable, Sendable {
     package private(set) var abandonAfter: TimeInterval
     /// How long a word card waits for a pick it expects before it shows without one.
     package private(set) var wordHold: TimeInterval
+    /// How long a card waits with nothing new from the reading model before it stops waiting
+    /// and says so, in seconds: a stuck model must not leave a card reading for ever. Well over
+    /// the slowest honest read (a long sentence's picks on a PC took 39 s).
+    package private(set) var cardTimeout: TimeInterval
     /// The longest selection (characters) that gets a card; longer ones get a hint.
     package private(set) var selectionLimit: Int
     /// The rows a phrase card shows.
@@ -129,6 +133,7 @@ package struct ModelPolicy: Equatable, Sendable {
         dwell          = by(0,                  0,                  0.3,                0)
         abandonAfter   = by(0.5,                0.5,                0.5,                0.5)
         wordHold       = by(0.4,                0.4,                0.4,                0.4)
+        cardTimeout    = by(20,                 20,                 120,                60)
         selectionLimit = by(400,                400,                400,                400)
         rowLimit       = by(24,                 24,                 24,                 24)
         // Two left for the rest of the Mac; on a CPU every thread counts, so one left for the app.
@@ -149,7 +154,7 @@ package struct ModelPolicy: Equatable, Sendable {
     /// The switches that change one line for a test run:
     /// LONGYAN_PRIME=1 or 0 (priming on or off, and the shortest kept start that goes with it),
     /// LONGYAN_PREFIX_MIN, LONGYAN_THREADS (both counts), LONGYAN_THREADS_BATCH,
-    /// LONGYAN_IDLE_UNLOAD=seconds (0: never).
+    /// LONGYAN_IDLE_UNLOAD=seconds (0: never), LONGYAN_CARD_TIMEOUT=seconds.
     package func overridden(by env: [String: String]) -> ModelPolicy {
         var p = self
         if env["LONGYAN_PRIME"] == "1" { p.primesPrefixes = true; p.prefixMin = 16 }
@@ -158,12 +163,13 @@ package struct ModelPolicy: Equatable, Sendable {
         if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { p.threads = t; p.threadsBatch = t }
         if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { p.threadsBatch = t }
         if let v = env["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) { p.idleUnload = v > 0 ? v : .infinity }
+        if let v = env["LONGYAN_CARD_TIMEOUT"].flatMap(Double.init), v > 0 { p.cardTimeout = v }
         return p
     }
 
     /// The lines that are numbers, by name: what `number(_:)` answers and the table prints.
     private var numbers: [(name: String, value: Double)] {
-        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
+        [("dwell", dwell), ("abandonAfter", abandonAfter), ("wordHold", wordHold), ("cardTimeout", cardTimeout), ("selectionLimit", Double(selectionLimit)), ("rowLimit", Double(rowLimit)),
          ("threads", Double(threads)), ("threadsBatch", Double(threadsBatch)), ("prefixMin", Double(prefixMin)),
          ("keptPrefixes", Double(keptPrefixes)), ("keptPrompts", Double(keptPrompts)), ("idleUnload", idleUnload)]
     }

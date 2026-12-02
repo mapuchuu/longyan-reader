@@ -174,7 +174,7 @@ package final class PhraseState {
         }
         func reportMisses() {
             let status = StatusCenter.shared.fresh
-            for t in words where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .noAnswer)) }
+            for t in words where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .unanswered)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -360,7 +360,7 @@ package final class PhraseState {
                     CardMotion.animate { choices[token.id] = choice }
                 }
             } catch {
-                failures[token.id] = StatusCenter.shared.fresh.noPickStatus(.noAnswer)
+                failures[token.id] = StatusCenter.shared.fresh.noPickStatus(.unanswered)
             }
             choosing.remove(token.id)
             onLayoutChange()

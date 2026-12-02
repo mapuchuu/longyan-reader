@@ -637,6 +637,9 @@ enum CLI {
         case "--bench" where args.count >= 3:
             // --bench FILE: runs a file of lookups and counts each model request (Bench.swift).
             try await Bench.run(args)
+        case "--bench-cancel" where args.count >= 3:
+            // --bench-cancel FILE [ms]: every second item is cancelled mid-read first, then run.
+            try await Bench.cancel(args)
         case "--bench-reload" where args.count >= 4:
             // --bench-reload N FILE: the first card after the model, or its saved states, were let go.
             try await Bench.reload(args)

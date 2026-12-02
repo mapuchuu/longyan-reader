@@ -12,8 +12,10 @@ import Foundation
     package static let shared = CardWork()
 
     /// The pick started for the selected word, or kept from an open card ("part of").
-    private var wordPrep: (key: String, task: Task<SenseChoice, Error>)?
+    /// `ticket`: what marks its requests as started on a guess, until a card claims it.
+    private var wordPrep: (key: String, task: Task<SenseChoice, Error>, ticket: JobTicket?)?
     private var phrasePrep: PhrasePrep?
+    private var phraseTicket: JobTicket?
     /// How many open cards are using each pick. A pick no card uses can be stopped.
     private var uses: [Task<SenseChoice, Error>: Int] = [:]
 
@@ -40,6 +42,7 @@ import Foundation
     private func dropPrepared() {
         phrasePrep?.cancel()
         phrasePrep = nil
+        phraseTicket = nil
         dropUnused(wordPrep?.task)
     }
 
@@ -110,11 +113,22 @@ import Foundation
             let senses = dict.senses(for: context.word)
             guard SenseChooser.canChoose,
                   SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
-            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
+            // The model is told this is work on a guess (`JobLevel.prepared`), until a card takes it.
+            let ticket = JobTicket()
+            wordPrep = (key, Task {
+                try await ModelJob.$level.withValue(.prepared) {
+                    try await ModelJob.$ticket.withValue(ticket) { try await SenseChooser.choose(for: context, senses: senses) }
+                }
+            }, ticket)
         case .phrase(let selection):
             if phrasePrep?.matches(selection) == true { return }
             dropPrepared()
-            phrasePrep = PhrasePrep(selection, dict: dict)
+            let ticket = JobTicket()
+            phraseTicket = ticket
+            // (The phrase's own task starts inside, and takes these with it.)
+            phrasePrep = ModelJob.$level.withValue(.prepared) {
+                ModelJob.$ticket.withValue(ticket) { PhrasePrep(selection, dict: dict) }
+            }
         }
     }
 
@@ -124,26 +138,28 @@ import Foundation
     /// it is for this word here, else a new one. Work prepared for anything else stops. The
     /// card is now using the pick: `release` it when the card goes.
     package func claimWord(_ context: WordInContext, senses: [Sense]) -> Task<SenseChoice, Error> {
-        let pick = takePrepared(context) ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
+        let pick = takePrepared(context, claim: true) ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
         uses[pick, default: 0] += 1
         return pick
     }
 
     /// A word's card opens with nothing to ask the model: prepared work stops.
     package func claimNothing(_ context: WordInContext) {
-        dropUnused(takePrepared(context))
+        dropUnused(takePrepared(context, claim: false))
     }
 
     /// The pick prepared for this word, taken out of `wordPrep`. Whatever else was prepared stops.
-    private func takePrepared(_ context: WordInContext) -> Task<SenseChoice, Error>? {
+    private func takePrepared(_ context: WordInContext, claim: Bool) -> Task<SenseChoice, Error>? {
         waiting = nil
         let key = Self.key(context)
         let prepared = wordPrep.flatMap { $0.key == key ? $0.task : nil }
+        if claim, prepared != nil { wordPrep?.ticket?.claim() }
         let old = wordPrep?.task
         wordPrep = nil
         if prepared == nil { dropUnused(old) }
         phrasePrep?.cancel()
         phrasePrep = nil
+        phraseTicket = nil
         return prepared
     }
 
@@ -155,8 +171,9 @@ import Foundation
         dropUnused(wordPrep?.task)
         wordPrep = nil
         let prep = phrasePrep.flatMap { $0.matches(selection) ? $0 : nil } ?? PhrasePrep(selection, dict: dict)
-        if phrasePrep !== prep { phrasePrep?.cancel() }
+        if phrasePrep === prep { phraseTicket?.claim() } else { phrasePrep?.cancel() }
         phrasePrep = nil
+        phraseTicket = nil
         return prep
     }
 
@@ -165,7 +182,7 @@ import Foundation
     package func keepForLater(_ context: WordInContext, _ task: Task<SenseChoice, Error>) {
         uses[task, default: 0] += 1
         let old = wordPrep?.task
-        wordPrep = (Self.key(context), task)
+        wordPrep = (Self.key(context), task, nil)
         dropUnused(old)
     }
 

@@ -9,6 +9,13 @@ import LongyanCore
 ///                          A kind that starts with ! is a warm-up: run, and left out of the summary.
 ///   --bench-reload N FILE  lets the model go (or only its saved states, or nothing) and loads
 ///                          it again, N times each, timing the first card after
+///   --bench-cancel FILE [ms]  --bench, but every second item is first asked for and cancelled
+///                          while the model is reading its prompt (`ms` into it, 15 by default),
+///                          then asked again and left to finish. `#prompts` and `#answers` must
+///                          equal --bench's on the same file: a stopped read leaves nothing
+///                          behind. Each cancel prints how long the model took to be free.
+///                          Every other one of them is instead stopped from inside llama, at
+///                          the first thing it asks (as a CPU stops a read): "inside a piece".
 ///
 /// Output: `#name<TAB>…` lines, and one JSON object per item. Each item's `calls` are the
 /// model requests it made: k kind, p prompt tokens, n tokens the model had to read, o tokens
@@ -193,6 +200,79 @@ enum Bench {
             fflush(stdout)
             try await Task.sleep(for: .seconds(hold))
         }
+    }
+
+    /// Items are run as in `run`, so the two hashes compare with its. A cancelled request
+    /// isn't in the model's record of calls (it never finished), so it isn't in `#prompts`.
+    @MainActor static func cancel(_ args: [String]) async throws {
+        let list = try items(args[2])
+        let into = args.count > 3 ? Int(args[3]) ?? 15 : 15
+        guard await start("cancel \(into) ms into a read", file: args[2], count: list.count) else { return }
+        let dict = try CEDict.load()
+        guard let loadMs = EmbeddedModel.shared.benchLoad() else { print("#error\tthe model didn't load"); return }
+        print("#load\t\(tenth(loadMs)) ms")
+        print("#model\t" + EmbeddedModel.shared.benchInfo())
+        var counted: [Result] = [], prompts = "", answers = "", frees: [Double] = []
+        var partWay = 0, insidePiece = 0, tooEarly = 0, tooLate = 0, n = 0
+        for item in list {
+            if !item.warmUp { n += 1 }
+            if !item.warmUp, n % 2 == 0 {
+                let before = EmbeddedModel.jobCounts
+                // Every other one: the stop comes from inside llama, the first time it asks.
+                let inside = n % 4 == 0
+                if inside { EmbeddedModel.shared.benchStopInsideNextPiece() }
+                let doomed = Task { @MainActor in _ = await runOne(item, dict: dict) }
+                // Once the model has begun on it, `into` ms more, then the cancel.
+                let asked = Date()
+                while EmbeddedModel.shared.busy == nil, Date().timeIntervalSince(asked) < 2 { try await Task.sleep(for: .milliseconds(1)) }
+                if inside {
+                    // Until llama has stopped it, or it answered because llama never asked.
+                    while EmbeddedModel.jobCounts.stopped == before.stopped, EmbeddedModel.jobCounts.answered == before.answered,
+                          Date().timeIntervalSince(asked) < 5 { try await Task.sleep(for: .milliseconds(1)) }
+                } else {
+                    try await Task.sleep(for: .milliseconds(into))
+                }
+                let cancelled = Date()
+                doomed.cancel()
+                // How long until the model has nothing in hand: when the next request could start.
+                let freeMs: Double = await withCheckedContinuation { c in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        EmbeddedModel.shared.benchIdle()
+                        c.resume(returning: Date().timeIntervalSince(cancelled) * 1000)
+                    }
+                }
+                _ = await doomed.value
+                EmbeddedModel.shared.benchIdle()   // whatever the cancelled item still asked on its way out
+                let after = EmbeddedModel.jobCounts
+                var landed: String
+                if inside, EmbeddedModel.shared.benchStopInsideWasTaken(), after.stopped > before.stopped { landed = "inside a piece"; insidePiece += 1 }
+                else if after.stopped > before.stopped { landed = "part way"; partWay += 1; frees.append(freeMs) }
+                else if after.answered > before.answered { landed = "after its answer"; tooLate += 1 }
+                else { landed = "before the model read anything"; tooEarly += 1 }
+                emit(["cancelled": item.kind, "landed": landed, "freeMs": tenth(freeMs)])
+            }
+            let r = await runOne(item, dict: dict)
+            emit(r.line)
+            guard !item.warmUp else { continue }
+            counted.append(r)
+            prompts += r.calls.map { "\($0.kind.rawValue) \($0.promptTokens)" }.joined(separator: ",") + "\n"
+            answers += r.answers + "\n"
+        }
+        let s = EmbeddedModel.shared.memoryState()
+        print(String(format: "#states\t%d kept\t%.0f MB", s.states, s.stateMB))
+        let calls = counted.flatMap(\.calls)
+        func count(_ r: EmbeddedModel.Call.Reuse) -> Int { calls.filter { $0.reuse == r }.count }
+        print("#summary\t\(counted.count) items\t\(calls.count) calls")
+        print("#reuse\tprefix hit \(count(.prefix))\twhole prompt \(count(.whole))\tnone \(count(.none))")
+        print("#cancelled\t\(partWay + insidePiece + tooEarly + tooLate) items\tpart way \(partWay)\tinside a piece, by llama \(insidePiece)"
+              + "\tbefore the model read anything \(tooEarly)\tafter its answer \(tooLate)")
+        let sorted = frees.sorted()
+        if !sorted.isEmpty {
+            print("#free\tms from the cancel to a free model, for those stopped part way\tmedian \(tenth(sorted[sorted.count / 2]))\tmax \(tenth(sorted.last!))"
+                  + "\twithin 50 ms \(sorted.filter { $0 <= 50 }.count) of \(sorted.count)")
+        }
+        print("#prompts\t\(fnv1a(prompts))")
+        print("#answers\t\(fnv1a(answers))")
     }
 
     @MainActor static func reload(_ args: [String]) async throws {

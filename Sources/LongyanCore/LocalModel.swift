@@ -133,6 +133,7 @@ package enum LocalModel {
 
     private static func note(_ p: Problem?) {
         let changed = lock.withLock { () -> Bool in
+            if p == nil { _timedOut = false }   // it answered, or loaded
             guard _problem != p else { return false }
             _problem = p
             return true
@@ -167,6 +168,55 @@ package enum LocalModel {
             else if EmbeddedModel.tooSlow { note(EmbeddedModel.emulated ? .needsArm64 : .tooSlow) }
             else if EmbeddedModel.fileUnloadable { note(.unloadable) }
             else if EmbeddedModel.modelPath != nil { note(.noMemory) }
+        }
+    }
+
+    // MARK: A model that doesn't answer
+
+    /// A reply was given up on: nothing new came from the built-in model for the policy's
+    /// `cardTimeout`.
+    package struct TimedOut: Error {}
+    private static var _timedOut = false
+    /// Whether the latest request to the built-in model was given up on. Its next answer
+    /// clears it. A card that got no pick asks this to say why (`AppStatus.NoPick.unanswered`).
+    package static var timedOut: Bool { lock.withLock { _timedOut } }
+
+    /// When a reply last gave something.
+    private final class Heard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var at = Date()
+        func now() { lock.withLock { at = Date() } }
+        var age: TimeInterval { lock.withLock { Date().timeIntervalSince(at) } }
+    }
+
+    /// `reply`, given up on when nothing new has come from it for the policy's `cardTimeout`:
+    /// it then ends with `TimedOut`, and the request behind it is cancelled, which stops the
+    /// model's read where a read can be stopped. So no card waits for ever on a model that is
+    /// stuck: a word's card, a phrase's rows and its translation all read through here. The
+    /// time runs from the request, so it covers a wait in the model's queue and a load too.
+    private static func limited<T: Sendable>(_ reply: AsyncThrowingStream<T, Error>) -> AsyncThrowingStream<T, Error> {
+        let limit = ModelPolicy.current.cardTimeout
+        guard limit.isFinite, limit > 0 else { return reply }
+        return AsyncThrowingStream { out in
+            let heard = Heard()
+            let pump = Task {
+                do {
+                    for try await piece in reply { heard.now(); out.yield(piece) }
+                    out.finish()
+                } catch { out.finish(throwing: error) }
+            }
+            let watch = Task {
+                // Asleep until the time would be up; awake only to find something came meanwhile.
+                while true {
+                    let left = limit - heard.age
+                    if left <= 0 { break }
+                    try await Task.sleep(for: .seconds(left))
+                }
+                lock.withLock { _timedOut = true }
+                out.finish(throwing: TimedOut())
+                pump.cancel()
+            }
+            out.onTermination = { _ in pump.cancel(); watch.cancel() }
         }
     }
 
@@ -214,6 +264,8 @@ package enum LocalModel {
             } catch {
                 // A newer card cancelled this one: don't start the longer request too.
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                // Nor when the model gave nothing in the time a card waits: it would wait as long again.
+                if error is TimedOut { throw error }
             }
         }
         return try await chooseAllAsJSON(passage: passage, selectionMarked: selectionMarked, words: words, onPick: onPick)
@@ -343,7 +395,7 @@ package enum LocalModel {
         var picks: [Int?] = []
         let messages = body["messages"] as? [[String: String]] ?? []
         do {
-            for try await p in EmbeddedModel.shared.pick(messages: messages, steps: zip(steps, words).map { ($0, $1.senses.count) }) {
+            for try await p in limited(EmbeddedModel.shared.pick(messages: messages, steps: zip(steps, words).map { ($0, $1.senses.count) })) {
                 try Task.checkCancellation()
                 let i = picks.count
                 record(words[i].word, p.number, p.confidence)
@@ -490,11 +542,11 @@ package enum LocalModel {
             let keys = (body["format"] as? [String: Any])?["required"] as? [String]
             var text = ""
             do {
-                for try await t in EmbeddedModel.shared.stream(messages: body["messages"] as? [[String: String]] ?? [],
-                                                               maxTokens: options["num_predict"] as? Int,
-                                                               grammar: keys.map(EmbeddedModel.jsonGrammar),
-                                                               banned: body["banned"] as? [String] ?? [],
-                                                               endsAt: body["endsAt"] as? @Sendable (String) -> Bool) {
+                for try await t in limited(EmbeddedModel.shared.stream(messages: body["messages"] as? [[String: String]] ?? [],
+                                                                       maxTokens: options["num_predict"] as? Int,
+                                                                       grammar: keys.map(EmbeddedModel.jsonGrammar),
+                                                                       banned: body["banned"] as? [String] ?? [],
+                                                                       endsAt: body["endsAt"] as? @Sendable (String) -> Bool)) {
                     try Task.checkCancellation()
                     if t != text { text = t; await onText(text) }
                 }

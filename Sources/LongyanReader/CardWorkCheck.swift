@@ -56,7 +56,7 @@ enum CardWorkCheck {
         }
         func counts(_ label: String) {
             let n = EmbeddedModel.jobCounts
-            print("  \(label): \(eyes) eyes, \(cards) cards; requests asked \(n.asked), answered \(n.answered), "
+            print("  \(label): \(eyes) eyes, \(cards) cards; requests asked \(n.asked) (\(n.prepared) before a click), answered \(n.answered), "
                   + "stopped before reading \(n.skipped), stopped part way \(n.stopped), failed \(n.failed); model loads \(n.loads)")
         }
 
