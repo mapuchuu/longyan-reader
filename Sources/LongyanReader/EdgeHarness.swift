@@ -28,6 +28,9 @@ enum EdgeHarness {
             let s0 = Selection(passage: passage, range: lo..<hi, bounds: nil, source: src, appName: "Edge")
             let trimmed = LookupPlan.cleaned(s0)
             out["trimmed"] = trimmed.text
+            // Only when there is something to say, so outputs for Mandarin text stay as they were.
+            if ![.mandarin, .noChinese].contains(trimmed.origin.kind) { out["textKind"] = trimmed.origin.kind.rawValue }
+            if trimmed.origin.inTitleMarks { out["inTitleMarks"] = true }
             switch LookupPlan.make(s0, dict: dict) {
             case .refused(let why):
                 out["hint"] = why.hint
@@ -50,8 +53,8 @@ enum EdgeHarness {
                 switch state.phase {
                 case .choosing: out["status"] = "Reading the sentence…"
                 case .dictionaryOnly(let why): out["status"] = why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
-                case .failed(let e): out["status"] = "Dictionary order · couldn't tell which meaning fits here"; out["failed"] = e
-                case .chosen: out["status"] = state.choice?.viaTranslation == true ? "Picked to match the translation" : "chosen"
+                case .failed(let why): out["status"] = "Dictionary order · \(why)"
+                case .chosen: out["status"] = state.kindLine ?? (state.choice?.viaTranslation == true ? "Picked to match the translation" : "chosen")
                 }
                 out["pinyin"] = Pinyin.marked(state.headerPinyin)
                 out["tones"] = Pinyin.syllables(state.headerPinyin).map(\.tone)
@@ -88,8 +91,9 @@ enum EdgeHarness {
                 out["context"] = Segmenter.translationContext(for: selection.range, in: selection.passage) ?? NSNull()
                 out["translation"] = state.translation ?? NSNull()
                 if let e = state.translationError { out["translationError"] = "No translation · \(e)" }
+                if let line = state.kindLine { out["status"] = line }
                 out["nTokens"] = state.tokens.count
-                out["rows"] = state.tokens.prefix(24).map { t -> String in
+                out["rows"] = state.tokens.prefix(ModelPolicy.current.rowLimit).map { t -> String in
                     let senses = state.senses[t.id] ?? []
                     let py = Pinyin.marked(senses[safe: state.shownSense(t) ?? 0]?.pinyin ?? "")
                     var flags = ""
@@ -99,7 +103,7 @@ enum EdgeHarness {
                     if let f = state.failures[t.id] { flags += " {\(f)}" }
                     return "\(t.text) [\(py)] \(state.gloss(t))\(flags)"
                 }
-                if state.tokens.count > 24 { out["hidden"] = "\(state.tokens.count - 24) more words not shown" }
+                if state.tokens.count > ModelPolicy.current.rowLimit { out["hidden"] = "\(state.tokens.count - ModelPolicy.current.rowLimit) more words not shown" }
                 out["speech"] = selection.text
                 out["copy"] = state.copyText
                 if let a = state.ankiNote { out["anki"] = ["Chinese": a.chinese, "Pinyin": a.pinyin, "Meaning": a.meaning, "Sentence": a.sentence] } else { out["anki"] = NSNull() }

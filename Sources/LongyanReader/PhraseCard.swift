@@ -13,7 +13,7 @@ struct PhraseView: View {
     /// Read so the card redraws when the tone colours change.
     @Environment(\.toneRevision) private var toneRevision
     @State private var column: CGFloat = 0
-    private let maxRows = 24
+    private let maxRows = ModelPolicy.current.rowLimit
 
     /// Gap between the word column and the meaning column.
     private var gutter: CGFloat { Space.m * scale }
@@ -33,6 +33,9 @@ struct PhraseView: View {
                     ActionSlot(centerAboveBaseline: 5 * scale)
                 }
                 translation
+                if let line = state.kindLine {
+                    Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Nothing to list (a selection of only punctuation): no empty Words section.
             if !state.tokens.isEmpty {

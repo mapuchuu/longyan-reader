@@ -24,14 +24,14 @@ package enum LookupPlan {
 
     /// Longer selections get a hint instead of a card (the selection button doesn't appear for
     /// them either): a card for a page of text would take minutes of model time.
-    package static let maxSelection = 400
+    package static var maxSelection: Int { ModelPolicy.current.selectionLimit }
 
     package static func make(_ read: Selection, dict: CEDict) -> LookupPlan {
-        if read.isPointed {
-            guard let context = Segmenter.word(at: read.range.lowerBound, in: read.passage, dict: dict) else { return .refused(.noWordHere) }
-            return .word(context, origin: read.origin)
+        let clean = cleaned(read)
+        if clean.isPointed {
+            guard let context = Segmenter.word(at: clean.range.lowerBound, in: clean.passage, dict: dict) else { return .refused(.noWordHere) }
+            return .word(context, origin: clean.origin)
         }
-        let clean = read.trimmed()
         if let refusal = refusal(clean) { return .refused(refusal) }
         let selection = clean.wholeWords(dict: dict)
         guard selection.isOneWord(dict: dict) else { return .phrase(selection) }
@@ -39,10 +39,31 @@ package enum LookupPlan {
     }
 
     /// For the eye, before the dictionary may be loaded: is this worth offering?
-    package static func worth(_ read: Selection) -> Refusal? { refusal(read.trimmed()) }
+    package static func worth(_ read: Selection) -> Refusal? { refusal(cleaned(read)) }
 
-    /// The selection as `make` looks at it, for the trace's sizes.
-    package static func cleaned(_ read: Selection) -> Selection { read.isPointed ? read : read.trimmed() }
+    /// The selection as `make` looks at it: the text cleaned (`TextNormalizer`) and the range
+    /// on the same characters. This is the only call of the normaliser.
+    package static func cleaned(_ read: Selection) -> Selection {
+        let text = TextNormalizer.normalize(read.passage, range: read.range, origin: read.origin.source)
+        var origin = read.origin
+        origin.kind = text.kind
+        origin.inTitleMarks = text.inTitleMarks
+        return Selection(passage: text.passage, range: text.range, bounds: read.bounds, origin: origin)
+    }
+
+    /// What language the normaliser found the text to be in; nil for text with no card. It
+    /// rides on the origin the plan hands on, so the card that opens has it.
+    package var kind: TextKind? { origin?.kind }
+    /// Whether the selection sits inside title marks (《三体》).
+    package var inTitleMarks: Bool { origin?.inTitleMarks ?? false }
+
+    private var origin: ReadOrigin? {
+        switch self {
+        case .word(_, let origin): origin
+        case .phrase(let selection): selection.origin
+        case .refused: nil
+        }
+    }
 
     private static func refusal(_ clean: Selection) -> Refusal? {
         guard clean.hasChinese else { return .noChinese }
@@ -51,6 +72,9 @@ package enum LookupPlan {
 }
 
 package extension Selection {
+    /// The selection cleaned as every card's is, for tools and tests.
+    func trimmed() -> Selection { LookupPlan.cleaned(self) }
+
     /// Nothing selected: the word at `range.lowerBound`, where the pointer is.
     var isPointed: Bool { range.isEmpty && origin.source == .pointer }
 

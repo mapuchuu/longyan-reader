@@ -120,7 +120,8 @@ enum CLI {
             let dict = try CEDict.load()
             print("dictionary: \(dict.entryCount) entries, longest word \(dict.maxWordLength) chars, loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             print("sense chooser: \(SenseChooser.unavailableReason)")
-            print("profile override: \(MachineProfile.overrideLine)")
+            print("profile: \(MachineProfile.statusLine)")
+            print("policy: " + ModelPolicy.current.lines.map { "\($0.name) \($0.value)" }.joined(separator: ", "))
             await status(entries: dict.entryCount, all: args.count > 2 && args[2] == "all")
         case "--menu", "--render-menu":
             try await menu(args)
@@ -469,12 +470,14 @@ enum CLI {
             // --pdf-context file.pdf <page index> "<selected text>"
             guard let doc = PDFDocument(url: URL(fileURLWithPath: args[2])), let i = Int(args[3]),
                   let raw = doc.page(at: i)?.string else { print("can't read page"); return }
-            let text = Array(SelectionReader.joinLines(raw))
-            guard let r = SelectionReader.find(args[4], in: text) else { print("selection not found"); return }
+            let text = Array(Passages.joinLines(raw))
+            guard let r = Passages.find(args[4], in: text) else { print("selection not found"); return }
             let lo = max(0, r.lowerBound - 40), hi = min(text.count, r.upperBound + 40)
             print("found at \(r): …" + String(text[lo..<r.lowerBound]) + "【" + String(text[r]) + "】" + String(text[r.upperBound..<hi]) + "…")
         case "--render-onboarding" where args.count >= 4:
             // --render-onboarding <access|checking|offer|nospace|downloading|verifying|failed|done|ollama|file> out.png
+            // and the window's later uses: running (opened again; with LONGYAN_STATUS=<state>, in that
+            // state), running-noaccess, noaccess (a selection got no eye)
             try await renderOnboarding(args[2], to: URL(fileURLWithPath: args[3]))
         case "--render-tone-colors" where args.count >= 3:
             try await writePNG(ToneColorsView().background(Color(nsColor: .windowBackgroundColor)), to: URL(fileURLWithPath: args[2]))
@@ -643,6 +646,48 @@ enum CLI {
             print(result.report.joined(separator: "\n"))
             print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
             if result.failures > 0 { exit(1) }
+        case "--normalize-check":
+            // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
+            let result = TextNormalizerCheck.run()
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
+        case "--clean-file" where args.count >= 3:
+            // --clean-file FILE…: the normaliser on every line of the files, each line read as a
+            // whole selection. Prints how many lines each rule changed and those lines; then
+            // what language each line is called, as a whole and at each of its Chinese
+            // characters pointed at, with the lines not called Mandarin.
+            let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
+            var lines = 0, counts: [String: Int] = [:], kinds: [TextKind: Int] = [:], points = 0, pointKinds: [TextKind: Int] = [:], titled = 0
+            for file in args.dropFirst(2) {
+                for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
+                    let passage = Array(String(line))
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused)
+                    lines += 1
+                    let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
+                    for name in fired { counts[name, default: 0] += 1 }
+                    if !fired.isEmpty { print("\(fired.joined(separator: ","))\t\(String(line).debugDescription)\t\(String(t.passage).debugDescription)") }
+                    kinds[t.kind, default: 0] += 1
+                    if t.inTitleMarks { titled += 1 }
+                    var here: Set<TextKind> = []
+                    for i in passage.indices where isCJK(passage[i]) {
+                        let k = TextNormalizer.normalize(passage, range: i..<i, origin: .pointer).kind
+                        points += 1
+                        pointKinds[k, default: 0] += 1
+                        here.insert(k)
+                    }
+                    if t.kind != .mandarin || !here.subtracting([.mandarin]).isEmpty {
+                        print("\(t.kind.rawValue)\tpointed: \(here.map(\.rawValue).sorted().joined(separator: ","))\t\(String(line).debugDescription)")
+                    }
+                }
+            }
+            let order: [TextKind] = [.mandarin, .japanese, .cantonese, .mixed, .noChinese]
+            print("\(lines) lines: " + names.map { "\($0.1) \(counts[$0.1] ?? 0)" }.joined(separator: ", "))
+            print("\(lines) lines as selections: " + order.map { "\($0.rawValue) \(kinds[$0] ?? 0)" }.joined(separator: ", ") + "; in title marks \(titled)")
+            print("\(points) characters pointed at: " + order.map { "\($0.rawValue) \(pointKinds[$0] ?? 0)" }.joined(separator: ", "))
+        case "--read-check":
+            // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
+            print(await ReadCheck.run())
         case "--trace-summary":
             // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
             // share, the eye). Reads the two files and prints; nothing is sent or changed.
@@ -935,7 +980,12 @@ enum CLI {
 
     @MainActor
     static func renderOnboarding(_ state: String, to url: URL) async throws {
+        let ready = AppStatus(dictionary: .ready(entries: 0), shortcut: .ok(StatusFeed.shortcutKeys))
+        let status = AppStatus.forcedName.flatMap { AppStatus.forced($0, on: ready) } ?? ready
         let m: OnboardingModel = switch state {
+            case "running": .init(trusted: true, download: .idle, found: true, purpose: .running, status: status)
+            case "running-noaccess": .init(trusted: false, download: .idle, found: true, purpose: .running, status: AppStatus.forced("no-accessibility", on: ready))
+            case "noaccess": .init(trusted: false, download: .idle, found: nil, purpose: .access)
             case "access": .init(trusted: false, download: .idle, found: nil)
             case "checking": .init(trusted: true, download: .idle, found: nil)
             case "nospace": .init(trusted: true, download: .idle, found: false, spaceProblem: "needs 3.7 GB free and the disk has 2.1 GB")
@@ -972,6 +1022,17 @@ enum CLI {
             let back = try? JSONDecoder().decode(AppStatus.self, from: Data(statusJSON(s).utf8))
             if back != s { print("  MISMATCH: read back as \(back.map(statusJSON) ?? "nothing")") }
         }
+        // What a card says in each state when it has no pick or no translation (AppStatus.noPickLine).
+        for h in AppStatus.Headline.allCases {
+            guard let s = AppStatus.forced(h.rawValue) else { continue }
+            print("card\t\(h.rawValue)\tDictionary order · \(s.noPickLine(.noModel))\t\(s.noPickStatus(.noAnswer))\tNo translation · \(s.noTranslationLine)")
+        }
+        for (name, origin) in [("the word is all the text", ReadOrigin(source: .focused, context: .whole)),
+                               ("copied", ReadOrigin(source: .clipboard, context: ReadOrigin.Context.none)),
+                               ("only the selection was read", ReadOrigin(source: .focused, context: ReadOrigin.Context.none))] {
+            print("card\t\(name)\t\(now.noPickStatus(.alone(origin)))")
+        }
+        print("card\tnone fit\t\(now.noPickStatus(.noneFit))")
         // The model's fact from each mix of today's signals.
         typealias M = AppStatus.ModelSignals
         let cases: [(String, M)] = [
@@ -982,11 +1043,12 @@ enum CLI {
             ("file here, an old download failed", M(hasFile: true, download: .failed("x"))),
             ("no file", M()),
             ("no file, Ollama has it", M(served: true)),
-            ("no file, the system's picker works", M(systemPicker: true)),
+            ("no file, Apple's model works", M(systemPicker: true)),
             ("no file, download failed", M(download: .failed("x"))),
             ("no file, downloading", M(download: .downloading(0.5))),
             ("no file, checking the download", M(download: .verifying)),
-            ("Apple's Model Only chosen", M(enabled: false, hasFile: true)),
+            ("Apple's Model Only chosen, Apple's model works", M(enabled: false, hasFile: true, systemPicker: true)),
+            ("Apple's Model Only chosen, Apple's model can't run", M(enabled: false, hasFile: true)),
             ("PC too slow", M(hasFile: true, problem: .tooSlow)),
             ("x64 app on an ARM PC", M(hasFile: true, problem: .needsArm64)),
         ]

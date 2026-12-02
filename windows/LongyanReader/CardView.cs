@@ -281,6 +281,8 @@ sealed class CardView
             busy.Margin = new Thickness(0, 9 - SlotBelow, 0, -2);
             top.Children.Add(Keyed("translating", busy));
         }
+        // Text that is not Mandarin says so here (the core's TextKind.phraseLine).
+        if ((string?)c["status"] is string kindLine) top.Children.Add(Keyed("status:" + kindLine, Label(kindLine, 11, Theme.Secondary, top: 4)));
         content.Children.Add(Track("phraseTop", top));
 
         var rows = c["rows"]?.AsArray() ?? new JsonArray();

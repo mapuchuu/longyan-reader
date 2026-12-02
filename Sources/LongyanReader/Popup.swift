@@ -133,10 +133,11 @@ struct LookupView: View {
         case .dictionaryOnly(let why):
             Text(why == Self.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
         case .failed(let why):
-            Text("Dictionary order · couldn't tell which meaning fits here").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
-                .help(why)
+            Text("Dictionary order · \(why)").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
         case .chosen:
-            if state.choice?.viaTranslation == true {
+            if let line = state.kindLine {
+                Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary)
+            } else if state.choice?.viaTranslation == true {
                 Text("Picked to match the translation").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
             }
         }

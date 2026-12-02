@@ -33,6 +33,8 @@ package final class PhraseState {
     /// The model's own answers, kept so the reader can go back to them.
     private(set) var suggested: [Int: SenseChoice] = [:]
     @ObservationIgnored package var onLayoutChange: () -> Void = {}
+    /// Said under the translation when the text is not Mandarin (`TextKind.phraseLine`).
+    package var kindLine: String? { selection.origin.kind.phraseLine }
 
     /// The word's fixed line, if it has one (see `GrammarWords`).
     package func grammarEntry(_ token: PhraseToken) -> GrammarWord? {
@@ -173,10 +175,8 @@ package final class PhraseState {
             }
         }
         func reportMisses() {
-            for t in words where out[t.id] == nil {
-                onMiss(t.id, noFit.contains(t.id) ? "Dictionary order · none of the listed meanings fit this sentence"
-                                                  : "Dictionary order · couldn't tell which meaning fits here")
-            }
+            let status = StatusCenter.shared.fresh
+            for t in words where out[t.id] == nil { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : .noAnswer)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -347,7 +347,7 @@ package final class PhraseState {
         expanded = expanded == token.id ? nil : token.id
         defer { onLayoutChange() }
         guard expanded == token.id, !resolving, choices[token.id] == nil, !choosing.contains(token.id),
-              let list = senses[token.id], SenseChooser.canChoose else { return }
+              let list = senses[token.id], SenseChooser.canChoose, selection.origin.kind.picksMeanings else { return }
         // A cue's answer comes back from `choose` without a model call, as before. The position
         // rules aren't asked here (no `tokens`): `resolve` has applied them already.
         guard SenseChooser.settle(token.text, at: token.range, in: selection.passage, senses: list).startsPick else { return }
@@ -362,7 +362,7 @@ package final class PhraseState {
                     CardMotion.animate { choices[token.id] = choice }
                 }
             } catch {
-                failures[token.id] = "Dictionary order · couldn't tell which meaning fits here"
+                failures[token.id] = StatusCenter.shared.fresh.noPickStatus(.noAnswer)
             }
             choosing.remove(token.id)
             onLayoutChange()
@@ -427,12 +427,14 @@ package final class PhrasePrep {
         } else {
             translation = nil   // a stream that broke off mustn't stay up as the translation
             do { translation = try await Translator.translate(selection.text) }
-            catch { translationError = error.localizedDescription }
+            catch { translationError = StatusCenter.shared.fresh.noTranslationLine }   // never the error's own text
         }
         translationDone = true
         translationMs = Int(Date().timeIntervalSince(started) * 1000)
         onChange()
         guard !Task.isCancelled else { return }
+        // Japanese: the rows keep the dictionary's first meaning. There is none to pick.
+        guard selection.origin.kind.picksMeanings else { done = true; onChange(); return }
         _ = await PhraseState.resolve(tokens, in: selection.passage, dict: dict, translation: translation, onPick: { [weak self] id, choice in
             self?.picks[id] = choice
             self?.onChange()
