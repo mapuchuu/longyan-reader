@@ -372,11 +372,11 @@ extension AppStatus {
         case .noneFit: return "none of the listed meanings fit this sentence"
         case .notMandarin(let kind):
             return kind == .japanese ? "this looks like Japanese, read here as Chinese" : "this looks like Cantonese, and the pinyin is Mandarin"
-        case .noAnswer:
-            // A pick that failed for want of memory, or on a damaged file, says that.
+        case .noAnswer, .timedOut:
+            // A pick that failed for want of memory, or on a damaged file, says that, before
+            // that the wait ran out: low memory is the likelier reason a model is slow.
             if model == .lowMemory || model == .unloadable, let line = modelLine(for: "") { return line }
-            return "couldn't tell which meaning fits here"
-        case .timedOut: return "the reading model didn't answer"
+            return why == .timedOut ? "the reading model didn't answer" : "couldn't tell which meaning fits here"
         }
     }
 
