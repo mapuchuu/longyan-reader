@@ -53,8 +53,10 @@ package enum Segmenter {
     /// the phrase-card row it is part of (`Split.target`). It has no rules of its own, so a click
     /// and a phrase card never disagree.
     package static func word(at index: Int, in passage: [Character], dict: CEDict) -> WordInContext? {
-        guard passage.indices.contains(index), isCJK(passage[index]) else { return nil }
-        let chosen = split(passage, around: index..<(index + 1), dict: dict).target(at: index) ?? index..<(index + 1)
+        guard passage.indices.contains(index) else { return nil }
+        // A letter or digit opens a word only as part of one with Chinese in it: the U of U盘.
+        guard let chosen = split(passage, around: index..<(index + 1), dict: dict).target(at: index)
+                ?? (isCJK(passage[index]) ? index..<(index + 1) : nil) else { return nil }
         let word = String(passage[chosen])
         return WordInContext(word: word, passage: passage, wordRange: chosen, alternatives: alternatives(to: word, at: index, in: passage, dict: dict))
     }
@@ -62,6 +64,7 @@ package enum Segmenter {
     /// Up to four other dictionary words that cover `index`, longest first: a card lists them
     /// under "Other words here". They play no part in choosing the word.
     private static func alternatives(to word: String, at index: Int, in passage: [Character], dict: CEDict) -> [String] {
+        guard isCJK(passage[index]) else { return [] }
         var covering: [Range<Int>] = []
         let maxLen = min(dict.maxWordLength, 12)
         // Only all-Chinese words count: they lie inside the run of Chinese around `index`.
@@ -106,7 +109,8 @@ package struct PhraseToken: Identifiable, Sendable {
 //                   Mac, the tagger on Windows. Nothing above this layer asks which it is.
 //   L1  cover       every token becomes a piece; a token the dictionary lacks is split by
 //                   longest match, and Chinese the tokenizer left out is split again
-//   L2  repairs     `repairs`, in order: each takes the pieces and gives back pieces
+//   L2  repairs     `repairs`, in order: each takes the pieces and gives back pieces. The
+//                   lists they read are data (Resources/splitter-rules.tsv)
 //   L3  merge       neighbouring pieces that make a dictionary word of 3+ become one unit
 //
 // L1 to L3 are our rules and are the same on every platform.
@@ -171,6 +175,7 @@ package extension Segmenter {
 
     /// L2, in the order the rules run.
     private static let repairs: [@Sendable ([Cut], [Character], CEDict) -> [Cut]] = [
+        { joinMixed($0, in: $1, dict: $2) },
         { splitNumberFromTime($0, in: $1, dict: $2) },
         { resplitStraddled($0, in: $1, dict: $2) },
         { resplitAdverbs($0, in: $1, dict: $2) },
@@ -209,6 +214,38 @@ package extension Segmenter {
     /// that end in 得 are a verb and its particle, and the dictionary's entry for the pair means
     /// something else (去得 "can go", 要得 "fine", 见得 "to seem").
     private static let joinedWithDe: Set<String> = ["长得", "变得", "懒得", "害得"]
+
+    /// Letters and digits. The tokenizers cut a digit from a letter and both from Chinese
+    /// (3|D, U|盘, 卡拉|OK). A run of them that touches is one piece (3D, iPhone16), and such a
+    /// piece joins its neighbours when together they are one dictionary word: U盘, B站, 4S店,
+    /// 打call, 3D打印机. The longest word wins, and it starts and ends where pieces do.
+    private static func joinMixed(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        func chinese(_ r: Range<Int>) -> Bool { r.contains { isCJK(passage[$0]) } }
+        guard pieces.contains(where: { !chinese($0.range) }) else { return pieces }
+        var runs: [Cut] = []
+        for p in pieces {
+            if let last = runs.last, last.range.upperBound == p.range.lowerBound, !chinese(last.range), !chinese(p.range) {
+                runs[runs.count - 1] = Cut(range: last.range.lowerBound..<p.range.upperBound, by: .mixed)
+            } else {
+                runs.append(p)
+            }
+        }
+        var out: [Cut] = []
+        var i = 0
+        while i < runs.count {
+            var best = i
+            var j = i + 1
+            while j < runs.count, runs[j].range.lowerBound == runs[j - 1].range.upperBound,
+                  runs[j].range.upperBound - runs[i].range.lowerBound <= dict.maxWordLength {
+                let word = runs[i].range.lowerBound..<runs[j].range.upperBound
+                if chinese(word), (i...j).contains(where: { !chinese(runs[$0].range) }), dict.contains(String(passage[word])) { best = j }
+                j += 1
+            }
+            out.append(best == i ? runs[i] : Cut(range: runs[i].range.lowerBound..<runs[best].range.upperBound, by: .mixed))
+            i = best + 1
+        }
+        return out
+    }
 
     /// A number glued onto the first character of a time word: 十分|钟 → 十|分钟 (十分 is "very",
     /// 三分 "somewhat"), 四十分|钟 → 四十|分钟. And 分|钟 → 分钟, before anything else can take
@@ -491,6 +528,7 @@ package extension Segmenter {
 ///   numerals    characters that write a number
 ///   measures    measure words that are not joined to what follows them after a number
 ///   time        a time word that a number runs into (simplified)
+///   latin-word  a dictionary word written in letters that gets a phrase-card row (PUA)
 ///
 /// It also holds how common each word is (notes/frequency.txt, shipped as frequency.txt).
 ///
@@ -501,6 +539,7 @@ struct SplitterRules: Sendable {
     var numerals: Set<Character> = []
     var measures: Set<Character> = []
     var times: Set<String> = []
+    var latinWords: Set<String> = []
     /// How common a word is: its place in notes/frequency.txt, 0 the commonest. Only the best
     /// split of a token the dictionary lacks reads it.
     var rank: [String: Int] = [:]
@@ -540,6 +579,7 @@ struct SplitterRules: Sendable {
             case "numerals": rules.numerals.formUnion(f[1])
             case "measures": rules.measures.formUnion(f[1])
             case "time": rules.times.insert(f[1])
+            case "latin-word": rules.latinWords.insert(f[1])
             default: break
             }
         }

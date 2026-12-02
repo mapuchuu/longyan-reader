@@ -29,3 +29,17 @@ never-join	哈哈笑
 # 发生了一起事故 is 一 + 起 (the measure word), not 一起 "together". Apple's tokenizer cuts it
 # there; the tagger hands over 一起 joined, so on Windows this line changes nothing.
 never-join	一起
+#
+# latin-word: a dictionary word written in letters that gets a row on a phrase card. Only the
+# ones that mean in Chinese text what the dictionary says. Left out on purpose: word ("my"),
+# OS, IP, PA, MC, PO, PU, BM, cos, ins, Tony, and every single letter and number (A "to steal",
+# 88 "bye-bye", 110), which in most text are the English word, a name or a quantity.
+latin-word	PUA
+latin-word	PK
+latin-word	CP
+latin-word	MV
+latin-word	NG
+latin-word	ACG
+latin-word	TA
+latin-word	ky
+latin-word	3Q
