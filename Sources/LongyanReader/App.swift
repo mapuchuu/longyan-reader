@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
                 if app != NSRunningApplication.current { self?.lastOtherApp = app }
                 SelectionReader.prepare(app)
+                MainActor.assumeIsolated { SelectionReader.appCameForward(app) }   // its second passes are tried again
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     if app.isActive, !app.isTerminated { SelectionReader.prepare(app) }
                 }

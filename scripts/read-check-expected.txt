@@ -428,6 +428,19 @@ superseded: the user moved on before the second pass
 nothing selected
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | ax: no element at point
   steps: focused:emptySelection selectedOnly:emptySelection pointer:noElement cell:noElement | 12 calls | trigger -
+== retry: a drag that selects nothing, 1 of 2
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
+  steps: focused:emptySelection selectedOnly:emptySelection focused:emptySelection selectedOnly:emptySelection | 20 calls | trigger - | 2 tries
+== retry: a drag that selects nothing, 2 of 2
+nothing selected
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection
+  steps: focused:emptySelection selectedOnly:emptySelection focused:emptySelection selectedOnly:emptySelection | 20 calls | trigger - | 2 tries
+== retry: after them, a selection the app is slow to set: the eye still looks again
+selection: 他靠【关系】找到了工作。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: empty selection | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: 2 chars selected
+  steps: focused:emptySelection selectedOnly:emptySelection focused:found | 22 calls | trigger eye | 2 tries
 == budget: a text element 20 levels down
 selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
@@ -456,6 +469,11 @@ selection: 【关系】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | no second pass: twice it gave nothing more here
   steps: focused:noRange selectedOnly:found | 12 calls | trigger eye
+== retry: the app came forward again: a second pass again
+selection: 【关系】
+  2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context | second pass | focused AXTextArea in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
+  steps: focused:noRange selectedOnly:found focused:noRange selectedOnly:found | 24 calls | trigger eye | 2 tries
 == no window, so no focused element
 unreadable, no sign of text
   notes: no focused element in LongyanReader

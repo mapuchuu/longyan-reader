@@ -312,9 +312,10 @@ enum SelectionReader {
     /// app or nothing. The shortcut then goes on with the first; the eye gets `superseded`,
     /// since the selection it would sit by is one the user has left.
     ///
-    /// Where a second pass after the same misses has twice given nothing more (an app that
-    /// never gives the text around a range, Notes with no focused element), it isn't waited
-    /// for again while that app runs.
+    /// Where a second pass has twice given nothing more than the selected text alone (an app
+    /// that never gives the text around a range), it isn't waited for again in that app until
+    /// the app comes forward again or five minutes pass. A pass that found nothing teaches
+    /// nothing: a drag that selected nothing looks the same as a selection read too early.
     ///
     /// `moved`, `front` and `pass` are the read check's way in: it says itself whether the user
     /// acted and which app is in front, and makes its passes off the main thread.
@@ -326,8 +327,9 @@ enum SelectionReader {
         let app = q.app ?? front()
         let first = await pass(q)
         guard first.worthAnotherPass(for: q.trigger) else { return first }
-        let key = app.map { "\($0.processIdentifier) " + first.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ") }
-        if let key, (noBetter[key] ?? 0) >= 2 {
+        let key = first.richness == 1 ? app.map { "\($0.processIdentifier) " + first.steps.map { $0.source.rawValue + ":" + ($0.miss?.rawValue ?? "found") }.joined(separator: " ") } : nil
+        let seen = key.flatMap { noBetter[$0] }.flatMap { Date().timeIntervalSince($0.at) < noBetterKept ? $0.count : nil } ?? 0
+        if seen >= 2 {
             note("no second pass: twice it gave nothing more here")
             return first
         }
@@ -346,13 +348,20 @@ enum SelectionReader {
         trace = firstNotes + ["second pass"] + trace
         if let key {
             if noBetter.count > 100 { noBetter = [:] }
-            noBetter[key] = second.richness > first.richness ? nil : (noBetter[key] ?? 0) + 1
+            noBetter[key] = second.richness > first.richness ? nil : (seen + 1, Date())
         }
         return first.followed(by: second)
     }
 
-    /// Second passes that gave nothing more, by the app's process and the first pass's steps.
-    @MainActor private static var noBetter: [String: Int] = [:]
+    /// Second passes that gave nothing more than the selected text alone, by the app's process
+    /// and the first pass's steps: how many, and when the last was.
+    @MainActor private static var noBetter: [String: (count: Int, at: Date)] = [:]
+    static let noBetterKept: TimeInterval = 300
+    /// The app came forward: its second passes are tried again.
+    @MainActor static func appCameForward(_ app: NSRunningApplication) {
+        let prefix = "\(app.processIdentifier) "
+        noBetter = noBetter.filter { !$0.key.hasPrefix(prefix) }
+    }
 
     // MARK: The eye over a selection no source could read
 

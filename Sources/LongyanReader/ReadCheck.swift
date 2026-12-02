@@ -320,6 +320,15 @@ enum ReadCheck {
         if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.lateSelection.rawValue) {
             standIns[StandIn.Kind.lateSelection.rawValue]?.arm()
             await read("retry: nothing selected yet, by the shortcut: no second pass (it reads the word under the pointer)", from: e, trigger: .hotkey, retrying: true)
+            // Drags that select nothing (moving a window by its content, a scroll bar) are
+            // not "no better twice": the next slow selection still gets its second pass
+            // (review 30, N4).
+            for n in 1...2 {
+                standIns[StandIn.Kind.lateSelection.rawValue]?.arm(for: 1)
+                await read("retry: a drag that selects nothing, \(n) of 2", from: e, retrying: true)
+            }
+            standIns[StandIn.Kind.lateSelection.rawValue]?.arm()
+            await read("retry: after them, a selection the app is slow to set: the eye still looks again", from: e, retrying: true)
         }
 
         // The budget: a text element twenty levels down costs forty calls to reach. Nothing
@@ -341,6 +350,8 @@ enum ReadCheck {
         if let e = await find(kAXTextAreaRole, identifier: StandIn.Kind.rangeNoString.rawValue) {
             await read("retry: no better a second time in the same app", from: e, retrying: true)
             await read("retry: no better twice: one pass now", from: e, retrying: true)
+            SelectionReader.appCameForward(NSRunningApplication.current)
+            await read("retry: the app came forward again: a second pass again", from: e, retrying: true)
         } else { out.append("== retry: no rangeNoString element") }
 
         window.orderOut(nil)
@@ -507,10 +518,12 @@ private final class StandIn: NSView {
     let text = "他靠关系找到了工作。" as NSString
     /// Questions since `arm()`: the two kinds that fail once count them.
     private var asks = 0
-    func arm() { asks = 0; armed = Date() }
-    private var armed = Date.distantPast
+    /// `lateSelection`: nothing is selected for `seconds` from now (longer than both passes:
+    /// a drag that selected nothing).
+    func arm(for seconds: TimeInterval = 0.3) { asks = 0; armed = Date(); lateFor = seconds }
+    private var armed = Date.distantPast, lateFor: TimeInterval = 0.3
     /// `lateSelection`: the app hasn't set its selection yet.
-    private var early: Bool { kind == .lateSelection && Date().timeIntervalSince(armed) < 0.3 }
+    private var early: Bool { kind == .lateSelection && Date().timeIntervalSince(armed) < lateFor }
 
     init(kind: Kind, frame: NSRect) {
         self.kind = kind
