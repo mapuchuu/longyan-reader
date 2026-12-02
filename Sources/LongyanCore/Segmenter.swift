@@ -367,7 +367,7 @@ package extension Segmenter {
             if !piece.contains(where: { isCJK(passage[$0]) }) || dict.contains(String(passage[piece])) {
                 pieces.append(Cut(range: piece, by: .tokenizer))
             } else {
-                pieces += longestMatch(piece, in: passage, dict: dict)
+                pieces += bestSplit(piece, in: passage, dict: dict)
             }
         }
         // Only Chinese in a stretch it left out matters: spaces and punctuation it always skips.
@@ -402,6 +402,38 @@ package extension Segmenter {
         let a = max(0, count { $0 <= r.lowerBound } - 1)
         let b = count { $0 < r.upperBound }
         return a..<max(a, b)
+    }
+
+    /// A token the dictionary lacks, split into dictionary words: the split with the fewest lone
+    /// characters, then the fewest pieces, then the commonest words (小|姑娘, not 小姑|娘;
+    /// 这|时候, not 这时|候). Longest match unless another split is strictly better, and always
+    /// for a token with a number in it (第二十五).
+    private static func bestSplit(_ piece: Range<Int>, in passage: [Character], dict: CEDict) -> [Cut] {
+        let greedy = longestMatch(piece, in: passage, dict: dict)
+        let rules = SplitterRules.shared
+        guard !rules.rank.isEmpty, greedy.count > 1, piece.count <= 12, piece.allSatisfy({ isCJK(passage[$0]) }),
+              piece.filter({ rules.numerals.contains(passage[$0]) }).count < 2 else { return greedy }
+        func cost(_ r: Range<Int>) -> (Int, Int, Int) {
+            r.count == 1 ? (1, 1, 0) : (0, 1, rules.rank[dict.simplified(String(passage[r]))] ?? rules.unranked)
+        }
+        func total(_ parts: [Range<Int>]) -> (Int, Int, Int) {
+            parts.reduce((0, 0, 0)) { let c = cost($1); return ($0.0 + c.0, $0.1 + c.1, $0.2 + c.2) }
+        }
+        // best[n]: the cheapest split of the first n characters.
+        let base = piece.lowerBound
+        var best: [(cost: (Int, Int, Int), parts: [Range<Int>])?] = Array(repeating: nil, count: piece.count + 1)
+        best[0] = ((0, 0, 0), [])
+        for end in 1...piece.count {
+            for start in max(0, end - dict.maxWordLength)..<end {
+                guard let before = best[start] else { continue }
+                let r = (base + start)..<(base + end)
+                guard r.count == 1 || dict.contains(String(passage[r])) else { continue }
+                let c = cost(r), sum = (before.cost.0 + c.0, before.cost.1 + c.1, before.cost.2 + c.2)
+                if best[end] == nil || sum < best[end]!.cost { best[end] = (sum, before.parts + [r]) }
+            }
+        }
+        guard let found = best[piece.count], found.cost < total(greedy.map(\.range)) else { return greedy }
+        return found.parts.map { Cut(range: $0, by: .dictionary) }
     }
 
     private static func longestMatch(_ piece: Range<Int>, in passage: [Character], dict: CEDict) -> [Cut] {
@@ -460,6 +492,8 @@ package extension Segmenter {
 ///   measures    measure words that are not joined to what follows them after a number
 ///   time        a time word that a number runs into (simplified)
 ///
+/// It also holds how common each word is (notes/frequency.txt, shipped as frequency.txt).
+///
 /// Every line is there because it raised a row of `scripts/evals.sh --split` on Apple's
 /// tokenizer or the tagger and lowered none on either: check both before adding one.
 struct SplitterRules: Sendable {
@@ -467,6 +501,10 @@ struct SplitterRules: Sendable {
     var numerals: Set<Character> = []
     var measures: Set<Character> = []
     var times: Set<String> = []
+    /// How common a word is: its place in notes/frequency.txt, 0 the commonest. Only the best
+    /// split of a token the dictionary lacks reads it.
+    var rank: [String: Int] = [:]
+    let unranked = 30_000
 
     /// The app's copy, or Resources/ in the repo (and beside the Windows app). LONGYAN_SPLITTER_RULES
     /// names another file, for scoring a list with a line added or taken out.
@@ -474,7 +512,15 @@ struct SplitterRules: Sendable {
         let url = ProcessInfo.processInfo.environment["LONGYAN_SPLITTER_RULES"].map { URL(fileURLWithPath: $0) }
             ?? Bundle.main.url(forResource: "splitter-rules", withExtension: "tsv")
             ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/Resources/splitter-rules.tsv")
-        return parse((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+        var rules = parse((try? String(contentsOf: url, encoding: .utf8)) ?? "")
+        // The word list ships as frequency.txt beside the other data files; in the repo it is in notes/.
+        let here = FileManager.default.currentDirectoryPath
+        let lists = [Bundle.main.url(forResource: "frequency", withExtension: "txt"),
+                     URL(fileURLWithPath: here + "/Resources/frequency.txt"), URL(fileURLWithPath: here + "/notes/frequency.txt")]
+        if let text = lists.lazy.compactMap({ $0 }).compactMap({ try? String(contentsOf: $0, encoding: .utf8) }).first {
+            for line in text.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") { rules.rank[String(line)] = rules.rank.count }
+        }
+        return rules
     }()
 
     /// Whether pieces must not be joined into the word at `range`: it is a never-join word, and

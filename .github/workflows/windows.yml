@@ -133,6 +133,7 @@ jobs:
           cp LICENSE "$out/LICENSE.txt"
           mkdir -p "$out/Licenses"
           cp Resources/licenses/llama.cpp-LICENSE.txt "$out/Licenses/llama.cpp.txt"
+          cp Resources/licenses/jieba-LICENSE.txt "$out/Licenses/jieba.txt"
           cp Resources/licenses/WinSparkle-LICENSE.txt "$out/Licenses/WinSparkle.txt"
           { sed -n '/^#/p;/^[^#]/q' Resources/cedict_ts.u8; } > "$out/Licenses/CC-CEDICT.txt"
           du -sh "$out"
@@ -666,6 +667,7 @@ jobs:
           cp LICENSE "$out/LICENSE.txt"
           mkdir -p "$out/Licenses"
           cp Resources/licenses/llama.cpp-LICENSE.txt "$out/Licenses/llama.cpp.txt"
+          cp Resources/licenses/jieba-LICENSE.txt "$out/Licenses/jieba.txt"
           { sed -n '/^#/p;/^[^#]/q' Resources/cedict_ts.u8; } > "$out/Licenses/CC-CEDICT.txt"
           du -sh "$out"
       - name: CPU kernels shipped

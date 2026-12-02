@@ -26,3 +26,6 @@ never-join	才能	有的
 never-join	上都
 # 哈哈哈笑死 is not 哈 + 哈哈笑.
 never-join	哈哈笑
+# 发生了一起事故 is 一 + 起 (the measure word), not 一起 "together". Apple's tokenizer cuts it
+# there; the tagger hands over 一起 joined, so on Windows this line changes nothing.
+never-join	一起
