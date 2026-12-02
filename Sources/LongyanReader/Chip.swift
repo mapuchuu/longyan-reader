@@ -17,6 +17,20 @@ final class SelectionChip {
         set { UserDefaults.standard.set(newValue, forKey: "chipHiddenApps") }
     }
 
+    /// Apps (bundle identifiers) that have given Chinese text when copied from. In an app that
+    /// won't say what is selected and shows no text to Accessibility, that is the one sign
+    /// that a selection there may be text (`EyePolicy.offer`). Identifiers only, the newest 40.
+    private(set) var copyApps: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "eyeCopyApps") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "eyeCopyApps") }
+    }
+
+    /// Copying in `app` gave Chinese text (the eye's click or the shortcut).
+    func copyGaveChinese(in app: NSRunningApplication?) {
+        guard let id = app?.bundleIdentifier, id != Bundle.main.bundleIdentifier, !copyApps.contains(id) else { return }
+        copyApps = Array((copyApps + [id]).suffix(40))
+    }
+
     /// Called with the read that showed the eye: its selection when it could be read, none
     /// when the app hides it (then the click falls back to copying).
     var onClick: (ReadReport?, NSRect) -> Void = { _, _ in }
@@ -60,7 +74,8 @@ final class SelectionChip {
             guard AXIsProcessTrusted() else { return }
             // One pass, and a second a moment later when the first was too early or the app was busy.
             let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-            let read = await SelectionReader.readRetrying(ReadQuery(trigger: .eye, point: CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)))
+            let cgPoint = CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)
+            let read = await SelectionReader.readRetrying(ReadQuery(trigger: .eye, point: cgPoint))
             guard !read.superseded else { return }   // a press, key or scroll came before the second pass
             if let s = read.selection {
                 guard LookupPlan.worth(s) == nil else { return }
@@ -72,10 +87,15 @@ final class SelectionChip {
             } else if read.nothingSelected {
                 return
             } else {
-                // The app won't say what's selected; offer the chip and copy on click. Not
-                // where the drag picked files or rows (Finder), which ⌘C would copy instead.
-                // (3f: `EyePolicy.offer` decides, and no eye when no element was reached.)
-                guard read.unreadableMayBeText else { return }
+                // The app won't say what's selected: the eye is offered, to copy on its click,
+                // only on a sign of text (`EyePolicy.offer`): text or a web page under the
+                // pointer, or an app that has given Chinese by copying before. Not where the
+                // drag picked files or rows (Finder), nor over a map, a picture or a game: an
+                // eye there could only fail, and its click would send ⌘C. Nothing is loaded
+                // for one that is shown (`CardWork.eyeShown` with no selection).
+                let app = NSWorkspace.shared.frontmostApplication
+                let copied = app?.bundleIdentifier.map(self.copyApps.contains) ?? false
+                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: copied) else { return }
                 self.show(at: upPoint, selectionBounds: nil, read: read)
             }
         }

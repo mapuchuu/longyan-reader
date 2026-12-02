@@ -734,12 +734,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return
             }
             // Else whatever copying finds.
+            let front = NSWorkspace.shared.frontmostApplication
             let copied = await SelectionReader.readByCopying(query, after: read)
             if let s = copied.selection, LookupPlan.worth(s) != .noChinese {
+                chip.copyGaveChinese(in: front)
                 show(s, near: Self.mouseBox)
             } else {
                 Trace.unread(copied.steps, tries: copied.tries, readMs: copied.readMs)
-                hint(Self.nothingToRead, near: Self.mouseBox)
+                // ⌘C isn't copy there (a game, a virtual machine), so it wasn't sent: say the
+                // app can't be read, not "highlight Chinese text".
+                let refused = copied.steps.last?.miss == .copyUnsafe
+                if refused { StatusFeed.couldNotRead(front) }
+                hint(refused ? AppStatus(reading: .unreadableApp(front?.localizedName ?? "")).sentence ?? Self.nothingToRead : Self.nothingToRead, near: Self.mouseBox)
                 Log.write(["event": "miss", "trace": SelectionReader.trace + TextCapture.trace,
                            "frontApp": NSWorkspace.shared.frontmostApplication?.localizedName ?? ""])
             }
@@ -769,8 +775,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func chipClicked(_ read: ReadReport?, chipFrame: NSRect) async {
         Trace.begin(.eye)
         var read = read
+        let front = NSWorkspace.shared.frontmostApplication
         if read?.selection == nil { read = await SelectionReader.readByCopying(ReadQuery(trigger: .eye), after: read) }
         let selection = read?.selection
+        if let s = selection, s.origin.source == .clipboard, LookupPlan.worth(s) != .noChinese { chip.copyGaveChinese(in: front) }
         guard let s = selection, LookupPlan.worth(s) != .noChinese else {
             if selection == nil { StatusFeed.couldNotRead(NSWorkspace.shared.frontmostApplication) }
             if let read { Trace.unread(read.steps, tries: read.tries, readMs: read.readMs) }
