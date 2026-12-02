@@ -92,6 +92,10 @@ package enum TextNormalizerCheck {
         expect("【漢字かんじ】", "漢字かんじ", "kana is not pinyin")
         expect("【你nǐ】好hǎo", "你", passage: "你好", "a selection that ends in pinyin ends at its character")
         expect("你【nǐ】好hǎo", "", passage: "你好", "a selection of only the pinyin is empty")
+        expect("【你好nǐhǎo，我们wǒmen今天jīntiān去qù公园gōngyuán散步sànbù。】", "你好，我们今天去公园散步", passage: "你好，我们今天去公园散步。",
+               "pinyin after each word, a word of two syllables too (report 26, F2)")
+        expect("今天jīntiān我们wǒmen去qù【公园】gōngyuán", "公园", passage: "今天我们去公园", "and the word selected in it")
+        expect("【我wǒ的de朋友péngyou】", "我的朋友", passage: "我的朋友", "a word with a toneless syllable")
         expect("【我Wǒ是shì学xué生shēng】", "我是学生", passage: "我是学生", "a capital that starts the ruby goes with the rest")
         // Names and places written in pinyin are content, not ruby (review 23, finding 2).
         for line in ["他叫Lǐ Míng，她叫Wáng Fāng。", "我们在Chóngqìng吃了火锅，然后去Chéngdū。", "我的老师是Zhāng老师，他教我们Hànyǔ。",

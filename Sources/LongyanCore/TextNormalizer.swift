@@ -283,14 +283,14 @@ package enum TextNormalizer {
     private static let opening: Set<Character> = ["(", "（"], closing: Set<Character> = [")", "）"]
 
     /// Pages and books for beginners put pinyin over the characters, and apps read it as text
-    /// after each one (你nǐ好hǎo), so no word is found. Ruby is one syllable per character: a
-    /// run of words with one tone mark each, no more words than the characters right before
-    /// it, goes when the text has two or more such runs: one alone may be a word someone wrote.
-    /// A name or place written in pinyin (Lǐ Míng, Chóngqìng, Hànyǔ) is content, not ruby:
-    /// it says what no character beside it does, so a word of two syllables, and a capital
-    /// that starts more than one word, stay, and a run with a capital counts only in text
-    /// with two runs in small letters. In text that has ruby, a syllable written without
-    /// a mark (的de) goes too. Pinyin in brackets right after a character, 字(zì), always goes.
+    /// after each one (你nǐ好hǎo), or after each word (你好nǐhǎo), so no word is found. Ruby is
+    /// the reading of the characters it follows: a run of toned words whose syllables (toneless
+    /// ones too) are no more than the characters right before it goes, when the text has two
+    /// or more such runs: one alone may be a word someone wrote. A name or place written in
+    /// pinyin (Lǐ Míng, Chóngqìng, Hànyǔ) is content, not ruby: a capital that starts more than
+    /// one word stays, and a run with a capital counts only in text with two runs in small
+    /// letters. In text that has ruby, a syllable written without a mark (的de) goes too.
+    /// Pinyin in brackets right after a character, 字(zì), always goes.
     static func dropRuby(_ text: [Kept]) -> [Kept] {
         guard text.contains(where: { isToneLetter($0.c) }) else { return text }
         func at(_ i: Int) -> Character? { text.indices.contains(i) ? text[i].c : nil }
@@ -308,17 +308,31 @@ package enum TextNormalizer {
             }
             return (j, marks > 0, marks)
         }
+        /// Syllables in the word at `i..<end`: its groups of vowels (y and w are initials; an
+        /// apostrophe starts a syllable, as in Xī'ān), so jīntiān is two and wǒmen two.
+        func syllables(_ i: Int, _ end: Int) -> Int {
+            var count = 0, inVowels = false
+            for j in i..<end {
+                guard let c = at(j) else { break }
+                let vowel = toneLetters.contains(c) || "aeiouüAEIOUÜ".contains(c)
+                if vowel, !inVowels { count += 1 }
+                inVowels = vowel
+            }
+            return count
+        }
         /// Pinyin words one space apart, from `i`: where the run ends, or nil when this is not
         /// pinyin. Each word has a tone mark; in brackets (`loose`) one of them is enough.
-        /// Bare (not `loose`), each word is one syllable, and there are no more of them than
-        /// the characters right before the run: the run is their reading, nothing more.
+        /// Bare (not `loose`), no word has more marks than syllables, and the run's syllables
+        /// are no more than the characters right before it: the run is their reading.
         func run(_ i: Int, loose: Bool = false) -> Int? {
-            var end = i, toned = false, words = 0, capitals = 0
+            var end = i, toned = false, words = 0, capitals = 0, sounds = 0
             while true {
                 let w = word(end)
                 guard w.end > end, w.toned || loose else { return nil }
                 if !loose {
-                    guard w.marks == 1 else { return nil }
+                    let n = syllables(end, w.end)
+                    guard w.marks <= n else { return nil }
+                    sounds += n
                     if at(end)?.isUppercase == true { capitals += 1 }
                 }
                 words += 1
@@ -334,7 +348,7 @@ package enum TextNormalizer {
                 if capitals > 0, words > 1 { return nil }
                 var characters = 0, j = i - 1
                 while chinese(j) { characters += 1; j -= 1 }
-                if words > characters { return nil }
+                if sounds > characters { return nil }
             }
             return toned ? end : nil
         }
