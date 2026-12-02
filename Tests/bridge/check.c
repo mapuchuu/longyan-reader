@@ -3,7 +3,8 @@
 // the Windows build's own run of the same lookups is compared with (scripts/bridge-check.sh,
 // windows/BridgeCheck). Usage: check RESOURCES LOOKUPS [MODEL]
 // A fourth column opens that row after the card goes quiet (-2: Show All; -100 - N: picks a
-// word card's meaning N). CHECK_FIRST=1
+// word card's meaning N). A fifth column is how the text was read, as ly_lookup2's origin
+// ({"source":"clipboard"}); without one it was read from the focused element. CHECK_FIRST=1
 // prints each lookup's first card instead: the card as it opens, before the model answers.
 #include <dispatch/dispatch.h>
 #include <stdint.h>
@@ -12,13 +13,13 @@
 #include <string.h>
 
 void ly_start(const char *resources, const char *model, void (*cb)(const char *));
-int64_t ly_lookup(const char *passage, int32_t start, int32_t end);
+int64_t ly_lookup2(const char *passage, int32_t start, int32_t end, const char *origin);
 void ly_toggle_row(int64_t id, int32_t token);
 void ly_toggle_all(int64_t id, int32_t token);
 void ly_pick(int64_t id, int32_t token, int32_t sense);
 
 #define MAX 256
-static char *passages[MAX];
+static char *passages[MAX], *origins[MAX];
 static int starts[MAX], ends[MAX], expands[MAX], count, expanded;
 static int64_t ids[MAX];
 static char *last[MAX];
@@ -50,7 +51,7 @@ static void quiet(void *ctx) {
 }
 
 static void lookups(void *ctx) {
-    for (int i = 0; i < count; i++) ids[i] = ly_lookup(passages[i], starts[i], ends[i]);
+    for (int i = 0; i < count; i++) ids[i] = ly_lookup2(passages[i], starts[i], ends[i], origins[i]);
     dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), NULL, quiet);
 }
 
@@ -75,8 +76,9 @@ int main(int argc, char **argv) {
         char *a = strchr(line, '\t'); if (!a) continue; *a++ = 0;
         char *b = strchr(a, '\t'); if (!b) continue; *b++ = 0;
         char *c = strchr(b, '\t'); if (c) *c++ = 0;
+        char *d = c ? strchr(c, '\t') : NULL; if (d) { *d++ = 0; d[strcspn(d, "\r\n")] = 0; }
         passages[count] = strdup(line); starts[count] = atoi(a); ends[count] = atoi(b);
-        expands[count] = c ? atoi(c) : -1; count++;
+        expands[count] = c ? atoi(c) : -1; origins[count] = d ? strdup(d) : NULL; count++;
     }
     fclose(f);
     first = getenv("CHECK_FIRST") != NULL;

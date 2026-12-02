@@ -102,7 +102,7 @@ static class PointReader
         if (index + ch.Length > passage.Length || passage.Substring(index, ch.Length) != ch) { passage = ch; index = 0; }
         if (!SelectionReader.HasChinese(new Selected(passage, index, index + ch.Length, null))) return new Read(null, "not Chinese");
         // Start == End: the core looks up the word at Start.
-        return new Read(new Selected(passage, index, index, null), "text");
+        return new Read(new Selected(passage, index, index, null, Source: "pointer", Trigger: "pointer"), "text");
     }
 
     /// A spreadsheet cell gives its text but not where each character is: the whole cell is
@@ -116,7 +116,7 @@ static class PointReader
         foreach (var t in new[] { value, info.Name })
         {
             if (string.IsNullOrEmpty(t)) continue;
-            var s = new Selected(t, 0, t.Length, bounds);
+            var s = new Selected(t, 0, t.Length, bounds, Source: "cell", Trigger: "pointer");
             if (SelectionReader.HasChinese(s)) return new Read(s, "cell");
         }
         return new Read(null, "cell without Chinese");

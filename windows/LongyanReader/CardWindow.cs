@@ -441,7 +441,7 @@ sealed partial class CardWindow : Window, ICardActions
 
     void Open(Selected s)
     {
-        cardID = Core.Shared.Lookup(s.Passage, s.Start, s.End, Update, ShowHint);
+        cardID = Core.Shared.Lookup(s.Passage, s.Start, s.End, s.Origin, Update, ShowHint);
     }
 
     void ShowHint(string message)
