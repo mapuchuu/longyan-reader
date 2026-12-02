@@ -109,6 +109,19 @@ package final class EmbeddedModel: @unchecked Sendable {
         let c = call()
         callLock.withLock { calls.append(c) }
     }
+    /// How the requests asked of the model ended, since the process began: for the checks that
+    /// count work (--card-work). `skipped` were cancelled before the model read anything,
+    /// `stopped` part way.
+    package struct JobCounts: Sendable { package var asked = 0, answered = 0, skipped = 0, stopped = 0, failed = 0, loads = 0 }
+    private static var _jobCounts = JobCounts()
+    package static var jobCounts: JobCounts { callLock.withLock { _jobCounts } }
+    private static func count(_ change: (inout JobCounts) -> Void) { callLock.withLock { change(&_jobCounts) } }
+    /// Counts how a request ended, from the error it ended with (nil: it answered).
+    private static func countEnd(_ error: Error?, read: Bool) {
+        count { n in
+            if error == nil { n.answered += 1 } else if error is CancellationError { if read { n.stopped += 1 } else { n.skipped += 1 } } else { n.failed += 1 }
+        }
+    }
     /// What the latest `read` started from, and how long it spent saving states. Set on the queue.
     private var lastReuse = Call.Reuse.none
     private var lastSaveMs = 0.0
@@ -326,6 +339,7 @@ package final class EmbeddedModel: @unchecked Sendable {
             #endif
         }
         model = m; ctx = c; vocab = llama_model_get_vocab(m)
+        Self.count { $0.loads += 1 }
         // ggml frees its Metal device at exit and asserts nothing still uses it, so the context
         // and model must go first. Exit handlers run newest first, and ggml registers its own
         // when the device is first used (during the load above), so ours is registered after.
@@ -411,18 +425,23 @@ package final class EmbeddedModel: @unchecked Sendable {
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
             Trace.modelCall()
+            Self.count { $0.asked += 1 }
             queued()
             queue.async {
                 self.started()
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
                     try self.loadIfNeeded()
+                    reading = true
                     try self.generate(prompt: Self.render(messages), maxTokens: maxTokens ?? 512, grammar: grammar,
                                       banned: self.wordTokens(banned), endsAt: endsAt, stop: stop) { continuation.yield($0) }
                     self.noteUse()
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }
@@ -634,13 +653,16 @@ package final class EmbeddedModel: @unchecked Sendable {
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
             Trace.modelCall()
+            Self.count { $0.asked += 1 }
             queued()
             queue.async {
                 self.started()
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
                     try self.loadIfNeeded()
+                    reading = true
                     let started = Date()
                     let digits = (0...9).map { self.tokenize(String($0)) }
                     guard digits.allSatisfy({ $0.count == 1 }), let first = steps.first else { throw Self.error("digits aren't single tokens") }
@@ -667,8 +689,10 @@ package final class EmbeddedModel: @unchecked Sendable {
                             tokens.count, tokens.count - keep, promptMs, steps.count, Date().timeIntervalSince(started) * 1000).utf8))
                     }
                     self.noteUse()
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }

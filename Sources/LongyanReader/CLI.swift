@@ -631,6 +631,9 @@ enum CLI {
             try await EdgeHarness.run(args[2], timings: args.count >= 4 && args[3] == "ms")
         case "--eval":
             try await eval(dict: try CEDict.load())
+        case "--card-work" where args.count >= 3:
+            // --card-work FILE: a script of eyes and clicks against CardWork, counting the model's requests.
+            try await CardWorkCheck.run(args[2])
         case "--bench" where args.count >= 3:
             // --bench FILE: runs a file of lookups and counts each model request (Bench.swift).
             try await Bench.run(args)

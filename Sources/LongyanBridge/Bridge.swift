@@ -31,10 +31,6 @@ public typealias LyCallback = @convention(c) (UnsafePointer<CChar>) -> Void
 @MainActor var cards: [Int64: Card] = [:]   // also read by BridgeAnki.swift
 /// Each word card's sense picks. One can be shared with a card opened after it ("part of").
 @MainActor private var cardPicks: [Int64: [Task<SenseChoice, Error>]] = [:]
-/// Work started by `ly_prepare`, before the reader clicks. A word card's "part of" pick is
-/// kept in wordPrep too, so opening that word doesn't ask again.
-@MainActor private var wordPrep: (key: String, task: Task<SenseChoice, Error>)?
-@MainActor private var phrasePrep: PhrasePrep?
 private let idLock = NSLock()
 nonisolated(unsafe) private var lastID: Int64 = 0
 private func newID() -> Int64 { idLock.withLock { lastID += 1; return lastID } }
@@ -65,6 +61,7 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
     let modelPath = model.map { String(cString: $0) }
     onMain {
         callback = cb
+        CardWork.shared.habits = .bridge
         LocalModel.ollamaAllowed = false
         // The core reads its data files from Resources/ under the working directory when it
         // isn't in an app bundle.
@@ -194,26 +191,7 @@ public func ly_prepare2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: 
     let text = String(cString: passage), origin = origin.map { String(cString: $0) }
     onMain {
         guard let dict, start != end else { return }
-        let selection: Selection
-        switch LookupPlan.make(readSelection(text, start, end, origin), dict: dict) {
-        case .refused: return
-        case .phrase(let s): selection = s
-        case .word(let context, _):
-            let key = wordKey(context)
-            let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose,
-                  SenseChooser.settle(context.word, at: context.wordRange, in: context.passage, senses: senses).startsPick else { return }
-            release(wordPrep?.task)
-            phrasePrep?.cancel()
-            phrasePrep = nil
-            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
-            return
-        }
-        if phrasePrep?.matches(selection) == true { return }
-        release(wordPrep?.task)
-        wordPrep = nil
-        phrasePrep?.cancel()
-        phrasePrep = PhrasePrep(selection, dict: dict)
+        CardWork.shared.eyeShown(readSelection(text, start, end, origin), dict: dict)
     }
 }
 
@@ -268,12 +246,7 @@ private func readOrigin(_ json: String?) -> ReadOrigin {
 /// Work an open card is using carries on.
 @_cdecl("ly_cancel_prepare")
 public func ly_cancel_prepare() {
-    onMain {
-        release(wordPrep?.task)
-        wordPrep = nil
-        phrasePrep?.cancel()
-        phrasePrep = nil
-    }
+    onMain { CardWork.shared.eyeGone() }
 }
 
 /// The reader picks a meaning: `token` is the phrase row's id, or -1 on a word card.
@@ -349,7 +322,7 @@ public func ly_close(_ id: Int64) {
         let picks = cardPicks.removeValue(forKey: id) ?? []
         fixtures.remove(id)
         switch cards.removeValue(forKey: id) {
-        case .word(_, _, let tasks)?: tasks.forEach { $0.cancel() }; picks.forEach(release)
+        case .word(_, _, let tasks)?: tasks.forEach { $0.cancel() }; picks.forEach(CardWork.shared.release)
         case .phrase(_, let prep, let task)?: prep?.cancel(); task?.cancel()
         case nil: break
         }
@@ -385,34 +358,15 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 
 // MARK: Cards
 
-private func wordKey(_ context: WordInContext) -> String {
-    "\(context.wordRange)|\(String(context.passage))"
-}
-
-/// Stops a pick no open card is using.
-@MainActor private func release(_ task: Task<SenseChoice, Error>?) {
-    guard let task, !cardPicks.values.contains(where: { $0.contains(task) }) else { return }
-    task.cancel()
-    if wordPrep?.task == task { wordPrep = nil }
-}
-
 @MainActor private func openWord(_ id: Int64, _ context: WordInContext, origin: ReadOrigin) {
     guard let dict else { return }
     let opening = LookupState.opening(context, dict: dict, origin: origin)
     let state = opening.state
     var tasks: [Task<Void, Never>] = []
-    // Usually started when the text was selected (see `ly_prepare`); otherwise start now.
-    let key = wordKey(context)
-    let prepared = wordPrep.flatMap { $0.key == key ? $0.task : nil }
-    let old = wordPrep?.task
-    wordPrep = nil
-    if prepared == nil { release(old) }
-    phrasePrep?.cancel()
-    phrasePrep = nil
     var picks: [Task<SenseChoice, Error>] = []
     if opening.modelReady {
-        let senses = state.senses
-        let pick = prepared ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
+        // Usually started when the text was selected (see `ly_prepare`); otherwise it starts now.
+        let pick = CardWork.shared.claimWord(context, senses: state.senses)
         picks.append(pick)
         tasks.append(Task { @MainActor in
             do {
@@ -425,7 +379,7 @@ private func wordKey(_ context: WordInContext) -> String {
             }
         })
     } else {
-        release(prepared)
+        CardWork.shared.claimNothing(context)
     }
     if let partPick = opening.partPick {
         let first = tasks.first
@@ -435,9 +389,7 @@ private func wordKey(_ context: WordInContext) -> String {
             // Kept as the word's prepared answer, so opening the word doesn't ask again.
             let pick = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
             cardPicks[id, default: []].append(pick)
-            let old = wordPrep?.task
-            wordPrep = (wordKey(partPick.context), pick)
-            release(old)
+            CardWork.shared.keepForLater(partPick.context, pick)
             guard let c = try? await pick.value, !Task.isCancelled else { return }
             state.receivePartOf(c, senses: partPick.senses)
         })
@@ -450,12 +402,8 @@ private func wordKey(_ context: WordInContext) -> String {
 
 @MainActor private func openPhrase(_ id: Int64, _ selection: Selection) {
     guard let dict else { return }
-    release(wordPrep?.task)
-    wordPrep = nil
-    // Usually started when the text was selected (see `ly_prepare`); otherwise start now.
-    let prep = phrasePrep.flatMap { $0.matches(selection) ? $0 : nil } ?? PhrasePrep(selection, dict: dict)
-    if phrasePrep !== prep { phrasePrep?.cancel() }
-    phrasePrep = nil
+    // Usually started when the text was selected (see `ly_prepare`); otherwise it starts now.
+    let prep = CardWork.shared.claimPhrase(selection, dict: dict)
     let state = PhraseState(selection: selection, dict: dict)
     state.resolving = !prep.done
     state.follow(prep)
