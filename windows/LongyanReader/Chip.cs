@@ -191,6 +191,7 @@ static class Chip
     {
         var steps = System.Diagnostics.Stopwatch.StartNew();
         Hide();
+        Bridge.ly_count(Bridge.Utf8(selection != null ? "eyeShown" : "eyeShownUnreadable"));
         Bridge.ly_warm_up();
         var warmMs = steps.ElapsedMilliseconds;
         var w = Take(app);
@@ -229,6 +230,7 @@ static class Chip
         var w = shown;
         shown = null;
         if (w == null) return;
+        Bridge.ly_count(Bridge.Utf8("eyeHidden"));
         if (w.Prepared) Core.Shared.CancelPrepare();
         w.Leave();
     }
@@ -239,6 +241,7 @@ static class Chip
         shown = null;
         w.Leave();
         Core.Log("{\"event\":\"eye-click\"}");
+        Bridge.ly_count(Bridge.Utf8("eyeClicked"));
         Open(w.Selection);
     }
 

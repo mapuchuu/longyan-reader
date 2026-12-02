@@ -152,19 +152,22 @@ public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: In
     let text = String(cString: passage)
     let id = newID()
     onMain {
-        @MainActor func hint(_ message: String) { send(["event": "hint", "id": id, "message": message]) }
+        Trace.begin()
+        @MainActor func hint(_ message: String) { Trace.hint(message); send(["event": "hint", "id": id, "message": message]) }
         guard let dict else {
             hint(startFailure == nil ? "Dictionary still loading…" : "The dictionary didn't load. Exit Longyan Reader and open it again.")
             return
         }
         if start == end {
             let at = characterRange(text, Int(start), Int(start) + 1).lowerBound
+            Trace.reading(pointerIn: text.count)
             guard let context = Segmenter.word(at: at, in: Array(text), dict: dict) else { hint("No Chinese text in the selection"); return }
             openWord(id, context, alone: false)
             return
         }
         let range = characterRange(text, Int(start), Int(end))
         var selection = Selection(passage: Array(text), range: range, bounds: nil, source: .accessibility, appName: nil).trimmed()
+        Trace.reading(selection)
         guard !selection.range.isEmpty, selection.hasChinese else { hint("No Chinese text in the selection"); return }
         guard selection.range.count <= 400 else { hint("That's a lot of text: select a sentence or two"); return }
         selection = selection.wholeWords(dict: dict)
@@ -281,6 +284,7 @@ public func ly_open_part_of(_ id: Int64) -> Int64 {
             return
         }
         guard case .word(_, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
+        Trace.begin(.partOf)
         openWord(new, whole, alone: false)
     }
     return new
@@ -388,6 +392,7 @@ private func wordKey(_ context: WordInContext) -> String {
     }
     cards[id] = .word(state, whole: opening.whole, tasks: tasks)
     cardPicks[id] = picks
+    Trace.opened(state)
     observe(id) { wordCard(state) }
 }
 
@@ -402,6 +407,7 @@ private func wordKey(_ context: WordInContext) -> String {
     let state = PhraseState(selection: selection, dict: dict)
     state.resolving = !prep.done
     state.follow(prep)
+    Trace.opened(state, prep)
     let task = Task { @MainActor in await prep.finished() }
     cards[id] = .phrase(state, prep, task: task)
     observe(id) { phraseCard(state) }

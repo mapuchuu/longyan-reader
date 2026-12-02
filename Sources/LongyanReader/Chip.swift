@@ -84,6 +84,7 @@ final class SelectionChip {
     /// just above and right of where the mouse was released.
     private func show(at point: NSPoint, selectionBounds: CGRect?, selection: Selection?) {
         hide()
+        Trace.eyeShown(readable: selection != nil)
         pending = selection
         shownIn = NSWorkspace.shared.frontmostApplication
         LocalModel.warmUp()
@@ -132,6 +133,7 @@ final class SelectionChip {
         let inset = (Self.size - Self.target) / 2
         let frame = panel?.frame.insetBy(dx: inset, dy: inset) ?? .zero
         let selection = pending
+        Trace.eyeClicked()
         hide()
         onClick(selection, frame)
     }
@@ -165,6 +167,7 @@ final class SelectionChip {
 
     func hide() {
         hideWork?.cancel()
+        Trace.eyeHidden()
         if let old = panel {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.1

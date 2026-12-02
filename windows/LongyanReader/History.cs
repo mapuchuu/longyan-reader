@@ -62,6 +62,8 @@ static class History
     {
         opening = selected;
         try { openingApp = ForegroundApp.Get() is { } app ? ForegroundApp.NameOf(app.Path) : null; } catch { openingApp = null; }
+        // The trace: the program's name (msedge), and not even that with history off.
+        try { Bridge.ly_trace_app(Bridge.Utf8(IsOn && ForegroundApp.Get() is { } front ? front.Process : "")); } catch { }
     }
 
     /// CardWindow.Update: a card's contents, now and on every change.
@@ -264,6 +266,7 @@ static class History
             try { File.Delete(FilePath); } catch (Exception e) { Diagnostics.Write("history: couldn't clear: " + e.GetType().Name); }
         }
         seen.Clear();
+        Bridge.ly_trace_clear();
         Changed?.Invoke();
     }
 

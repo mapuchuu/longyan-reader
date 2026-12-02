@@ -214,7 +214,13 @@ static class Program
         core.Failed += message => Application.Current.Dispatcher.BeginInvoke(() => MessageBox.Show(
             "Longyan Reader couldn't load its dictionary, so it can't show cards (" + message + ").\n\n" +
             Reinstall + " If that doesn't help, use Report a problem in the icon's menu.", "Longyan Reader", MessageBoxButton.OK, MessageBoxImage.Error));
-        try { Gpu.Apply(lastRunEndedBadly); core.Start(); }
+        try
+        {
+            Gpu.Apply(lastRunEndedBadly);
+            core.Start();
+            // The trace's two files go beside History, not in logs, which people attach to reports.
+            Bridge.ly_trace_start(Bridge.Utf8(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(History.Directory)!, "Trace")));
+        }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
             Diagnostics.Write("couldn't start the core: " + Diagnostics.Describe(e));

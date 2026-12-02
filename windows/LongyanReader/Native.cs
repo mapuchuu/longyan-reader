@@ -44,6 +44,15 @@ static class Bridge
     public static extern int ly_gpu_test(byte[] resources, byte[] model, byte[] backend, byte[] output);
     [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
     public static extern void ly_use_gpu(byte[]? backend, int layers);
+    // The trace: a local count of lookups and of the eye, never the text (BridgeTrace.swift).
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_trace_start(byte[] folder);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_trace_app(byte[] exe);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_count(byte[] name);
+    [DllImport(Dll, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void ly_trace_clear();
 
     /// NUL-terminated UTF-8, as the bridge reads strings.
     public static byte[] Utf8(string s)

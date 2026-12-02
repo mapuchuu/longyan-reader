@@ -364,6 +364,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         AsyncThrowingStream { continuation in
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
+            Trace.modelCall()
             queued()
             queue.async {
                 self.started()
@@ -574,6 +575,7 @@ package final class EmbeddedModel: @unchecked Sendable {
         AsyncThrowingStream { continuation in
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
+            Trace.modelCall()
             queued()
             queue.async {
                 self.started()
