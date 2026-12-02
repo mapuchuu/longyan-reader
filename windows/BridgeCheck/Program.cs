@@ -64,6 +64,9 @@ static class Program
             if (asked && (DateTime.Now - quietSince).TotalSeconds > 3) break;
             if ((DateTime.Now - started).TotalMinutes > 5) { Console.Error.WriteLine("timed out"); return 1; }
         }
+        // First the names an origin's sources and misses go by, from the app's own list
+        // (Native.cs): the Mac's check prints the core's there (ly_read_names).
+        Console.WriteLine(ReadNames.Json);
         for (var i = 0; i < lookups.Count; i++) Console.WriteLine(last.TryGetValue(i, out var j) ? j : "{\"missing\":true}");
         return queued == null ? 0 : SignalCheck(queued);
     }

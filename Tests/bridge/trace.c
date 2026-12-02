@@ -1,7 +1,8 @@
 // Drives the bridge as the Windows app does, with the trace on, and exits once the cards go
 // quiet: the trace's two files are then in FOLDER to read. An eye is shown and clicked before
 // each lookup with a selection; a lookup with start equal to end is the shortcut on a pointed
-// word. Usage: trace RESOURCES LOOKUPS FOLDER [MODEL]   (LOOKUPS as scripts/bridge-check.txt)
+// word. Usage: trace RESOURCES LOOKUPS FOLDER [MODEL]   (LOOKUPS as scripts/bridge-check.txt;
+// a fifth column is the origin, as ly_lookup2 takes it, with its steps, tries and readMs)
 #include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,13 +10,13 @@
 #include <string.h>
 
 void ly_start(const char *resources, const char *model, void (*cb)(const char *));
-int64_t ly_lookup(const char *passage, int32_t start, int32_t end);
+int64_t ly_lookup2(const char *passage, int32_t start, int32_t end, const char *origin);
 void ly_trace_start(const char *folder);
 void ly_trace_app(const char *exe);
 void ly_count(const char *name);
 
 #define MAX 64
-static char *passages[MAX];
+static char *passages[MAX], *origins[MAX];
 static int starts[MAX], ends[MAX], count, next;
 static int64_t events, seen;
 static const char *folder;
@@ -33,7 +34,7 @@ static void one(void *ctx) {
         ly_count(i % 3 == 2 ? "eyeShownUnreadable" : "eyeShown");
         ly_count("eyeClicked");
     }
-    ly_lookup(passages[i], starts[i], ends[i]);
+    ly_lookup2(passages[i], starts[i], ends[i], origins[i]);
     later(1, quiet);
 }
 
@@ -63,7 +64,10 @@ int main(int argc, char **argv) {
         if (line[0] == '#' || line[0] == '\n') continue;
         char *a = strchr(line, '\t'); if (!a) continue; *a++ = 0;
         char *b = strchr(a, '\t'); if (!b) continue; *b++ = 0;
-        passages[count] = strdup(line); starts[count] = atoi(a); ends[count] = atoi(b); count++;
+        char *c = strchr(b, '\t'); if (c) *c++ = 0;
+        char *d = c ? strchr(c, '\t') : NULL; if (d) { *d++ = 0; d[strcspn(d, "\r\n")] = 0; }
+        passages[count] = strdup(line); starts[count] = atoi(a); ends[count] = atoi(b);
+        origins[count] = d ? strdup(d) : NULL; count++;
     }
     folder = argv[3];
     ly_start(argv[1], argc > 4 ? argv[4] : NULL, callback);

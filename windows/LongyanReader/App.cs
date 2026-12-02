@@ -252,10 +252,10 @@ static class Program
 
     /// The eye: the selection read when it appeared, else copy it now (the eye never took the
     /// focus, so the app with the selection still has it).
-    static async System.Threading.Tasks.Task EyeClicked(Selected? selected)
+    static async System.Threading.Tasks.Task EyeClicked(Selected? selected, string steps)
     {
         if (!Core.Shared.IsReady) { CardWindow.Hint("Dictionary still loading…"); return; }
-        selected ??= await SelectionReader.ReadByCopying();
+        selected ??= await SelectionReader.ReadByCopying(steps);
         if (selected == null) { CardWindow.Hint("No Chinese text in the selection"); return; }
         Present(selected);
     }
@@ -276,22 +276,27 @@ static class Program
         Core.Log("{\"event\":\"shortcut\"}");
         Bridge.ly_warm_up();
         var warm = clock.Elapsed.TotalMilliseconds;
-        var probed = await SelectionReader.ProbeAsync();
+        var probed = await SelectionReader.ProbeAsync(at: PointReader.Cursor());
         var selected = probed.Selection;
         var read = clock.Elapsed.TotalMilliseconds;
         var how = "automation";
+        // Every source asked, for the origin of what is looked up (the core's trace).
+        var steps = probed.Steps;
         // Nothing readable with Chinese in it is selected: the word under the pointer.
         if (selected == null || !SelectionReader.HasChinese(selected))
         {
+            // A selection with no Chinese is a source that passed, as on the Mac.
+            steps = steps.Replace(":found", ":" + ReadMiss.NotText);
             var pointed = await PointReader.ReadAsync();
+            steps += " " + PointReader.Steps;
             // Where the character is in the passage, a number; never the text.
             Core.Log($"{{\"event\":\"point\",\"found\":\"{PointReader.Found}\",\"at\":{pointed?.Start ?? -1}}}");
-            if (pointed != null) { how = "point"; selected = pointed; }
+            if (pointed != null) { how = "point"; selected = pointed with { Steps = steps }; }
         }
         var point = clock.Elapsed.TotalMilliseconds;
         // Ctrl+C interrupts the program in a terminal (and isn't copy in Emacs or Vim).
         if (selected == null && ForegroundApp.Get() is not { CopyWorks: true }) { CardWindow.Hint("Can't read the selection in this app"); return; }
-        if (selected == null) { how = "copy"; selected = await SelectionReader.ReadByCopying(); }
+        if (selected == null) { how = "copy"; selected = await SelectionReader.ReadByCopying(steps); }
         var done = clock.Elapsed.TotalMilliseconds;
         // Timings only: the selected text never goes in the log.
         Core.Log(FormattableString.Invariant($"{{\"event\":\"selection\",\"how\":\"{(selected == null ? "none" : how)}\",\"warm\":{warm:F1},\"automation\":{read - warm:F1},\"point\":{point - read:F1},\"copy\":{done - point:F1},\"probe\":\"{probed.Found}\",\"why\":\"{probed.Why ?? ""}\",\"length\":{(probed.Selection is Selected p ? SelectionReader.Length(p) : -1)}}}"));

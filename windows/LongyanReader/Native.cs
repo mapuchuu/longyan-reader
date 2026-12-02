@@ -85,3 +85,35 @@ static class Bridge
     [DllImport("dispatch.dll", CallingConvention = CallingConvention.Cdecl)]
     public static extern void _dispatch_main_queue_callback_4CF(IntPtr msg);
 }
+
+/// How text was read, in the names the core's ReadOrigin goes by (Sources/LongyanCore/Reading.swift).
+/// They travel in an origin's JSON (Selected.Origin), where a name the core doesn't know is
+/// dropped without a word: so the bridge check prints `ReadNames.Json` beside the core's own
+/// list (ly_read_names), and the two can't drift.
+static class ReadSource
+{
+    public const string Focused = "focused", Pointed = "pointed", Window = "window", Climb = "climb", Pdf = "pdf",
+        SelectedOnly = "selectedOnly", Pointer = "pointer", Cell = "cell", Service = "service", Clipboard = "clipboard";
+    public static readonly string[] All = { Focused, Pointed, Window, Climb, Pdf, SelectedOnly, Pointer, Cell, Service, Clipboard };
+}
+
+/// Why a source passed (the core's ReadMiss).
+static class ReadMiss
+{
+    public const string NotTrusted = "notTrusted", NoFocus = "noFocus", NoElement = "noElement", NotText = "notText",
+        Password = "password", Terminal = "terminal", NoSelection = "noSelection", EmptySelection = "emptySelection",
+        NoRange = "noRange", RangeOutside = "rangeOutside", NoDocument = "noDocument", NotFound = "notFound",
+        NoTree = "noTree", Timeout = "timeout", Busy = "busy", NotNear = "notNear", OffScreen = "offScreen",
+        CopyUnsafe = "copyUnsafe", CopiedNothing = "copiedNothing", CopiedNotText = "copiedNotText", NotWanted = "notWanted";
+    public static readonly string[] All =
+    {
+        NotTrusted, NoFocus, NoElement, NotText, Password, Terminal, NoSelection, EmptySelection, NoRange, RangeOutside, NoDocument, NotFound,
+        NoTree, Timeout, Busy, NotNear, OffScreen, CopyUnsafe, CopiedNothing, CopiedNotText, NotWanted,
+    };
+}
+
+static class ReadNames
+{
+    /// As ly_read_names gives the core's: {"misses":[…],"sources":[…]}.
+    public static string Json => "{\"misses\":[\"" + string.Join("\",\"", ReadMiss.All) + "\"],\"sources\":[\"" + string.Join("\",\"", ReadSource.All) + "\"]}";
+}

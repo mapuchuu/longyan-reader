@@ -6,6 +6,7 @@
 // word card's meaning N). A fifth column is how the text was read, as ly_lookup2's origin
 // ({"source":"clipboard"}); without one it was read from the focused element. CHECK_FIRST=1
 // prints each lookup's first card instead: the card as it opens, before the model answers.
+// The first line out is the names of an origin's sources and misses (ly_read_names).
 #include <dispatch/dispatch.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,6 +18,7 @@ int64_t ly_lookup2(const char *passage, int32_t start, int32_t end, const char *
 void ly_toggle_row(int64_t id, int32_t token);
 void ly_toggle_all(int64_t id, int32_t token);
 void ly_pick(int64_t id, int32_t token, int32_t sense);
+void ly_read_names(void (*cb)(const char *));
 
 #define MAX 256
 static char *passages[MAX], *origins[MAX];
@@ -34,6 +36,8 @@ static int indexOf(const char *json) {
     return -1;
 }
 
+static void names(const char *json) { printf("%s\n", json); }
+
 static void quiet(void *ctx) {
     // Done once two seconds pass with no event; then the rows to open (a fourth column), and
     // the same wait again.
@@ -46,6 +50,9 @@ static void quiet(void *ctx) {
             else if (expands[i] <= -100) { ly_pick(ids[i], -1, -100 - expands[i]); any = 1; }
         if (any) { dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), NULL, quiet); return; }
     }
+    // First the names an origin's sources and misses go by, which the Windows check prints
+    // from its own list (windows/LongyanReader/Native.cs, ReadNames).
+    ly_read_names(names);
     for (int i = 0; i < count; i++) printf("%s\n", last[i] ? last[i] : "{\"missing\":true}");
     exit(0);
 }

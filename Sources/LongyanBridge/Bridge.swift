@@ -236,12 +236,35 @@ private func readSelection(_ text: String, _ start: Int32, _ end: Int32, _ origi
 /// The origin an app sent, as JSON. A key left out, or a value this build doesn't know, is
 /// read as: the eye; text from the focused element; the context that source gives (the
 /// selection only when copied). So an app can say only what it knows.
+/// "steps" is every source the app asked, in order, as the trace writes them: "source:miss",
+/// or "source:found" for the one that gave the text, with spaces between (or as an array).
+/// Left out, it is the one source that found the text.
 private func readOrigin(_ json: String?) -> ReadOrigin {
     let sent = json.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
     func name<T: RawRepresentable>(_ key: String) -> T? where T.RawValue == String { (sent[key] as? String).flatMap(T.init(rawValue:)) }
     let source: ReadOrigin.Source = name("source") ?? .focused
+    let words = sent["steps"] as? [String] ?? (sent["steps"] as? String)?.split(separator: " ").map(String.init) ?? []
+    let steps = words.compactMap { word -> ReadStep? in
+        let parts = word.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let source = ReadOrigin.Source(rawValue: parts[0]) else { return nil }
+        if parts[1] == "found" { return ReadStep(source: source, miss: nil) }
+        return ReadMiss(rawValue: parts[1]).map { ReadStep(source: source, miss: $0) }
+    }
     return ReadOrigin(trigger: name("trigger") ?? .eye, source: source, context: name("context") ?? ReadOrigin.usualContext(of: source),
-                      tries: sent["tries"] as? Int ?? 1, readMs: sent["readMs"] as? Int ?? 0, app: sent["app"] as? String)
+                      steps: steps.isEmpty ? nil : steps, tries: sent["tries"] as? Int ?? 1, readMs: sent["readMs"] as? Int ?? 0, app: sent["app"] as? String)
+}
+
+/// The names an origin's sources and misses go by (ReadOrigin.Source, ReadMiss), in order, as
+/// JSON: {"misses":[…],"sources":[…]}, handed to `cb` before this returns. The bridge check
+/// prints it, and the Windows app's check prints its own list (ReadNames, Native.cs), so the
+/// two can't drift: a name the core doesn't know is dropped from an origin without a word.
+/// Reads no shared state: any thread, before ly_start too.
+@_cdecl("ly_read_names")
+public func ly_read_names(_ cb: LyCallback) {
+    let names = ["misses": ReadMiss.allCases.map(\.rawValue), "sources": ReadOrigin.Source.allCases.map(\.rawValue)]
+    guard let data = try? JSONSerialization.data(withJSONObject: names, options: [.sortedKeys]),
+          let text = String(data: data, encoding: .utf8) else { return }
+    text.withCString { cb($0) }
 }
 
 /// The selection button went away without a click: the work ly_prepare started stops half a
