@@ -12,6 +12,9 @@ package final class PhraseState {
     package let senses: [Int: [Sense]]
     /// Each word's everyday sense, shown when nothing else picks one.
     private let everyday: [Int: Int]
+    /// Each row's fixed line (`GrammarWords.entry`), worked out once: rows ask for it on every render,
+    /// and for 的 and 了 it reads the dictionary and the split.
+    private let grammarEntries: [Int: GrammarWord]
     /// Rows line up with the translation once it's whole: aligning on every streamed word
     /// re-read the whole translation per word and could flip a row's meaning mid-stream.
     package var translation: String? { didSet { if !streaming { alignToTranslation() } } }
@@ -42,12 +45,7 @@ package final class PhraseState {
     package var kindLine: String? { selection.origin.kind.phraseLine }
 
     /// The word's fixed line, if it has one (see `GrammarWords`).
-    package func grammarEntry(_ token: PhraseToken) -> GrammarWord? {
-        guard !(senses[token.id] ?? []).isEmpty,
-              let entry = GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound) else { return nil }
-        // Japanese or Cantonese text: a Chinese surname reading would be a guess.
-        return entry.isName && !selection.origin.kind.picksMeanings ? nil : entry
-    }
+    package func grammarEntry(_ token: PhraseToken) -> GrammarWord? { grammarEntries[token.id] }
 
     /// The same, while the row still shows that line: picking a definition replaces it.
     package func grammar(_ token: PhraseToken) -> GrammarWord? {
@@ -105,6 +103,14 @@ package final class PhraseState {
         }
         self.senses = senses
         self.everyday = everyday
+        var entries: [Int: GrammarWord] = [:]
+        for t in tokens where !(senses[t.id] ?? []).isEmpty {
+            guard let entry = GrammarWords.entry(t.text, in: selection.passage, at: t.range.lowerBound, dict: dict) else { continue }
+            // Japanese or Cantonese text: a Chinese surname reading would be a guess.
+            if entry.isName && !selection.origin.kind.picksMeanings { continue }
+            entries[t.id] = entry
+        }
+        grammarEntries = entries
     }
 
     /// Takes the senses chosen up front; the reader's own picks stay.
@@ -195,6 +201,12 @@ package final class PhraseState {
         for t in tokens {
             switch SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
             case .rule(let choice):
+                guard wanted(t) else { break }
+                out[t.id] = choice
+                onPick(t.id, choice)
+            // One meaning the model would see, among rare ones (第): the row takes it, so matching the
+            // translation can't pick a rare one ("third place" is not 第's "grades … were placed").
+            case .only(let choice) where dict.senses(for: t.text).count > 1:
                 guard wanted(t) else { break }
                 out[t.id] = choice
                 onPick(t.id, choice)
@@ -333,6 +345,26 @@ package final class PhraseState {
         "還", "總", "卻", "必須", "總是", "還是", "應該", "終究", "遲早", "勢必", "這", "這個", "那個", "這些", "咱們", "別人",
     ]
 
+    /// Words after 得 that start a description: 跑得很快, 累得不行, 好得不得了.
+    nonisolated static let describingAfterDe: Set<String> = [
+        "很", "太", "非常", "不", "真", "特别", "这么", "那么", "更", "挺", "十分", "极", "有点", "比较", "最", "多",
+        "不行", "不错", "不得了", "要命", "要死", "這麼", "那麼", "特別", "有點", "比較",
+    ]
+
+    /// Whether 得 at `i` sits between a verb or describing word and a description: the word before
+    /// it reads first as a verb or adjective, and the word after it is in `describingAfterDe` or an
+    /// adjective. Parts of speech come from the dictionary's glosses (`PartOfSpeech.resolved`), the
+    /// same on the Mac and Windows.
+    nonisolated static func particleDe(at i: Int, in tokens: [PhraseToken]) -> Bool {
+        guard i > 0, i + 1 < tokens.count, tokens[i - 1].range.upperBound == tokens[i].range.lowerBound,
+              tokens[i + 1].range.lowerBound == tokens[i].range.upperBound, let dict = CEDict.current else { return false }
+        func part(_ word: String) -> PartOfSpeech? {
+            dict.senses(for: word).prefix(3).lazy.compactMap { PartOfSpeech.resolved($0.gloss) }.first
+        }
+        let before = part(tokens[i - 1].text), after = tokens[i + 1].text
+        return (before == .verb || before == .adjective) && (describingAfterDe.contains(after) || part(after) == .adjective)
+    }
+
     /// The sense of a grammar word, when its position gives it away.
     nonisolated static func grammarSense(_ t: PhraseToken, tokens: [PhraseToken], passage: [Character], senses: [Sense]) -> Int? {
         func index(_ prefix: String) -> Int? { senses.firstIndex { $0.gloss.hasPrefix(prefix) } }
@@ -354,9 +386,10 @@ package final class PhraseState {
         case "万" where before.map(numerals.contains) ?? false, "萬" where before.map(numerals.contains) ?? false:
             return index("ten thousand")
         case "地": return index("structural particle")
-        // 跑得快, 说得很好. Not after an adverb or a subject the pronoun list misses, where it is děi
-        // "have to": 我还得等, 就得当即验货, 这得花多少钱. Those are left to the model.
-        case "得" where afterVerb && !atEnd && passage[t.range.upperBound] != "了" && !deiBefore.contains(previous!):
+        // 跑得快, 说得很好: only between a verb or describing word and a description. Anything else
+        // (老师得去开会, 明天得早起, 我还得等, 他得了奖) is left to the model, which reads děi and dé.
+        case "得" where afterVerb && !atEnd && passage[t.range.upperBound] != "了" && !deiBefore.contains(previous!)
+                         && particleDe(at: i, in: tokens):
             return index("structural particle")
         case "过" where afterVerb, "過" where afterVerb: return index("(experienced action marker)")
         case "着" where afterVerb: return index("aspect particle")
@@ -532,8 +565,11 @@ package final class PhrasePrep {
         if picksMeanings {
             for k in first {
                 let t = tokens[k]
-                if case .rule(let choice) = SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
-                    picks[t.id] = choice
+                let senses = dict.senses(for: t.text)
+                switch SenseChooser.settle(t.text, at: t.range, in: passage, senses: senses, tokens: tokens) {
+                case .rule(let choice): picks[t.id] = choice
+                case .only(let choice) where senses.count > 1: picks[t.id] = choice   // 第: as `resolve` does
+                default: break
                 }
             }
         }

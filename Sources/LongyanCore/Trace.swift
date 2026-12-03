@@ -322,13 +322,13 @@ package enum Trace {
             case _ where state.senses.isEmpty: line.pick = TraceLine.Pick.none; line.noPick = .notInDictionary
             case _ where state.grammar != nil && !state.userPicked: line.pick = .rule
             case .choosing: line.pick = TraceLine.Pick.none; line.noPick = .unsettled
-            case .chosen where state.senses.count == 1: line.pick = .one   // nothing to choose; no model ran
+            case .chosen where state.senses.forModel.count == 1: line.pick = .one   // nothing to choose; no model ran
             case .chosen:
                 line.pick = state.suggested == nil ? .reader : state.suggested?.viaTranslation == true ? .translation : .model
             case .failed: line.pick = TraceLine.Pick.none; line.noPick = .failed
             case .dictionaryOnly:
                 if asked { line.pick = TraceLine.Pick.none; line.noPick = .noFit }
-                else if state.senses.count == 1 { line.pick = .one }
+                else if state.senses.forModel.count == 1 { line.pick = .one }
                 else { line.pick = TraceLine.Pick.none; line.noPick = line.context == .block ? .noModel : .wordOnly }
             }
             if let n = state.shownNote { line.note = n.tag == StoredNote.usageTag ? .usage : .sense }

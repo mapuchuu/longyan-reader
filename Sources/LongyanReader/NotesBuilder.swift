@@ -525,10 +525,11 @@ enum NotesBuilder {
             let n = card(text, "就", gloss)
             return want.map { !starts(n, $0) } ?? usage(n)
         }.map(\.0)
-        // 得 in a phrase row: settled as the particle (de) with no model call only after a verb or
-        // adjective; after an adverb or a subject it is děi "have to" and the model picks; 得了 / 得到
-        // is dé and never the particle. What a row shows: "de" settled, "model", or "word" when 得
-        // is part of a longer word (来得及, 得到).
+        // 得 in a phrase row: settled as the particle (de) with no model call only between a verb or
+        // describing word and a description (`PhraseState.particleDe`); everything else goes to the
+        // model: děi "have to" (老师得去开会, 我还得等) and dé (得了奖). A de sentence may go to the model
+        // too: that costs a call, not a wrong card. What a row shows: "de" settled, "model", or "word"
+        // when 得 is part of a longer word (来得及, 得到, 不得不). Includes an independent reviewer's 54.
         func deRow(_ text: String) -> String {
             let chars = Array(text)
             let row = PhraseState(selection: Selection(passage: chars, range: 0..<chars.count, bounds: nil, source: .focused, appName: nil), dict: dict)
@@ -541,13 +542,23 @@ enum NotesBuilder {
         }
         let dei = ["要不你先走吧我还得等一会儿", "货到了就得当即验货", "你也得去", "我们都得参加", "明天又得上班", "他明天才得走",
                    "人总得吃饭", "你必须得来", "这件事可得小心", "你一定得来", "这得花多少钱", "大家得早点来", "你还得再写一遍",
-                   "那得看情况", "咱们得走了", "您得等一下"]
+                   "那得看情况", "咱们得走了", "您得等一下",
+                   "老师得去开会", "学生得交作业", "你们得走了", "我们还是得去", "看来得重新做", "可能得等很久", "明天得早起",
+                   "今天晚上得加班", "这件事得慢慢来", "我不得不走", "你非得去不可", "大家都得来", "我只好得去", "钱还得快",
+                   "他真得很好", "这次可得好好干", "妈妈得做饭", "公司得裁员", "病人得多休息", "你得先吃饭", "我们得赶紧走",
+                   "孩子得上学", "这个得改一改", "谁得负责", "你自己得想办法", "他得等三天", "我们俩得谈谈", "王老师得出差",
+                   "今年得努力", "现在得走", "早上得跑步", "他们得赔钱", "这得多少钱", "我恐怕得走了", "下次得注意",
+                   "这事儿得问他", "那就得看你了", "真得好好想想"]
         let de = ["他跑得快", "她说得很好", "他长得高", "我听得懂", "最近忙得很", "今天累得不行", "他写得不错", "雨下得很大",
-                  "你做得对", "他笑得很开心", "孩子们玩得很高兴", "她唱得真好听"]
-        let notDe = ["他得了第一名", "他得到了奖", "我们来得及", "她得了感冒"]
+                  "你做得对", "他笑得很开心", "孩子们玩得很高兴", "她唱得真好听",
+                  "他跑得更快", "他高兴得跳起来", "这本书写得真好", "他说得也对", "他起得早", "他来得太晚", "做得好",
+                  "看得见", "病得很重"]
+        let notDe = ["他得了第一名", "他得到了奖", "我们来得及", "她得了感冒", "他先得了第一名", "他就得了一个奖", "她才得知消息",
+                     "便得了", "还得了"]
         let deiWrong = dei.filter { deRow($0) == "de" }.map { "\($0) (\(deRow($0)))" }
-        let deWrong = de.filter { !["de", "word"].contains(deRow($0)) }.map { "\($0) (\(deRow($0)))" }
+        let deWrong = de.filter { deRow($0).hasPrefix("rule") }.map { "\($0) (\(deRow($0)))" }
         let notDeWrong = notDe.filter { deRow($0) == "de" }
+        let deByRule = de.filter { deRow($0) == "de" }.count
         // 的 and 了: the fixed line (de, le, liǎo) unless the character sits in a dictionary word that
         // reads it otherwise; then the card settles on that reading's meaning, or the model picks among
         // that reading's meanings. "-" is no fixed line.
@@ -567,12 +578,19 @@ enum NotesBuilder {
             ("为【了】孩子。", "le5"), ("好【的】，没问题。", "de5"), ("他得【了】感冒。", "le5"), ("下雨【了】。", "le5"),
         ]
         let fixedWrong = fixedCases.filter { fixed($0.0) != $0.1 }.map { "\($0.0) \(fixed($0.0))" }
+        // Before any pick (model reading, none, timed out), 了 in 了解 reads liǎo in the header and in Listen.
+        let liaoUnpicked = { () -> (String, String) in
+            let chars = Array("我很了解他。")
+            let o = LookupState.opening(Segmenter.context(for: 2..<3, in: chars), dict: dict, origin: ReadOrigin(source: .focused, context: .block))
+            return (o.state.headerPinyin, o.state.speech.text)
+        }()
         let cases: [(Bool, String)] = [
             (jiuFails.isEmpty, "就 shows the right one of its two notes (failed: \(jiuFails.joined(separator: " ")))"),
-            (deiWrong.isEmpty, "得 after an adverb or subject is left to the model (settled as de: \(deiWrong.joined(separator: " ")))"),
-            (deWrong.isEmpty, "得 after a verb is settled as de (not: \(deWrong.joined(separator: " ")))"),
-            (notDeWrong.isEmpty, "得了 and 得到 are never settled as de (were: \(notDeWrong.joined(separator: " ")))"),
+            (deiWrong.isEmpty, "得 as děi is left to the model (settled as de: \(deiWrong.joined(separator: " ")))"),
+            (deWrong.isEmpty && deByRule >= 8, "得 after a verb is settled as de or left to the model, and most settle (\(deByRule) of \(de.count); other rule: \(deWrong.joined(separator: " ")))"),
+            (notDeWrong.isEmpty, "得 as dé is never settled as de (were: \(notDeWrong.joined(separator: " ")))"),
             (fixedWrong.isEmpty, "的 and 了 keep their fixed line except inside a word that reads them otherwise (wrong: \(fixedWrong.joined(separator: " ")))"),
+            (liaoUnpicked == ("liao3", "了解"), "了 in 了解 with nothing picked reads liǎo and Listen says 了解 (got \(liaoUnpicked))"),
             (UsageNotes.followsTime(Array("他六点就"), at: 3) && !UsageNotes.followsTime(Array("这个就"), at: 2)
                 && !UsageNotes.followsTime(Array("马上就"), at: 2) && !UsageNotes.followsTime(Array("就"), at: 0),
              "followsTime: 六点 yes; 这个, 马上 and nothing before no"),
