@@ -12,6 +12,9 @@ package final class PhraseState {
     package let senses: [Int: [Sense]]
     /// Each word's everyday sense, shown when nothing else picks one.
     private let everyday: [Int: Int]
+    /// Each row's fixed line (`GrammarWords.entry`), worked out once: rows ask for it on every render,
+    /// and for 的 and 了 it reads the dictionary and the split.
+    private let grammarEntries: [Int: GrammarWord]
     /// Rows line up with the translation once it's whole: aligning on every streamed word
     /// re-read the whole translation per word and could flip a row's meaning mid-stream.
     package var translation: String? { didSet { if !streaming { alignToTranslation() } } }
@@ -42,12 +45,7 @@ package final class PhraseState {
     package var kindLine: String? { selection.origin.kind.phraseLine }
 
     /// The word's fixed line, if it has one (see `GrammarWords`).
-    package func grammarEntry(_ token: PhraseToken) -> GrammarWord? {
-        guard !(senses[token.id] ?? []).isEmpty,
-              let entry = GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound) else { return nil }
-        // Japanese or Cantonese text: a Chinese surname reading would be a guess.
-        return entry.isName && !selection.origin.kind.picksMeanings ? nil : entry
-    }
+    package func grammarEntry(_ token: PhraseToken) -> GrammarWord? { grammarEntries[token.id] }
 
     /// The same, while the row still shows that line: picking a definition replaces it.
     package func grammar(_ token: PhraseToken) -> GrammarWord? {
@@ -105,6 +103,14 @@ package final class PhraseState {
         }
         self.senses = senses
         self.everyday = everyday
+        var entries: [Int: GrammarWord] = [:]
+        for t in tokens where !(senses[t.id] ?? []).isEmpty {
+            guard let entry = GrammarWords.entry(t.text, in: selection.passage, at: t.range.lowerBound, dict: dict) else { continue }
+            // Japanese or Cantonese text: a Chinese surname reading would be a guess.
+            if entry.isName && !selection.origin.kind.picksMeanings { continue }
+            entries[t.id] = entry
+        }
+        grammarEntries = entries
     }
 
     /// Takes the senses chosen up front; the reader's own picks stay.
