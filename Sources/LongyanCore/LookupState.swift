@@ -111,7 +111,10 @@ package extension LookupState {
     /// The note the card shows: the chosen sense's note, else a usage note (none while nothing is chosen
     /// unless it can't turn out wrong).
     var shownNote: StoredNote? {
-        CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses)
+        let note = CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses)
+        // Japanese or Cantonese text: the Mandarin usage of the same characters would mislead.
+        if note?.tag == StoredNote.usageTag, !textKind.picksMeanings { return nil }
+        return note
     }
 
     /// What Add to Anki adds: the card as it stands, with the meaning the reader sees.

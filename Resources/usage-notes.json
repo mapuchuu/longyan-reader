@@ -87,7 +87,7 @@
     "word": "要",
     "pinyin": "yao4",
     "only": ["to want", "need to", "about to"],
-    "note": "Want, need or about to, by context: 我要咖啡, \"I'd like coffee\"; 要下雨了, \"it's about to rain\". 不要 is \"don't\", not \"don't need\"."
+    "note": "Want, need or about to, by context: 我要咖啡, \"I'd like coffee\"; 要下雨了, \"it's about to rain\". 不要 is \"don't\" or \"don't want\", not \"don't need\"."
   },
   {
     "word": "想",
@@ -122,7 +122,7 @@
     "word": "呢",
     "pinyin": "ne5",
     "only": ["used in questions", "still holds"],
-    "note": "Returns a question: 我很好，你呢？ \"I'm fine, and you?\" After a verb it shows something going on: 他睡觉呢, \"he's sleeping\"."
+    "note": "Turns the question back: 我很好，你呢？ \"I'm fine, and you?\" After a verb it shows something going on: 他睡觉呢, \"he's sleeping\"."
   },
   {
     "word": "啊",
@@ -186,7 +186,7 @@
   {
     "word": "到",
     "pinyin": "dao4",
-    "only": ["to reach", "verb complement"],
+    "only": ["verb complement"],
     "note": "After a verb, shows it succeeded or reached somewhere: 找到了, \"found it\"; 没听到, \"didn't hear it\"; 走到学校, \"walk to school\"."
   },
   {
@@ -255,7 +255,7 @@
   {
     "word": "没",
     "pinyin": "mei2",
-    "note": "\"Didn't\" or \"haven't\": 我没去, \"I didn't go\". Also the only way to say \"don't have\": 没有钱, \"have no money\". 了 is dropped after 没."
+    "note": "\"Didn't\" or \"haven't\": 我没去, \"I didn't go\". Also the only way to say \"don't have\": 没有钱, \"have no money\". 了 usually goes: 我没去, not 我没去了."
   },
   {
     "word": "见面",
@@ -276,7 +276,7 @@
     "word": "生气",
     "pinyin": "sheng1 qi4",
     "only": ["to get angry"],
-    "note": "The person goes in the middle: 生他的气, \"angry with him\". 别生气 is \"don't be angry\"."
+    "note": "The person can go in the middle: 生他的气, \"angry with him\". 别生气 is \"don't be angry\"."
   },
   {
     "word": "睡觉",
@@ -293,7 +293,7 @@
     "word": "一点",
     "pinyin": "yi1 dian3",
     "only": ["a bit"],
-    "note": "\"A little\", after the word it measures: 快一点, \"a bit faster\"; 喝一点水, \"drink a little water\". \"A bit too\", before the word, is 有点."
+    "note": "\"A little\", after a describing word or verb: 快一点, \"a bit faster\"; 喝一点水, \"drink a little water\". \"A bit too\", before the word, is 有点."
   },
   {
     "word": "觉得",
@@ -358,7 +358,7 @@
     "word": "比",
     "pinyin": "bi3",
     "only": ["than {noun}"],
-    "note": "A 比 B, then the quality: 他比我高, \"he's taller than me\". No 很 here; use 一点 or 多了: 高一点, \"a bit taller\"."
+    "note": "A 比 B, then the quality: 他比我高, \"he's taller than me\". No 很 before the quality; use 一点 or 多了: 高一点, \"a bit taller\"."
   },
   {
     "word": "让",
@@ -370,7 +370,7 @@
     "word": "对",
     "pinyin": "dui4",
     "only": ["towards; at", "to treat"],
-    "note": "\"To\" or \"towards\" a person: 他对我很好, \"he's good to me\"; 对身体不好, \"bad for the health\"."
+    "note": "\"To\" or \"towards\" a person: 他对我很好, \"he's good to me\"; 对身体不好, \"bad for your health\"."
   },
   {
     "word": "从",
@@ -387,7 +387,7 @@
   {
     "word": "吗",
     "pinyin": "ma5",
-    "note": "Turns a statement into a yes-or-no question: 你好吗？ \"How are you?\" Not used with question words or 还是."
+    "note": "Turns a statement into a yes-or-no question: 你好吗？ \"How are you?\" Not added to a question already asked with 谁, 什么 or 还是."
   },
   {
     "word": "嘛",
@@ -398,7 +398,7 @@
   {
     "word": "的话",
     "pinyin": "de5 hua4",
-    "note": "Closes an \"if\" clause, with or without 如果: 你去的话，我也去, \"if you go, I'll go too\"."
+    "note": "Ends the \"if\" part of a sentence, with or without 如果: 你去的话，我也去, \"if you go, I'll go too\"."
   },
   {
     "word": "位",
@@ -432,7 +432,7 @@
     "word": "多",
     "pinyin": "duo1",
     "only": ["after a numeral", "how (to what extent)"],
-    "note": "Before a describing word, asks \"how\": 多大？ \"How old?\"; 多远？ \"How far?\" After a number, \"more than\": 十多个, \"ten or so\"."
+    "note": "Before a describing word, asks \"how\": 多大？ \"How old?\"; 多远？ \"How far?\" After a number, \"more than\": 十多个, \"over ten\"."
   },
   {
     "word": "怎么",
