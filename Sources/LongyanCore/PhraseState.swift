@@ -354,8 +354,9 @@ package final class PhraseState {
 
     /// What the words around 得 say about the particle de ("links a verb to how it is done"). True
     /// when a verb or describing word comes before it and a description after (跑得很快); false
-    /// when they rule it out: a pronoun, adverb or subject before it (我得走了, 就得当即验货), or
-    /// neither a verb before nor a description after (明天得早起); nil when they disagree. Parts of
+    /// only when the word before it rules it out: a pronoun, adverb or subject (我得走了,
+    /// 就得当即验货, 老师得去开会); nil otherwise: a gloss doesn't always show a verb (病得起不来床: 病 is listed
+    /// as "illness"), and a selection that starts at 得 has no word before it. Parts of
     /// speech come from the glosses (`PartOfSpeech.resolved`), the same on the Mac and Windows.
     /// The phrase rule settles de only on true; a model's de is turned into děi only on false.
     nonisolated static func deEvidence(before: String?, after: String?) -> Bool? {
@@ -366,7 +367,14 @@ package final class PhraseState {
         }
         let acts = before.map { [.verb, .adjective].contains(part($0)) } ?? false
         let describes = after.map { describingAfterDe.contains($0) || part($0) == .adjective } ?? false
-        return acts && describes ? true : !acts && !describes ? false : nil
+        if acts && describes { return true }
+        // A noun of two or more characters that no sense makes a verb or describing word is a
+        // subject: 老师得去开会, 明天得早起. One character says too little (病得起不来床).
+        if let before, before.count >= 2 {
+            let parts = dict.senses(for: before).compactMap { PartOfSpeech.resolved($0.gloss) }
+            if parts.contains(.noun), !parts.contains(.verb), !parts.contains(.adjective) { return false }
+        }
+        return nil
     }
 
     /// The words right before and after the token at `i`, when they touch it.

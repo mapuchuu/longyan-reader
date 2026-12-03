@@ -389,13 +389,14 @@ package extension Segmenter {
     ///   - the piece after 中学 is 到, 会, 习 or 得 alone; 学 joins it where that is a word
     ///     (学到, 学会, 学习), and 得 stays apart (从实践中|学|得很快)
     ///   - 从, 在, 由 or 于 stands alone earlier in the same clause, with something between it
-    ///     and 中: 他从中学到大学 and 在中学学到的东西 are the school
-    ///   - the character before 中学 doesn't make it the school: 上中学, 读完中学, 这所中学, 我的中学
+    ///     and 中: 在中学学到的东西 is the school
+    ///   - the character before 中学 doesn't make it the school: 上中学, 读完中学, 这所中学, 我的中学,
+    ///     第一中学, 县中学, 实验中学
     ///   - after 到 comes 了, 的 or how much: 从北京中学到人大附中 is from one school to another
     private static func resplitZhongXue(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
         let next: Set<Character> = ["到", "会", "會", "习", "習", "得"]
         let openers: Set<Character> = ["从", "從", "在", "由", "于", "於"]
-        let school: Set<Character> = ["上", "读", "讀", "念", "完", "初", "高", "所", "个", "個", "的", "这", "這", "那", "该", "該"]
+        let school: Set<Character> = Set("上读讀念完初高所个個的这這那该該" + "一二三四五六七八九十第县縣市镇鎮区區省乡鄉属屬验驗")
         var out = pieces
         var i = 1
         while i + 1 < out.count {
