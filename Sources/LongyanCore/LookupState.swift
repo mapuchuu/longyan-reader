@@ -29,6 +29,9 @@ package final class LookupState {
     package var kindLine: String?
     /// What the text was found to be, for a card opened from this one ("part of").
     package var textKind: TextKind = .mandarin
+    /// For a word of several characters: one of them has more than one reading (长 in 长得),
+    /// so Listen gives the voice the word's pinyin (`SpeechPlan.pinyin`). Set by `opening`.
+    package var hasManyReadingCharacter = false
     /// Opens the card for `partOf`'s word.
     @ObservationIgnored package var openPartOf: () -> Void = {}
 
@@ -178,6 +181,26 @@ package enum Reading {
         return s
     }
 
+    /// A word's numbered reading as a voice is given it, one syllable per character, each as
+    /// `spoken` makes it, separated by spaces ("zhang3 de5"). Nil when any syllable has no
+    /// form, the count differs (letters, 一点儿 yī diǎnr), the word has erhua (花儿 huā r: er5
+    /// would be a syllable of its own), or holds 一 or 不, whose tone change the voice makes
+    /// for the characters but not for the pinyin (一个 yí gè, "yi1 ge4" stays yī).
+    package static func spoken(_ reading: String, word: String) -> String? {
+        let syllables = reading.split(separator: " ").map(String.init)
+        guard syllables.count == word.count, !word.contains(where: { "一不儿兒".contains($0) }),
+              !syllables.contains(where: { $0.lowercased().hasPrefix("r") && $0.count <= 2 }) else { return nil }
+        let parts = syllables.compactMap(spoken)
+        return parts.count == syllables.count ? parts.joined(separator: " ") : nil
+    }
+
+    /// Whether a character's everyday senses have more than one reading, the neutral tone counting as one.
+    package static func many(_ senses: [Sense]) -> Bool {
+        var readings: [String] = []
+        for s in senses where !s.rare && !readings.contains(where: { same($0, s.pinyin, neutralMatchesAny: false) }) { readings.append(s.pinyin) }
+        return readings.count > 1
+    }
+
     private static func split(_ syllable: Substring) -> (String, Int) {
         guard let last = syllable.last, let tone = last.wholeNumberValue else { return (String(syllable), 5) }
         return (String(syllable.dropLast()), tone)
@@ -202,14 +225,16 @@ package extension LookupState {
         let here = headerPinyin
         // A reading unlike any everyday sense (a surname, 单 Shàn; a rare sense) counts as another.
         if !here.isEmpty, !readings.contains(where: { same($0, here) }) { readings.append(here) }
-        if readings.count <= 1 || here.isEmpty || !lone && same(here, common.first?.pinyin ?? here) {
-            return SpeechPlan(text: word, help: "Listen to “\(word)”")
-        }
-        // Said as its own syllable where the voice allows (`SpeechPlan.pinyin`), else in context.
-        // Only a known reading: before a pick `here` is just the first sense's.
-        let known = choice != nil || userPicked || grammar != nil
-        let pinyin = !lone ? nil : known ? Reading.spoken(here) : partSyllable.flatMap(Reading.spoken)
+        // Said as pinyin where the voice allows (`SpeechPlan.pinyin`), else as below. Only a known
+        // reading: before a pick `here` is just the first sense's. A longer word only when one of
+        // its characters has more than one reading: the voice reads it its own way (长得 cháng de).
+        let known = readings.count <= 1 || choice != nil || userPicked || grammar != nil
+        let pinyin = lone ? (readings.count <= 1 ? nil : known ? Reading.spoken(here) : partSyllable.flatMap(Reading.spoken))
+                          : (known && hasManyReadingCharacter ? Reading.spoken(here, word: word) : nil)
         let pinyinHelp = pinyin.map { _ in "Listen to “\(word)” read \(Pinyin.marked(here))" }
+        if readings.count <= 1 || here.isEmpty || !lone && same(here, common.first?.pinyin ?? here) {
+            return SpeechPlan(text: word, help: "Listen to “\(word)”", pinyin: pinyin, pinyinHelp: pinyinHelp)
+        }
         if let part = partOf {
             return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)", pinyin: pinyin, pinyinHelp: pinyinHelp)
         }
@@ -320,6 +345,7 @@ package extension LookupState {
         }
         state.textKind = kind
         state.kindLine = kind.cardLine
+        state.hasManyReadingCharacter = context.word.count > 1 && context.word.contains { Reading.many(dict.senses(for: String($0))) }
         if !kind.picksMeanings {
             if state.grammar?.isName == true { state.grammar = nil }   // a Chinese surname reading would be a guess
             state.suggested = nil

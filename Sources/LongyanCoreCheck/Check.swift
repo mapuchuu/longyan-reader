@@ -137,6 +137,14 @@ struct Check {
             if let n = state.senses.firstIndex(where: { $0.pinyin == reading }) { state.pick(n) }
             print("\(sentence) \(char) unpicked: \(before.text) · \(before.pinyin ?? "-") | picked \(Pinyin.marked(state.headerPinyin)): \(state.speech.text) · \(state.speech.pinyin ?? "-")")
         }
+        // A word of several characters, one with more than one reading: its pinyin, if every syllable has one.
+        for (sentence, word) in [("他长得很高", "长得"), ("他在银行工作", "银行"), ("我觉得好", "觉得"), ("我们重新开始", "重新"), ("还是你去", "还是"),
+                                 ("一朵花儿", "花儿"), ("我的U盘", "U盘"), ("一个人", "一个"), ("研究", "研究")] {
+            let chars = Array(sentence), w = Array(word)
+            guard let at = chars.indices.first(where: { Array(chars[$0...].prefix(w.count)) == w }) else { continue }
+            let state = LookupState.opening(WordInContext(word: word, passage: chars, wordRange: at..<(at + w.count), alternatives: []), dict: dict).state
+            print("\(sentence) \(word) \(Pinyin.marked(state.headerPinyin)): \(state.speech.text) · \(state.speech.pinyin ?? "-")")
+        }
         print("spoken: " + ["dei3", "lu:4", "nu:3", "lu:e4", "nu:e4", "Shan4", "de", "r5", "m2", "hng5", "hm5", "xx5", "Bei3 jing1"]
             .map { "\($0) → \(Reading.spoken($0) ?? "nil")" }.joined(separator: ", "))
 
