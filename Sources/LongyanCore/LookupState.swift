@@ -348,6 +348,8 @@ package extension LookupState {
     func pickFailed(_ error: Error) {
         let status = StatusCenter.shared.fresh
         modelGaveUp = error is LocalModel.TimedOut
+        // A refused vulgar pick: the meanings with nothing chosen and no line, as a word that came alone.
+        if error is VulgarPick { phase = .dictionaryOnly(""); return }
         phase = error is NoSenseFits ? .dictionaryOnly(status.noPickLine(.noneFit))
             : .failed(status.noPickLine(modelGaveUp ? .timedOut : .unanswered))
     }

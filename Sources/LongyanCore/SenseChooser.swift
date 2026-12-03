@@ -23,6 +23,9 @@ package struct SenseChoice {
 /// Chooses which dictionary sense fits the passage: the reading model, else the system's own
 /// model when there is one (`Platform.sensePicker`, Apple's on-device model on the Mac).
 /// The model never writes definitions; it picks from the numbered list.
+/// A pick `SenseChooser.refusesPick` turned down: no pick, and nothing to say about it.
+package struct VulgarPick: Error {}
+
 package enum SenseChooser {
     /// Whether the system's model can pick (Apple's needs macOS 26; below that only the local model picks).
     static var isAvailable: Bool { Platform.sensePicker?.isAvailable ?? false }
@@ -78,7 +81,15 @@ package enum SenseChooser {
            let i = senses.firstIndex(where: { Reading.same($0.pinyin, reading) }) {
             return SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(senses[i]))
         }
+        if refusesPick(context.word, senses[safe: choice.senseNumber - 1]) { throw VulgarPick() }
         return choice
+    }
+
+    /// A model's pick of a character's vulgar sense (日 in 琴日 as "to fuck"): never taken. The card
+    /// shows its meanings with nothing chosen and no line; a phrase row shows its usual guess.
+    /// A word whose marked sense is its meaning (坑爹) keeps it.
+    package static func refusesPick(_ word: String, _ sense: Sense?) -> Bool {
+        word.count == 1 && sense.map { CEDict.isVulgar($0.gloss) } == true
     }
 
     /// The model's "meaning here" line is meant to be a few English words for the word

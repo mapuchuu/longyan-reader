@@ -208,9 +208,10 @@ package final class PhraseState {
         var asked: [PhraseToken] = []
         /// Words whose pick came before their request ended.
         var streamed: Set<Int> = []
+        var refused: Set<Int> = []   // a vulgar sense picked (`SenseChooser.refusesPick`): the row keeps its guess, with no line
         func reportMisses(_ why: AppStatus.NoPick = .unanswered) {
             let status = StatusCenter.shared.fresh
-            for t in asked where out[t.id] == nil && !streamed.contains(t.id) { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : why)) }
+            for t in asked where out[t.id] == nil && !streamed.contains(t.id) && !refused.contains(t.id) { onMiss(t.id, status.noPickStatus(noFit.contains(t.id) ? .noneFit : why)) }
         }
         guard let lo = words.first?.range.lowerBound, let hi = words.last?.range.upperBound else { return out }
         // The local model takes them all in one streamed request (in chunks, to stay inside its
@@ -253,7 +254,10 @@ package final class PhraseState {
                 let picks: [Int?]
                 do {
                     picks = try await LocalModel.chooseAll(passage: sentence, selectionMarked: selectionMarked, words: lists,
-                                                           onPick: { i, n in streamed.insert(chunk[i].id); onPick(chunk[i].id, choice(i, n)) })
+                                                           onPick: { i, n in
+                        if SenseChooser.refusesPick(lists[i].word, lists[i].senses[safe: n - 1]) { refused.insert(chunk[i].id); return }
+                        streamed.insert(chunk[i].id); onPick(chunk[i].id, choice(i, n))
+                    })
                 } catch is LocalModel.TimedOut {
                     // No request after this one, nor a word at a time: the rows not picked say why.
                     onGiveUp()
@@ -266,7 +270,8 @@ package final class PhraseState {
                 }
                 answered = true
                 for (i, n) in picks.enumerated() {
-                    if let n { out[chunk[i].id] = choice(i, n) } else { noFit.insert(chunk[i].id) }
+                    if let n, SenseChooser.refusesPick(lists[i].word, lists[i].senses[safe: n - 1]) { refused.insert(chunk[i].id) }
+                    else if let n { out[chunk[i].id] = choice(i, n) } else { noFit.insert(chunk[i].id) }
                 }
             }
             // Only when the model answered: words settled by cues or rules above don't count.
