@@ -248,11 +248,15 @@ package enum Trace {
         guard let directory else { return }
         let day = TraceLine.Day(now())
         today = day
+        // The day counts (one small file) are read first, without the days the trim drops,
+        // and the trim of the lines (up to 5,000) goes on behind: launch doesn't wait for it.
+        let cutoff = TraceFiles.cutoff(day)
+        counts = io.sync { TraceFiles.readCounts(in: directory) }
+            .filter { TraceLine.Day(key: $0.key[...]).map { $0 >= cutoff } ?? false }
         io.async {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             TraceFiles.trim(in: directory, today: day)
         }
-        counts = io.sync { TraceFiles.readCounts(in: directory) }
     }
 
     /// A lookup was asked for. With no trigger named (the bridge, whose app has only the eye and
