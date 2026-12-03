@@ -406,16 +406,15 @@ enum CLI {
             for (word, order) in SenseOrder.everyday where dict.senses(for: word, handOrdered: false).count != order.count {
                 misses.append("everyday sense: \(word) was written for \(order.count) senses, now \(dict.senses(for: word, handOrdered: false).count)")
             }
-            // A character's vulgar sense is rare: listed last, never offered to the model (日 in 琴日 was
-            // read "to fuck"). Words where it is the meaning (坑爹) and 肏, with nothing else, keep theirs.
+            // A character's vulgar sense stays in what the model reads, but its pick is refused (日 in 琴日
+            // was read "to fuck"). Words where it is the meaning (坑爹) keep the pick.
             for word in ["日", "戳", "靠", "干", "幹"] {
-                let senses = dict.senses(for: word)
-                if !senses.filter({ CEDict.isVulgar($0.gloss) }).allSatisfy(\.rare) || senses.forModel.contains(where: { CEDict.isVulgar($0.gloss) })
-                    || !senses.contains(where: { CEDict.isVulgar($0.gloss) }) {
-                    misses.append("vulgar: \(word)'s vulgar sense isn't rare, or is offered to the model")
+                let vulgar = dict.senses(for: word).filter { CEDict.isVulgar($0.gloss) }
+                if vulgar.isEmpty || !vulgar.allSatisfy({ SenseChooser.refusesPick(word, $0) }) {
+                    misses.append("vulgar: a pick of \(word)'s vulgar sense isn't refused")
                 }
             }
-            if dict.senses(for: "坑爹").contains(where: \.rare) || dict.senses(for: "肏").forModel.isEmpty { misses.append("vulgar: 坑爹 or 肏 lost a sense") }
+            if dict.senses(for: "坑爹").contains(where: { SenseChooser.refusesPick("坑爹", $0) }) { misses.append("vulgar: 坑爹's pick is refused") }
             // "see you tomorrow" is a meaning, not a pointer to another entry; the joke sense after it is rare.
             if dict.senses(for: "明天见").forModel.map(\.gloss) != ["see you tomorrow"] || !dict.senses(for: "再见").contains(where: { $0.gloss == "see you again later" }) {
                 misses.append("see: 明天见 or 再见 lost \"see you …\" as a meaning")
