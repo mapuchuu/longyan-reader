@@ -122,7 +122,7 @@ From the [Microsoft Store](https://apps.microsoft.com/detail/9MSR9JKZKR50). The 
 
 Or from GitHub:
 
-1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.0.0/LongyanReader-Setup-1.0.0-x64.exe) or [ARM64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.0.0/LongyanReader-Setup-1.0.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
+1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-x64.exe) or [ARM64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
 2. Open it. It installs for your account only, so it doesn't ask for an administrator. The installer isn't signed, so Windows shows "Windows protected your PC" with an unknown publisher. Click **More info**, then **Run anyway**. Your browser may also say the file isn't commonly downloaded; choose **Keep**. If Smart App Control is on (Windows 11), it blocks unsigned apps; install the Microsoft Store version instead.
 
 Then:
