@@ -74,7 +74,7 @@ The 4B model was as accurate as one twice its size and four times faster. Measur
 
 1. [Download the zip](https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip), unzip it, and drag **Longyan Reader** to your Applications folder.
 2. Open it. macOS asks if you're sure, since it came from the internet. Click **Open**.
-3. When the app asks, turn on Longyan Reader under Privacy & Security > Accessibility. It needs this to read the text you highlight.
+3. When the app asks, click Open System Settings. If Longyan Reader isn't in the list, click + and choose it from Applications. Then switch it on. It needs this to read the text you highlight. (The pane is called Accessibility on macOS 26 and earlier, and Device Control and Data Access on macOS 27.)
 4. Download the reading model when it's offered (2.7 GB), or click **Later** and get it from the menu bar any time.
 
 Or install it with [Homebrew](https://brew.sh):
@@ -222,7 +222,7 @@ If you installed it with Homebrew, `brew uninstall --zap longyan-reader` removes
 - `~/Library/Logs/LongyanReader`, if it's there (history from before 1.0)
 - anything named `LongyanReader` or `com.mapuchuu.longyanreader` in `~/Library/Caches` and `~/Library/HTTPStorages`
 
-Then remove it from System Settings > Privacy & Security > Accessibility, and from System Settings > General > Login Items & Extensions if you turned on Open at Login. Its settings go with `defaults delete com.mapuchuu.longyanreader` in Terminal.
+Then remove it from System Settings > Privacy & Security > Accessibility (Device Control and Data Access on macOS 27), and from System Settings > General > Login Items & Extensions if you turned on Open at Login. Its settings go with `defaults delete com.mapuchuu.longyanreader` in Terminal.
 
 On Windows, uninstall it from Settings > Apps. That removes your history, settings and the model too.
 </details>

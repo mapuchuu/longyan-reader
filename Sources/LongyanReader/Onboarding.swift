@@ -255,7 +255,7 @@ struct OnboardingView: View {
             Label("Move Longyan Reader to your Applications folder first.", systemImage: "folder")
                 .foregroundStyle(.secondary)
         }
-        Text("Turn on Longyan Reader in Privacy & Security › Accessibility. If it's already on, switch it off and on again.")
+        Text("Click Open System Settings. If Longyan Reader isn't in the list, click + and choose it from Applications. Then switch it on. If it's already on, switch it off and on again.")
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(.secondary)
         HStack {
