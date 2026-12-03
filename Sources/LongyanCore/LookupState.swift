@@ -100,6 +100,10 @@ package final class LookupState {
     package var chosenIndex: Int? { choice.map { $0.senseNumber - 1 } }
     package var headerPinyin: String {
         if !userPicked, let grammar { return grammar.reading }
+        // Nothing picked yet: 了 in 了解 reads liǎo, as its "Part of" line says, not senses[0]'s le.
+        if chosenIndex == nil, let reading = GrammarWords.readingInWord(context.word, in: context.passage, at: context.wordRange.lowerBound) {
+            return reading
+        }
         return senses[safe: chosenIndex ?? 0]?.pinyin ?? ""
     }
 }

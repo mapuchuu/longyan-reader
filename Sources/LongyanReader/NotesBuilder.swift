@@ -578,12 +578,19 @@ enum NotesBuilder {
             ("为【了】孩子。", "le5"), ("好【的】，没问题。", "de5"), ("他得【了】感冒。", "le5"), ("下雨【了】。", "le5"),
         ]
         let fixedWrong = fixedCases.filter { fixed($0.0) != $0.1 }.map { "\($0.0) \(fixed($0.0))" }
+        // Before any pick (model reading, none, timed out), 了 in 了解 reads liǎo in the header and in Listen.
+        let liaoUnpicked = { () -> (String, String) in
+            let chars = Array("我很了解他。")
+            let o = LookupState.opening(Segmenter.context(for: 2..<3, in: chars), dict: dict, origin: ReadOrigin(source: .focused, context: .block))
+            return (o.state.headerPinyin, o.state.speech.text)
+        }()
         let cases: [(Bool, String)] = [
             (jiuFails.isEmpty, "就 shows the right one of its two notes (failed: \(jiuFails.joined(separator: " ")))"),
             (deiWrong.isEmpty, "得 as děi is left to the model (settled as de: \(deiWrong.joined(separator: " ")))"),
             (deWrong.isEmpty && deByRule >= 8, "得 after a verb is settled as de or left to the model, and most settle (\(deByRule) of \(de.count); other rule: \(deWrong.joined(separator: " ")))"),
             (notDeWrong.isEmpty, "得 as dé is never settled as de (were: \(notDeWrong.joined(separator: " ")))"),
             (fixedWrong.isEmpty, "的 and 了 keep their fixed line except inside a word that reads them otherwise (wrong: \(fixedWrong.joined(separator: " ")))"),
+            (liaoUnpicked == ("liao3", "了解"), "了 in 了解 with nothing picked reads liǎo and Listen says 了解 (got \(liaoUnpicked))"),
             (UsageNotes.followsTime(Array("他六点就"), at: 3) && !UsageNotes.followsTime(Array("这个就"), at: 2)
                 && !UsageNotes.followsTime(Array("马上就"), at: 2) && !UsageNotes.followsTime(Array("就"), at: 0),
              "followsTime: 六点 yes; 这个, 马上 and nothing before no"),
