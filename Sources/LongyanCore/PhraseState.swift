@@ -546,10 +546,10 @@ package extension PhraseState {
     /// the voice alone says cháng), once that reading is settled: the word has one reading, or
     /// a fixed line, or a pick. A voice makes the same tone changes for pinyin as for characters
     /// (你 hao3 is said like 你好), except after 一 and 不, so a word after those carries none.
-    /// None on text that isn't Mandarin: the rows' readings are guesses there.
+    /// None on Japanese or Cantonese text: the rows' readings are guesses there.
     var speech: SpeechPlan {
         let passage = selection.passage, range = selection.range
-        guard selection.origin.kind.picksMeanings else { return SpeechPlan(text: selection.text, help: "Listen") }
+        guard selection.origin.kind == .mandarin || selection.origin.kind == .mixed else { return SpeechPlan(text: selection.text, help: "Listen") }
         var pieces: [SpeechPiece] = [], at = range.lowerBound
         func plain(_ text: String) {
             guard !text.isEmpty else { return }
@@ -560,7 +560,9 @@ package extension PhraseState {
             plain(String(passage[at..<t.range.lowerBound]))
             at = t.range.upperBound
             let before = t.range.lowerBound > 0 ? passage[t.range.lowerBound - 1] : " "
-            if manyReadings.contains(t.id), before != "一", before != "不", let said = spoken(t) {
+            // Not a lone neutral-tone particle (的 de, 了 le, 吗 ma): the voice reads those right,
+            // and there is one in most sentences.
+            if manyReadings.contains(t.id), before != "一", before != "不", let said = spoken(t), !(t.text.count == 1 && said.hasSuffix("5")) {
                 pieces.append(SpeechPiece(text: t.text, pinyin: said))
             } else {
                 plain(t.text)

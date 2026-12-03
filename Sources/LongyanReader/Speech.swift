@@ -32,6 +32,10 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// Whether the voice reads numbered pinyin ("gei3") as that syllable, as Apple's Mandarin
     /// voices do (Tingting, Meijia, the Eloquence voices: the same audio as 给). Nil until checked.
     private var readsPinyin: Bool?
+    /// Counts presses, so a check that finishes after a later press says nothing.
+    private var press = 0
+    /// The last phrase worked out by `corrected`, so a second press doesn't wait again.
+    private var lastCorrected: (pieces: [SpeechPiece], said: String)?
     /// The utterance being read, to know which one finished.
     private var current: ObjectIdentifier?
 
@@ -52,12 +56,17 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         stop()
         guard let voice else { return }
         speaking = text
+        press += 1
+        let mine = press
         Task {
             // Only a real verdict is kept: after a timeout this press reads in context and the next one checks again.
             if pinyin != nil || !pieces.isEmpty, readsPinyin == nil { readsPinyin = await Self.readsPinyin(voice) }
             var said = readsPinyin == true ? pinyin ?? text : text
-            if readsPinyin == true, pinyin == nil, !pieces.isEmpty { said = await Self.corrected(pieces, voice) }
-            guard speaking == text else { return }   // stopped, or another word, while checking
+            if readsPinyin == true, pinyin == nil, !pieces.isEmpty {
+                if let last = lastCorrected, last.pieces == pieces { said = last.said }
+                else if let made = await Self.corrected(pieces, voice) { said = made; lastCorrected = (pieces, made) }
+            }
+            guard speaking == text, press == mine else { return }   // stopped, or pressed again, while checking
             let utterance = AVSpeechUtterance(string: said)
             utterance.voice = voice
             utterance.volume = volume
@@ -103,12 +112,14 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     /// where the voice reads the characters another way here, found by rendering the phrase to
     /// memory with and without it (never played; about 10 ms a rendering, 60 for a long
     /// sentence) and comparing lengths: the same reading gives the same length to the sample.
-    /// Words not reached in 0.4 s stay as written.
-    private static func corrected(_ pieces: [SpeechPiece], _ voice: AVSpeechSynthesisVoice) async -> String {
-        let checker = AVSpeechSynthesizer()
+    /// Words not reached in 0.4 s stay as written. Nil (say the text as written, and try
+    /// again next time) for a phrase over 80 characters or when a rendering gives no answer.
+    private static func corrected(_ pieces: [SpeechPiece], _ voice: AVSpeechSynthesisVoice) async -> String? {
         let plain = pieces.map(\.text).joined()
+        guard plain.count <= 80 else { return nil }
+        let checker = AVSpeechSynthesizer()
         let base = await samples(plain, voice, checker)
-        guard base > 0 else { return plain }
+        guard base > 0 else { return nil }
         var use: Set<Int> = []
         let started = Date()
         func text(_ chosen: Set<Int>) -> String {
@@ -117,7 +128,8 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         for (i, p) in pieces.enumerated() where p.pinyin != nil {
             guard Date().timeIntervalSince(started) < 0.4 else { break }
             let n = await samples(text([i]), voice, checker)
-            if n > 0, n != base { use.insert(i) }
+            guard n > 0 else { return nil }
+            if n != base { use.insert(i) }
         }
         return use.isEmpty ? plain : text(use)
     }
