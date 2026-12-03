@@ -69,8 +69,10 @@ package enum Passages {
     /// the stretch of `source` around it is widened, a few characters each side at a time,
     /// until the hays together have it exactly once (whitespace ignored, as `find`). Returns
     /// which hay and the selection's range in it; nil when even all of `source` is there more
-    /// than once, or not at all (the texts differ around it).
-    package static func locate(_ range: Range<Int>, of source: [Character], in hays: [[Character]]) -> (hay: Int, range: Range<Int>)? {
+    /// than once, or not at all (the texts differ around it), or the `confirm` characters of
+    /// `source` beyond the context on either side don't match there as well.
+    package static func locate(_ range: Range<Int>, of source: [Character], in hays: [[Character]],
+                               confirm: Int = 8) -> (hay: Int, range: Range<Int>)? {
         guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= source.count else { return nil }
         // Each hay's non-whitespace characters, and where they are in it.
         let kept: [[Int]] = hays.map { hay in hay.indices.filter { !hay[$0].isWhitespace } }
@@ -92,6 +94,16 @@ package enum Passages {
             if at.isEmpty { return nil }
             if at.count == 1 {
                 let k = at[0].hay, s = at[0].start + before
+                // Found once is not enough on its own: lines that repeat a phrase (a poem, a
+                // table) or columns read in another order can match a short context in the
+                // wrong place. So `confirm` more characters of `source` each side (as many as
+                // it has) must match there too.
+                let h = squashed[k], start = at[0].start
+                let left = source[..<lo].filter { !$0.isWhitespace }.suffix(confirm)
+                let right = source[hi...].filter { !$0.isWhitespace }.prefix(confirm)
+                guard start >= left.count, start + n.count + right.count <= h.count,
+                      h[(start - left.count)..<start].elementsEqual(left),
+                      h[(start + n.count)..<(start + n.count + right.count)].elementsEqual(right) else { return nil }
                 return (k, kept[k][s]..<(kept[k][s + selected - 1] + 1))
             }
             if lo == 0, hi == source.count { return nil }

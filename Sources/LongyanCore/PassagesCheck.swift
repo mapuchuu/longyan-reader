@@ -80,6 +80,22 @@ package enum PassagesCheck {
         let ends = Passages.endsClimb("一行\n两行") && Passages.endsClimb(long) && !Passages.endsClimb(sentence)
         report.append((ends ? "ok    " : "FAIL  ") + "the climb ends at a line break or past 2,000 characters, not at a sentence")
         if !ends { failures += 1 }
+
+        // Placing the paragraph's copy of a selection in the PDF's text (`Passages.locate`).
+        func place(_ paragraph: String, _ at: Int, _ length: Int, in hays: [String], _ want: (hay: Int, at: Int)?, _ what: String) {
+            let got = Passages.locate(at..<(at + length), of: Array(paragraph), in: hays.map { Array($0) })
+            let ok = got?.hay == want?.hay && got?.range == want.map { $0.at..<($0.at + length) }
+            report.append((ok ? "ok    " : "FAIL  ") + what + (ok ? "" : " (got \(got.map { "\($0.hay) \($0.range)" } ?? "nil"))"))
+            if !ok { failures += 1 }
+        }
+        let pdfPage = "他们说明天下雨。\n我们不去了，他们\n也不去。"
+        place("我们不去了，他们也不去。", 6, 2, in: [pdfPage], (0, 15), "a word twice on the page: the second, by the words around it, over a line break")
+        place("他们说明天下雨。", 0, 2, in: [pdfPage], (0, 0), "a selection at the very start of its paragraph")
+        place("我们不去了，他们也不去。", 11, 1, in: [pdfPage], (0, 21), "a selection at the very end of its paragraph")
+        place("他们说明天下雨。", 0, 2, in: ["今天很好。", pdfPage], (1, 0), "the copy on the second of two pages")
+        place("她们说明天下雪。", 0, 2, in: [pdfPage], nil, "the paragraph's words aren't in the PDF's text: not placed")
+        place("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸", 10, 2, in: ["一二三四五六七八九十甲乙丙丁戊己XXXX", "子丑寅卯辰巳午未申酉甲乙丙丁戊己庚辛壬癸"], nil,
+              "found once, but the characters beyond the context differ there (parallel lines): not placed")
         return (report, failures)
     }
 }
