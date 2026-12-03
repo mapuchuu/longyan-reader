@@ -369,14 +369,14 @@ enum NotesBuilder {
         return out
     }
 
-    /// A usage note (usage-notes.json): short, at least one Chinese example with its English in
-    /// straight double quotes, no em dash, no sentence starting with "You", none of the grammar
+    /// A usage note (usage-notes.json): short, at least one Chinese example of two or more
+    /// characters (with its English in quotes or not: 把书放下 is "put the book down"; 一张纸, 两张票), no em dash, no sentence starting with "You", none of the grammar
     /// terms a reader may not know, and no talk of learners or mistakes outside a quoted translation.
     static func usageProblems(in note: String) -> [String] {
         var out: [String] = []
         if note.count > 280 { out.append("\(note.count) characters (280 at most)") }
-        if note.range(of: #"\p{Han}+[,，:：;；？！]?\s*"[^"\p{Han}]+""#, options: .regularExpression) == nil {
-            out.append("no Chinese example followed by its English in \"double quotes\"")
+        if note.range(of: #"\p{Han}{2,}"#, options: .regularExpression) == nil {
+            out.append("no Chinese example of two or more characters")
         }
         if note.contains("—") || note.contains("–") { out.append("em dash") }
         // Our own sentences only: an English rendering in straight double quotes ("You're a student,
@@ -455,7 +455,7 @@ enum NotesBuilder {
             ("一个半小时就到了", "as soon as", late), ("三天就看完了", "as soon as", late), ("他今天就走", "as soon as", late),
             ("现在就去", "as soon as", late), ("吃完就走", "as soon as", then), ("一看就懂", "as soon as", then),
             ("如果下雨就不去", "in that case", then), ("他马上就来", "as soon as", then), ("这个就是", "in that case", then),
-            ("那天就下雨了", "as soon as", then), ("就他一个人", "as little as", nil), ("我就要这个", "with regard to", nil),
+            ("那天就下雨了", "as soon as", then), ("早一点就好了", "in that case", then), ("快一点就好了", "in that case", then), ("今晚八点就走", "as soon as", late), ("就他一个人", "as little as", nil), ("我就要这个", "with regard to", nil),
         ]
         let jiuFails = jiu.filter { text, gloss, want in
             let n = card(text, "就", gloss)
@@ -489,12 +489,15 @@ enum NotesBuilder {
                 && usageProblems(in: #"Tea: 茶。You drink it, "tea"."#).contains("a sentence starts with You")
                 && usageProblems(in: #"You drink it: 茶, "tea"."#).contains("a sentence starts with You"),
              "the lint flags a sentence of ours starting with You, never an English rendering in quotes"),
-            (usageProblems(in: #"Complementary: 茶, "tea"."#).isEmpty && usageProblems(in: #"A complement: 茶, "tea"."#) == ["uses \"complement\""],
+            (usageProblems(in: #"Complementary: 喝茶, "drink tea"."#).isEmpty && usageProblems(in: #"A complement: 喝茶, "drink tea"."#) == ["uses \"complement\""],
              "the lint's banned terms are whole words"),
-            (usageProblems(in: #"Learners mix it up: 茶, "tea"."#) == ["uses \"learner\""] && usageProblems(in: #"A common Mistake: 茶, "tea"."#) == ["uses \"mistake\""]
-                && usageProblems(in: #"It is easy to get wrong: 茶, "tea"."#) == ["uses \"easy to get wrong\""]
-                && usageProblems(in: #"Mistaken: 茶, "no mistakes, beginner"."#).isEmpty,
+            (usageProblems(in: #"Learners mix it up: 喝茶, "drink tea"."#) == ["uses \"learner\""] && usageProblems(in: #"A common Mistake: 喝茶, "drink tea"."#) == ["uses \"mistake\""]
+                && usageProblems(in: #"It is easy to get wrong: 喝茶, "drink tea"."#) == ["uses \"easy to get wrong\""]
+                && usageProblems(in: #"Mistaken: 喝茶, "no mistakes, beginner"."#).isEmpty,
              "the lint rejects talk of learners and mistakes, as whole words and outside quoted translations"),
+            (usageProblems(in: #"Counts flat things: 一张纸, 两张票."#).isEmpty && usageProblems(in: #"把书放下 is "put the book down"."#).isEmpty
+                && usageProblems(in: #"Tea is 茶, "tea"."#) == ["no Chinese example of two or more characters"],
+             "the lint wants a Chinese example of two or more characters, with or without English after it"),
         ]
         for (ok, what) in cases where !ok { out.append("usage case failed: \(what)") }
         return out

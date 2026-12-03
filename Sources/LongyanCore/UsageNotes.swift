@@ -112,8 +112,8 @@ package enum UsageNotes {
     /// a number (digits or Chinese, with 两/几/半, then optionally 多/来/余), optionally 个, then a
     /// unit from `timeUnits` (with 钱 allowed after 块/元/毛, and spaces allowed between the
     /// number and the unit): 六点, 6 点, 十多分钟, 两个小时, 一个半小时, 十块钱, 三天; or a word
-    /// from `timeWords`. Not 这个, 那天 or 马上. Known wrong: 早一点就好了 ("a bit earlier") reads
-    /// as one o'clock.
+    /// from `timeWords`. Not 这个, 那天 or 马上, and not 一点 after 早 晚 快 慢 多 少 好 大 小 有
+    /// (早一点就好了, 快一点就行: there 一点 is "a bit", not one o'clock).
     package static func followsTime(_ passage: [Character], at index: Int) -> Bool {
         guard index > 0, index <= passage.count else { return false }
         let before = String(passage[..<index])
@@ -123,14 +123,18 @@ package enum UsageNotes {
         if let c = at(k - 1), c == "钱" || c == "錢", let u = at(k - 2), "块塊元毛".contains(u) { k -= 1 }
         guard let unit = timeUnits.first(where: { u in k >= u.count && String(passage[(k - u.count)..<k]) == u }) else { return false }
         k -= unit.count
+        let dian = unit == "点" || unit == "點"
         // 一个半小时: 半 after 个 belongs to the number; 两个小时: 个 between number and unit.
         if unit != "个" && unit != "個", let c = at(k - 1), c == "个" || c == "個" || (c == "半" && (at(k - 2) == "个" || at(k - 2) == "個")) {
             k -= c == "半" ? 2 : 1
         }
         while at(k - 1) == " " { k -= 1 }
         while let c = at(k - 1), timeNumberTails.contains(c) { k -= 1 }
-        guard let c = at(k - 1) else { return false }
-        return timeNumerals.contains(c)
+        guard let c = at(k - 1), timeNumerals.contains(c) else { return false }
+        // 一点 right after a describing word is "a bit" (早一点, 快一点), not one o'clock. Only 一点:
+        // 今晚八点就 is still a time.
+        if dian, c == "一", let d = at(k - 2), "早晚快慢多少好大小有".contains(d) { return false }
+        return true
     }
 
     /// Notes are written under the simplified form; traditional text (兩) finds them through it.
