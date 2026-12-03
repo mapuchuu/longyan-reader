@@ -202,36 +202,18 @@ struct Check {
 
         // Surnames (Names.swift): the selected character, as a phrase row or a click gets it, and
         // the surname reading the card shows, or - for an ordinary use. No model.
-        let nameCases: [(String, String)] = [
-            ("【王】老师今天没来。", "Wang2"), ("请问【高】先生在吗？", "Gao1"), ("【李】医生让我多喝水。", "Li3"),
-            ("这是【陈】教授的新书。", "Chen2"), ("老【王】说他明天到。", "Wang2"), ("小【张】，你过来一下。", "Zhang1"),
-            ("我姓【单】，不姓王。", "Shan4"), ("【单】老师教我们数学。", "Shan4"), ("【解】先生是我的邻居。", "Xie4"),
-            ("【曾】女士打来电话。", "Zeng1"), ("【仇】经理明天出差。", "Qiu2"), ("【查】老师的课很有意思。", "Zha1"),
-            ("昨天【张】伟请我吃饭。", "Zhang1"), ("【王】小明和李华一起去了。", "Wang2"), ("【刘】芳说她不来了。", "Liu2"),
-            ("我叫【黄】磊。", "Huang2"), ("她姓【周】，叫周丽。", "Zhou1"), ("【赵】阿姨做的饺子很好吃。", "Zhao4"),
-            ("【朴】先生来自韩国。", "Piao2"), ("我们都叫他小【高】。", "Gao1"), ("【马】师傅修好了我的车。", "Ma3"),
-            ("【金】老师是韩国人。", "Jin1"),
-            ("我给了他一【张】纸。", "-"), ("我买了两【张】票。", "-"), ("这【张】照片是谁拍的？", "-"),
-            ("这【张】老师的照片很旧。", "-"), ("国【王】很生气。", "-"), ("他是我们的【王】牌。", "-"),
-            ("他长得很【高】。", "-"), ("我今天很【高】兴。", "-"), ("提【高】老师的工资。", "-"),
-            ("【高】中老师很辛苦。", "-"), ("他是一个【高】明的医生。", "-"), ("她穿了一件【白】色的衣服。", "-"),
-            ("他的话【白】说了。", "-"), ("【黄】河是中国第二长河。", "-"), ("这块【金】子很重。", "-"),
-            ("我领了养老【金】。", "-"), ("我【马】上就来。", "-"), ("小【马】跑得很快。", "-"),
-            ("他【张】开嘴说话。", "-"), ("这件事太紧【张】了。", "-"), ("【方】法很简单。", "-"),
-            ("【林】中的小屋。", "-"), ("【钱】多是好事。", "-"), ("他的【毛】病又犯了。", "-"),
-            ("门口有一块大【石】头。", "-"), ("长【江】是中国最长的河。", "-"), ("【周】末我们去爬山。", "-"),
-        ]
         print("\n# names")
         var nameFailures = 0
+        let nameCases = NameCases.all
         for (raw, want) in nameCases {
             var chars: [Character] = [], lo = 0, hi = 0
             for c in raw { if c == "【" { lo = chars.count } else if c == "】" { hi = chars.count } else { chars.append(c) } }
             let entry = GrammarWords.entry(String(chars[lo..<hi]), in: chars, at: lo)
             let ok = (entry?.reading ?? "-") == want
-            if !ok { nameFailures += 1 }
-            print("\(ok ? "ok" : "FAIL") \(raw) -> \(entry?.summary ?? "-")")
+            if !ok { nameFailures += 1; print("FAIL \(raw) -> \(entry?.summary ?? "-"), want \(want)") }
         }
-        print("names: \(nameCases.count - nameFailures) ok, \(nameFailures) failed")
+        let names = nameCases.filter { $0.1 != "-" }.count
+        print("names: \(nameCases.count - nameFailures) ok, \(nameFailures) failed (\(names) names or given-name characters, \(nameCases.count - names) ordinary)")
     }
 
     /// FNV-1a, a piece at a time.

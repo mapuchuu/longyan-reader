@@ -43,7 +43,10 @@ package final class PhraseState {
 
     /// The word's fixed line, if it has one (see `GrammarWords`).
     package func grammarEntry(_ token: PhraseToken) -> GrammarWord? {
-        (senses[token.id] ?? []).isEmpty ? nil : GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound)
+        guard !(senses[token.id] ?? []).isEmpty,
+              let entry = GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound) else { return nil }
+        // Japanese or Cantonese text: a Chinese surname reading would be a guess.
+        return entry.isName && !selection.origin.kind.picksMeanings ? nil : entry
     }
 
     /// The same, while the row still shows that line: picking a definition replaces it.

@@ -33,7 +33,7 @@ package final class LookupState {
     @ObservationIgnored package var openPartOf: () -> Void = {}
 
     /// Set for 的 and 了, which show a fixed line instead of a chosen sense (`senseNumber` 0).
-    package let grammar: GrammarWord?
+    package private(set) var grammar: GrammarWord?
 
     /// Set once the reader picks a meaning; a model answer arriving later doesn't replace it.
     package private(set) var userPicked = false
@@ -254,7 +254,7 @@ package extension LookupState {
         var why = AppStatus.NoPick.noModel, known: SenseChoice?, fixedLine = false, inDictionary = true
         switch settled {
         case .noSenses: inDictionary = false
-        case .grammar: fixedLine = true   // `init` sets its line
+        case .grammar(let g): fixedLine = !g.isName || kind.picksMeanings   // `init` sets its line
         case .only(let choice): known = choice
         case .alone: why = .alone(origin)
         // A cue or a rule needs no model: with none to pick, its answer is the card's.
@@ -278,6 +278,7 @@ package extension LookupState {
         state.textKind = kind
         state.kindLine = kind.cardLine
         if !kind.picksMeanings {
+            if state.grammar?.isName == true { state.grammar = nil }   // a Chinese surname reading would be a guess
             state.suggested = nil
             state.choice = nil
             state.phase = noPick
