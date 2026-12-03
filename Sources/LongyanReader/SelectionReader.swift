@@ -756,12 +756,23 @@ enum SelectionReader {
         // The page holding the selection (visible pages first).
         let visible: [AXUIElement] = attribute(container, kAXVisibleChildrenAttribute) ?? []
         let all: [AXUIElement] = visible.isEmpty ? (attribute(container, kAXChildrenAttribute) ?? []) : visible
-        let page = all.first { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
-        guard let page, let index: Int = attribute(page, "AXPageIndex") else { note("pdf: no page with the selection"); return .next(.notFound) }
-
-        guard let pageText = doc.page(at: index)?.string else { note("pdf: page \(index) has no text"); return .next(.notFound) }
-        let text = Passages.joinLines(pageText)
-        guard let found = Passages.find(selected, in: Array(text)) else { note("pdf: selection not found on page \(index)"); return .next(.notFound) }
+        // Preview gives every page in view the same selected text, whichever page holds it
+        // (seen on macOS 26.6 with two pages in view: both report it). So each page that
+        // reports one is tried in turn, and the first whose own text has it is the page.
+        let indexes = all.filter { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
+            .compactMap { attribute($0, "AXPageIndex") as Int? }
+        guard !indexes.isEmpty else { note("pdf: no page with the selection"); return .next(.notFound) }
+        var match: (index: Int, text: String, found: Range<Int>)?
+        for i in indexes {
+            guard let pageText = doc.page(at: i)?.string else { continue }
+            let joined = Passages.joinLines(pageText)
+            if let f = Passages.find(selected, in: Array(joined)) { match = (i, joined, f); break }
+        }
+        guard let match else {
+            note("pdf: selection not found on page\(indexes.count == 1 ? "" : "s") \(indexes.map(String.init).joined(separator: ", "))")
+            return .next(.notFound)
+        }
+        let index = match.index, text = match.text, found = match.found
 
         // Keep up to 300 characters either side.
         let chars = Array(text)
