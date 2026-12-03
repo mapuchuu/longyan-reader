@@ -52,7 +52,10 @@ struct LookupView: View {
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s * scale) {
                 headword.fixedSize()
-                pinyin.fixedSize().contentTransition(.opacity)
+                // A new reading replaces the old one whole. A content transition on this text,
+                // which is several coloured runs joined together, could leave one syllable drawn
+                // with another's letters (还是 shown as "hái hái").
+                pinyin.fixedSize().id(state.headerPinyin).transition(.opacity)
                 Spacer(minLength: Space.s * scale)
                 slot
             }
@@ -67,7 +70,7 @@ struct LookupView: View {
                         }
                     slot
                 }
-                pinyin.fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                pinyin.fixedSize(horizontal: false, vertical: true).id(state.headerPinyin).transition(.opacity)
             }
         }
     }
