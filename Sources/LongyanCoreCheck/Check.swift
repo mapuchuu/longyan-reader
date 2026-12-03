@@ -107,6 +107,39 @@ struct Check {
             print("sentence \(context.sentence) | marked \(context.markedSentence)")
         }
 
+        // What Listen reads, for a character with more than one reading, given the card's reading:
+        // its numbered pinyin where the voice reads that, else the word or clause around it.
+        print("\n# listen")
+        let listen: [(String, Character, String)] = [
+            ("就得当即验货", "得", "dei3"), ("我得走了", "得", "dei3"), ("他跑得很快", "得", "de5"), ("他得了第一名", "得", "de2"),
+            ("慢慢地走", "地", "de5"), ("门开着", "着", "zhe5"), ("他很好学", "好", "hao4"), ("他很好", "好", "hao3"),
+            ("他在银行工作", "行", "hang2"), ("这样不行", "行", "xing2"), ("他长得很高", "长", "zhang3"),
+            ("我还钱给你", "还", "huan2"), ("还是你去", "还", "hai2"), ("我想睡觉", "觉", "jiao4"), ("我觉得好", "觉", "jue2"),
+            ("我们重新开始", "重", "chong2"), ("箱子很重", "重", "zhong4"), ("我听音乐", "乐", "yue4"), ("他很快乐", "乐", "le4"),
+            ("北京是首都", "都", "du1"), ("我们都去", "都", "dou1"), ("研究", "研", "yan2"),
+        ]
+        for (sentence, char, reading) in listen {
+            let chars = Array(sentence)
+            guard let at = chars.firstIndex(of: char) else { continue }
+            let state = LookupState.opening(WordInContext(word: String(char), passage: chars, wordRange: at..<(at + 1), alternatives: []), dict: dict).state
+            if let n = state.senses.firstIndex(where: { $0.pinyin == reading }) { state.receive(SenseChoice(senseNumber: n + 1, meaningHere: "-")) }
+            print("\(sentence) \(char) \(Pinyin.marked(state.headerPinyin)): \(state.speech.text)\(state.speech.pinyin.map { " · \($0)" } ?? "")")
+        }
+        // Before a pick the reading isn't known: pinyin only from the word it's part of, one
+        // syllable per character; then the same cards picked.
+        for (sentence, char, reading) in [("他在银行工作", "行", "hang2"), ("我们重新开始", "重", "chong2"), ("我想睡觉", "觉", "jiao4"), ("一朵花儿", "儿", "r5")] as [(String, Character, String)] {
+            let chars = Array(sentence)
+            guard let at = chars.firstIndex(of: char) else { continue }
+            let state = LookupState(context: WordInContext(word: String(char), passage: chars, wordRange: at..<(at + 1), alternatives: []), senses: dict.senses(for: String(char)), phase: .dictionaryOnly("no model"))
+            let opened = LookupState.opening(state.context, dict: dict)
+            state.partOf = opened.state.partOf
+            let before = state.speech
+            if let n = state.senses.firstIndex(where: { $0.pinyin == reading }) { state.pick(n) }
+            print("\(sentence) \(char) unpicked: \(before.text) · \(before.pinyin ?? "-") | picked \(Pinyin.marked(state.headerPinyin)): \(state.speech.text) · \(state.speech.pinyin ?? "-")")
+        }
+        print("spoken: " + ["dei3", "lu:4", "nu:3", "lu:e4", "nu:e4", "Shan4", "de", "r5", "m2", "hng5", "hm5", "xx5", "Bei3 jing1"]
+            .map { "\($0) → \(Reading.spoken($0) ?? "nil")" }.joined(separator: ", "))
+
         // Every headword in the dictionary file, as cards show it.
         var full = ""
         var seen = Set<String>()

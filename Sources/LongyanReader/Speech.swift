@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import LongyanCore
 
 /// Reads Chinese aloud with the best Mandarin voice installed (Tingting ships with macOS;
 /// an Enhanced or Premium voice downloaded in System Settings is preferred). Nothing to
@@ -28,38 +29,96 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     var available: Bool { voice != nil }
 
+    /// Whether the voice reads numbered pinyin ("gei3") as that syllable, as Apple's Mandarin
+    /// voices do (Tingting, Meijia, the Eloquence voices: the same audio as 给). Nil until checked.
+    private var readsPinyin: Bool?
+    /// The utterance being read, to know which one finished.
+    private var current: ObjectIdentifier?
+
     override init() {
         super.init()
         synth.delegate = self
     }
 
-    /// Reads `text`, or stops if it's the text already being read.
-    func toggle(_ text: String) {
+    /// The Listen tooltip: the pinyin one when the pinyin will be said.
+    func help(for plan: SpeechPlan) -> String {
+        plan.pinyin != nil && readsPinyin != false ? plan.pinyinHelp ?? plan.help : plan.help
+    }
+
+    /// Reads `text`, or stops if it's the text already being read. With `pinyin` (one numbered
+    /// syllable) the voice says that instead, if it passes the check.
+    func toggle(_ text: String, pinyin: String? = nil) {
         if speaking == text { stop(); return }
         stop()
         guard let voice else { return }
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = voice
-        utterance.volume = volume
-        // A touch slower than conversation: these are words someone is learning.
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
         speaking = text
-        synth.speak(utterance)
+        assert(pinyin == nil || Reading.spoken(pinyin!) == pinyin, "Listen given pinyin a voice can't read: \(pinyin!)")
+        Task {
+            // Only a real verdict is kept: after a timeout this press reads in context and the next one checks again.
+            if pinyin != nil, readsPinyin == nil { readsPinyin = await Self.readsPinyin(voice) }
+            guard speaking == text else { return }   // stopped, or another word, while checking
+            let utterance = AVSpeechUtterance(string: readsPinyin == true ? pinyin ?? text : text)
+            utterance.voice = voice
+            utterance.volume = volume
+            // A touch slower than conversation: these are words someone is learning.
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.9
+            current = ObjectIdentifier(utterance)
+            synth.speak(utterance)
+        }
     }
 
     func stop() {
         guard speaking != nil || synth.isSpeaking else { return }
         synth.stopSpeaking(at: .immediate)
         speaking = nil
+        current = nil
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        let text = utterance.speechString
-        Task { @MainActor in if self.speaking == text { self.speaking = nil } }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in if self.current == id { self.speaking = nil; self.current = nil } }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-        let text = utterance.speechString
-        Task { @MainActor in if self.speaking == text { self.speaking = nil } }
+        let id = ObjectIdentifier(utterance)
+        Task { @MainActor in if self.current == id { self.speaking = nil; self.current = nil } }
+    }
+
+    /// Renders "gei3" and 给, "lv4" and 绿 to memory (never played, a few milliseconds) and
+    /// compares their lengths: a voice that reads pinyin says the same syllable for both; one
+    /// that spells the letters out takes two or three times as long. Nil if a rendering takes
+    /// more than a second: no verdict.
+    private static func readsPinyin(_ voice: AVSpeechSynthesisVoice) async -> Bool? {
+        let checker = AVSpeechSynthesizer()
+        for (pinyin, hanzi) in [("gei3", "给"), ("lv4", "绿")] {
+            let a = await samples(pinyin, voice, checker), b = await samples(hanzi, voice, checker)
+            guard a >= 0, b >= 0 else { return nil }
+            guard b > 0, abs(a - b) <= b / 50 else { return false }
+        }
+        return true
+    }
+
+    private static func samples(_ text: String, _ voice: AVSpeechSynthesisVoice, _ synth: AVSpeechSynthesizer) async -> Int {
+        final class Count: @unchecked Sendable {
+            let lock = NSLock(); var n = 0; var resumed = false
+            var continuation: CheckedContinuation<Int, Never>?
+            func finish(_ value: Int) {
+                lock.lock(); defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true; continuation?.resume(returning: value)
+            }
+        }
+        let count = Count()
+        return await withCheckedContinuation { continuation in
+            count.continuation = continuation
+            let utterance = AVSpeechUtterance(string: text)
+            utterance.voice = voice
+            synth.write(utterance) { buffer in
+                guard let pcm = buffer as? AVAudioPCMBuffer else { return }
+                if pcm.frameLength == 0 { count.lock.lock(); let n = count.n; count.lock.unlock(); count.finish(n) }
+                else { count.lock.lock(); count.n += Int(pcm.frameLength); count.lock.unlock() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { count.finish(-1) }
+        }
     }
 }

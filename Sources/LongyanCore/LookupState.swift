@@ -136,19 +136,42 @@ package extension LookupState {
 package struct SpeechPlan: Equatable {
     package let text: String
     package let help: String
-    package init(text: String, help: String) { self.text = text; self.help = help }
+    /// For a character with more than one reading: this card's reading as numbered pinyin
+    /// ("dei3"), which Apple's Mandarin voices read as that syllable and nothing else. The
+    /// speaker says it instead of `text` when its voice passes `Speaker`'s check.
+    package let pinyin: String?
+    /// The tooltip when `pinyin` is what is said.
+    package let pinyinHelp: String?
+    package init(text: String, help: String, pinyin: String? = nil, pinyinHelp: String? = nil) {
+        self.text = text; self.help = help; self.pinyin = pinyin; self.pinyinHelp = pinyinHelp
+    }
 }
 
 package enum Reading {
     /// Whether two numbered readings sound the same: same syllables, same tones, a neutral
-    /// tone matching any (关系 guan1 xi5 and guan1 xi4 are one word).
-    package static func same(_ a: String, _ b: String) -> Bool {
+    /// tone matching any (关系 guan1 xi5 and guan1 xi4 are one word) unless `neutralMatchesAny`
+    /// is false (得 de and dé are two words).
+    package static func same(_ a: String, _ b: String, neutralMatchesAny: Bool = true) -> Bool {
         let x = a.lowercased().split(separator: " "), y = b.lowercased().split(separator: " ")
         guard x.count == y.count else { return false }
         return zip(x, y).allSatisfy { s, t in
             let (sb, st) = split(s), (tb, tt) = split(t)
-            return sb == tb && (st == tt || st == 5 || tt == 5)
+            return sb == tb && (st == tt || neutralMatchesAny && (st == 5 || tt == 5))
         }
+    }
+
+    /// One numbered syllable as a voice is given it: lower case, ü as v, the neutral tone as 5
+    /// ("Shan4" → "shan4", "nu:3" → "nv3", "de" → "de5"). The erhua r5 (花儿) is er5, which
+    /// Tingting says in 2% of 儿's length. Nil for a syllable with no vowel (m2, hng5, xx5: a
+    /// voice spells those out), more than one syllable, or anything else.
+    package static func spoken(_ reading: String) -> String? {
+        var s = reading.lowercased().replacingOccurrences(of: "u:", with: "v").replacingOccurrences(of: "ü", with: "v")
+        if let last = s.last, !last.isNumber { s += "5" }
+        if s == "r5" { s = "er5" }
+        guard let tone = s.last?.wholeNumberValue, (1...5).contains(tone), s.count >= 2 else { return nil }
+        let letters = s.dropLast()
+        guard letters.allSatisfy({ ("a"..."z").contains($0) }), letters.contains(where: { "aeiouv".contains($0) }) else { return nil }
+        return s
     }
 
     private static func split(_ syllable: Substring) -> (String, Int) {
@@ -159,24 +182,52 @@ package enum Reading {
 
 package extension LookupState {
     /// The word alone when the voice will say it the way this card reads it: a word with one
-    /// reading, or this card's reading being its everyday one (the first, in the hand-set
-    /// order). A rarer reading (好 as hào) is read in context instead, which the voice gets
-    /// right: the word it's part of here (好学), else the clause around it.
+    /// reading, or a longer word read its everyday way (the first, in the hand-set order).
+    /// A character with more than one reading is never read alone: what a voice says for a
+    /// bare character is its own choice, often not the everyday one (Tingting: 得 de, 地 dì,
+    /// 觉 jué, 重 zhòng). It is read in context instead: the word it's part of here (好学),
+    /// else the clause around it.
     var speech: SpeechPlan {
         let word = context.word
+        let lone = word.count == 1
+        // A character's readings differ by any tone, the neutral one too: 得 dé, de and děi.
+        let same = { (a: String, b: String) in Reading.same(a, b, neutralMatchesAny: !lone) }
         let common = senses.filter { !$0.rare }
         var readings: [String] = []
-        for s in common where !readings.contains(where: { Reading.same($0, s.pinyin) }) { readings.append(s.pinyin) }
+        for s in common where !readings.contains(where: { same($0, s.pinyin) }) { readings.append(s.pinyin) }
         let here = headerPinyin
-        // A surname read unlike any sense (单 Shàn) counts as another reading.
-        if grammar?.isName == true, !here.isEmpty, !readings.contains(where: { Reading.same($0, here) }) { readings.append(here) }
-        if readings.count <= 1 || here.isEmpty || Reading.same(here, common.first?.pinyin ?? here) {
+        // A reading unlike any everyday sense (a surname, 单 Shàn; a rare sense) counts as another.
+        if !here.isEmpty, !readings.contains(where: { same($0, here) }) { readings.append(here) }
+        if readings.count <= 1 || here.isEmpty || !lone && same(here, common.first?.pinyin ?? here) {
             return SpeechPlan(text: word, help: "Listen to “\(word)”")
         }
+        // Said as its own syllable where the voice allows (`SpeechPlan.pinyin`), else in context.
+        // Only a known reading: before a pick `here` is just the first sense's.
+        let known = choice != nil || userPicked || grammar != nil
+        let pinyin = !lone ? nil : known ? Reading.spoken(here) : partSyllable.flatMap(Reading.spoken)
+        let pinyinHelp = pinyin.map { _ in "Listen to “\(word)” read \(Pinyin.marked(here))" }
         if let part = partOf {
-            return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)")
+            return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)", pinyin: pinyin, pinyinHelp: pinyinHelp)
         }
-        return SpeechPlan(text: clause, help: "Listen in context (\(word) alone has another reading)")
+        let around = clause
+        return SpeechPlan(text: around, help: around == word ? "Listen to “\(word)”" : "Listen in context (\(word) alone has another reading)",
+                          pinyin: pinyin, pinyinHelp: pinyinHelp)
+    }
+
+    /// This character's own syllable in the word it's part of (银行 hang2 → 行 hang2), when
+    /// that word's meaning is settled (until then its pinyin is its first sense's: 花儿 the
+    /// folk song, huā ér), it has one syllable per character, and it sits in the passage at
+    /// only one place around the character. Nil otherwise.
+    private var partSyllable: String? {
+        guard let part = partOf, part.meaning != nil else { return nil }
+        let chars = Array(part.word), syllables = part.pinyin.split(separator: " ")
+        guard chars.count == syllables.count else { return nil }
+        let p = context.passage, at = context.wordRange.lowerBound
+        let found = (max(0, at - chars.count + 1)...at).filter { start in
+            start + chars.count <= p.count && Array(p[start..<(start + chars.count)]) == chars
+        }
+        let picks = Set(found.map { String(syllables[at - $0]) })
+        return picks.count == 1 ? picks.first : nil
     }
 
     /// The clause around the word, up to its punctuation, within about 20 characters each way.

@@ -9,6 +9,8 @@ Nothing here ships until it is checked and moved up, or deleted. None of the Win
   - Confirm: push release-1.2 to a `win/` branch; `windows.yml` green on x64 and arm64, with the bridge check the same as the Mac's.
 
 **Better**
+- Listen on a card for a character with more than one reading and no longer word around it (的, 了, 得, 行) now reads the whole clause, not the character alone (shared core, r12/speech). Never heard on Windows.
+  - Confirm: in the VM, 他得了感冒 → click 了 → Listen: the clause is read, and 了 is heard as le.
 - A card's work starts when the pointer reaches the eye, or when you click it or press Ctrl+Alt+L, not as soon as you select. Text you select only to copy no longer starts one. (The model still starts loading when the eye appears.)
   - Confirm: in the VM, select text and move away without touching the eye; the log shows no model request (the Mac's `--card-work` check on the PC settings: 1 request before, 0 now).
 - The reading model runs at low priority, so other programs come first while a card is made.

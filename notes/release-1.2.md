@@ -16,12 +16,16 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 - Clicking a word opens the same word the phrase card lists. Before, the two could split a sentence differently.
 - Words are split right more often: 十|分钟, 这|时候, 我|等一下, 小|姑娘, and words with letters in them such as U盘 and B站.
 - Text with invisible characters, spaces between the characters (some PDFs), or pinyin written after each character or word is read as plain Chinese. Names written in pinyin, such as Lǐ Míng, stay.
+- Listen says a character the way the card reads it when it has more than one reading (得 as děi, 长 as zhǎng).
 - The eye no longer appears for a drag that selects no text, such as files in Finder. The app no longer sends ⌘C to games, virtual machines or Screen Sharing, where it isn't copy.
 
 **Fixed**
 
 - A reading model that stops answering no longer leaves a card waiting: after 20 seconds with no answer (60 with Ollama) the card stops asking and says the model didn't answer.
 - Cards no longer show an error's raw text.
+- 的 and 了 inside a word are read as that word reads them: 了解 (liǎo), 目的 (dì), 的确 (dí). Before, the card showed de or le.
+- On a phrase card, 得 after words such as 还, 就 and 也 is no longer taken for the particle de (我还得等: děi).
+- A % or a currency sign at the edge of a selection is kept (1.5%, ¥299).
 - In Safari, the card opens the word that was selected when it is the first word of a list item or the last word on a line. Before, it could come with the bullet or lose its last character.
 - After switching to another meaning, the pinyin at the top of a card could show a syllable twice (还是 as "hái hái").
 - A long "Part of" line no longer runs off the card's edge.
