@@ -370,11 +370,11 @@ enum NotesBuilder {
     }
 
     /// A usage note (usage-notes.json): short, at least one Chinese example with its English in
-    /// straight double quotes, no em dash, no sentence starting with "You", and none of the
-    /// grammar terms a learner may not know.
+    /// straight double quotes, no em dash, no sentence starting with "You", none of the grammar
+    /// terms a reader may not know, and no talk of learners or mistakes outside a quoted translation.
     static func usageProblems(in note: String) -> [String] {
         var out: [String] = []
-        if note.count > 160 { out.append("\(note.count) characters (160 at most)") }
+        if note.count > 280 { out.append("\(note.count) characters (280 at most)") }
         if note.range(of: #"\p{Han}+[,，:：;；？！]?\s*"[^"\p{Han}]+""#, options: .regularExpression) == nil {
             out.append("no Chinese example followed by its English in \"double quotes\"")
         }
@@ -389,6 +389,11 @@ enum NotesBuilder {
         for term in ["aspect", "complement", "particle", "measure word", "classifier", "modal", "adverb", "preposition", "passive"]
             where note.range(of: "\\b" + term + "(s|es)?\\b", options: [.regularExpression, .caseInsensitive]) != nil {
             out.append("uses \"\(term)\"")
+        }
+        // Whole words, in our own sentences only (not inside a quoted translation).
+        for term in ["learners?", "beginners?", "mistakes?", "easy to get wrong"]
+            where ours.range(of: "\\b" + term + "\\b", options: [.regularExpression, .caseInsensitive]) != nil {
+            out.append("uses \"\(term.replacingOccurrences(of: "s?", with: ""))\"")
         }
         return out
     }
@@ -408,8 +413,10 @@ enum NotesBuilder {
             }
         }
         // Two notes for one word (只 zhī / zhǐ) never both fit a sense: the card would show the first only.
+        // A note shown only after a time (就) and one shown elsewhere may: their places never meet.
         for (word, entries) in Dictionary(grouping: notes, by: \.word) where entries.count > 1 {
-            for s in dict.senses(for: word, handOrdered: false) where entries.filter({ $0.fits(s) }).count > 1 {
+            for s in dict.senses(for: word, handOrdered: false)
+                where entries.filter({ $0.fits(s) && $0.after == "time" }).count > 1 || entries.filter({ $0.fits(s) && $0.after != "time" }).count > 1 {
                 out.append("usage note \(word): two notes fit [\(s.pinyin)] \(s.gloss)")
             }
         }
@@ -439,20 +446,41 @@ enum NotesBuilder {
             row.choices[jiu.id] = SenseChoice(senseNumber: i + 1, meaningHere: "as soon as")
             return guess && failed && asking && usage(row.note(jiu))
         }
+        func starts(_ n: StoredNote?, _ prefix: String) -> Bool { usage(n) && n?.note.hasPrefix(prefix) == true }
+        let late = "Put after a time", then = "The second action"
+        // 就: the note for "after a time or amount" exactly where UsageNotes.followsTime holds, the other one elsewhere.
+        let jiu: [(String, String, String?)] = [
+            ("他六点就来了", "as soon as", late), ("他6点就来了", "as soon as", late), ("他六点钟就到了", "in that case", late),
+            ("十块钱就够了", "as little as", late), ("十多分钟就到", "as soon as", late), ("两个小时就做完了", "as soon as", late),
+            ("一个半小时就到了", "as soon as", late), ("三天就看完了", "as soon as", late), ("他今天就走", "as soon as", late),
+            ("现在就去", "as soon as", late), ("吃完就走", "as soon as", then), ("一看就懂", "as soon as", then),
+            ("如果下雨就不去", "in that case", then), ("他马上就来", "as soon as", then), ("这个就是", "in that case", then),
+            ("那天就下雨了", "as soon as", then), ("就他一个人", "as little as", nil), ("我就要这个", "with regard to", nil),
+        ]
+        let jiuFails = jiu.filter { text, gloss, want in
+            let n = card(text, "就", gloss)
+            return want.map { !starts(n, $0) } ?? usage(n)
+        }.map(\.0)
         let cases: [(Bool, String)] = [
-            (usage(card("他六点就来了", "就", "as soon as")), "他六点就来了: 就 shows its usage note"),
+            (jiuFails.isEmpty, "就 shows the right one of its two notes (failed: \(jiuFails.joined(separator: " ")))"),
+            (UsageNotes.followsTime(Array("他六点就"), at: 3) && !UsageNotes.followsTime(Array("这个就"), at: 2)
+                && !UsageNotes.followsTime(Array("马上就"), at: 2) && !UsageNotes.followsTime(Array("就"), at: 0),
+             "followsTime: 六点 yes; 这个, 马上 and nothing before no"),
             (!usage(card("我们下午开会", "会", "to meet")) && !usage(card("会议开始了", "会", "meeting; gathering")),
              "会 as \"to meet\" or \"meeting\" shows none"),
             (Segmenter.word(at: 5, in: Array("我们下午开会"), dict: dict)?.word == "开会" && Segmenter.word(at: 0, in: Array("会议开始了"), dict: dict)?.word == "会议",
              "开会 and 会议 are their own words, with no usage note"),
-            (usage(card("我会游泳", "会", "to have the skill")) && usage(card("明天会下雨", "会", "likely")), "会 as \"can\" and \"will\" shows it"),
+            (starts(card("我会游泳", "会", "to have the skill"), "For things that had to be learned") && starts(card("明天会下雨", "会", "likely"), "A prediction"),
+             "会 as \"can\" and \"will\" shows its note for each"),
+            (starts(card("我们都去", "都", "all; both"), "Comes after whoever") && starts(card("都十点了", "都", "already"), "都十点了 is"),
+             "都 as \"all\" and \"already\" shows its note for each"),
             (usage(card("我去过北京", "过", "experienced action")), "我去过北京: 过 shows its usage note"),
             (!usage(card("我们过马路吧", "过", "to cross")), "过 as \"to cross\" shows none"),
             (card("这件事跟你没关系。", "关系", "guanxi")?.tag == "cultural_context", "a word with a sense note shows the sense note"),
             (card("他六点就来了", "就", nil) == nil && card("我会游泳", "会", nil) == nil, "while the pick is pending, none shows"),
             (usage(card("他買了兩本書", "兩", "two")) && !usage(card("他買了兩本書", "兩", "tael")), "traditional 兩 finds 两's note, on \"two\" only"),
-            (card("一只猫", "只", "classifier for birds")?.note.hasPrefix("Counts animals") == true
-                && card("我只有十块", "只", "only; merely")?.note.hasPrefix("\"Only\"") == true, "只 has a note for each reading"),
+            (starts(card("一只猫", "只", "classifier for birds"), "The counting word for animals")
+                && starts(card("我只有十块", "只", "only; merely"), "我只有十块 is"), "只 has a note for each reading"),
             (phraseRow(), "a phrase row shows a usage note only on a settled pick, as the word card does"),
             (usageProblems(in: #"Softens a guess: 你是学生吧？ "You're a student, right?""#).isEmpty
                 && usageProblems(in: #"Tea: 茶, "tea." You drink it."#).contains("a sentence starts with You")
@@ -463,6 +491,10 @@ enum NotesBuilder {
              "the lint flags a sentence of ours starting with You, never an English rendering in quotes"),
             (usageProblems(in: #"Complementary: 茶, "tea"."#).isEmpty && usageProblems(in: #"A complement: 茶, "tea"."#) == ["uses \"complement\""],
              "the lint's banned terms are whole words"),
+            (usageProblems(in: #"Learners mix it up: 茶, "tea"."#) == ["uses \"learner\""] && usageProblems(in: #"A common Mistake: 茶, "tea"."#) == ["uses \"mistake\""]
+                && usageProblems(in: #"It is easy to get wrong: 茶, "tea"."#) == ["uses \"easy to get wrong\""]
+                && usageProblems(in: #"Mistaken: 茶, "no mistakes, beginner"."#).isEmpty,
+             "the lint rejects talk of learners and mistakes, as whole words and outside quoted translations"),
         ]
         for (ok, what) in cases where !ok { out.append("usage case failed: \(what)") }
         return out

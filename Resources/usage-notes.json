@@ -2,503 +2,522 @@
   {
     "word": "就",
     "pinyin": "jiu4",
+    "only": ["in that case", "as soon as"],
+    "note": "The second action comes straight after the first: 吃完就走, \"we'll go as soon as we've eaten\", 一看就懂, \"understood it at a glance\". It also sits where \"then\" would go after 如果 or 要是: 如果下雨就不去, \"if it rains we won't go\"."
+  },
+  {
+    "word": "就",
+    "pinyin": "jiu4",
+    "after": "time",
     "only": ["in that case", "as soon as", "as little as"],
-    "note": "Then, or right after: 吃完就走, \"eat, then go\". With a time or amount, sooner or less than expected: 他六点就来了, \"he came as early as six\"."
+    "note": "Put after a time, it means that was early. 他六点就来了 is \"he was already here at six\", said by someone who expected him later. It works the same with amounts: 十块钱就够了, \"ten yuan will do\"."
   },
   {
     "word": "才",
     "pinyin": "cai2",
     "only": ["then and only then", "before an expression of quantity"],
-    "note": "Later than expected, the opposite of 就: 他十点才来, \"he didn't come until ten\". Before a number, \"only\": 才五块, \"only five yuan\"."
+    "note": "Put after a time, it means that was late. 他十点才来 is \"he didn't turn up until ten\". No 了 follows the verb. With amounts it means \"only\": 才五块, \"only five yuan\"."
   },
   {
     "word": "着",
     "pinyin": "zhe5",
     "only": ["action in progress or ongoing state"],
-    "note": "After a verb, shows a state that continues: 门开着, \"the door is open\"; 他笑着说, \"he said it smiling\"."
+    "note": "门开着 means the door is open, and stays that way. That's what 着 adds to a verb: the result is still there. 他穿着红衣服, \"he's wearing red\". It isn't the same as 在, which is for an action under way: 他在穿衣服 is \"he's getting dressed\"."
   },
   {
     "word": "过",
     "pinyin": "guo5",
     "only": ["experienced action"],
-    "note": "After a verb, means having done it at some time before: 我去过北京, \"I've been to Beijing\". With 了 it can just mean done: 吃过饭了, \"have eaten\"."
+    "note": "我去过北京 is \"I've been to Beijing\": at some point, at least once, and it's over. For something that has never happened, use 没 and keep the 过: 我没去过. Compare 我去了北京, \"I went to Beijing\", which is about one particular trip."
   },
   {
     "word": "把",
     "pinyin": "ba3",
     "only": ["object before the verb"],
-    "note": "Puts the thing acted on before the verb: 把书放下, \"put the book down\". The verb needs something after it, here 下."
+    "note": "把书放下 is \"put the book down\", built as 把 + the book + what happens to it. It's the usual pattern when something gets moved, changed or used up. The verb can't stand bare: 把书放 is not a complete sentence. Something has to come after it, such as 下, 完 or 在桌子上."
   },
   {
     "word": "被",
     "pinyin": "bei4",
     "only": ["passive voice"],
-    "note": "Marks something done to the subject: 他被老师批评了, \"he was criticised by the teacher\". Mostly used for unwelcome events."
+    "note": "他被老师批评了 is \"he got told off by the teacher\". Whoever did it comes after 被 and can be left out: 钱包被偷了, \"the wallet was stolen\". In speech it's mostly for things that went badly, though good news can take it too: 他被录取了, \"he got in\"."
   },
   {
     "word": "会",
     "pinyin": "hui4",
-    "only": ["to have the skill", "to be likely to"],
-    "note": "A learned skill, or something likely: 我会游泳, \"I can swim\"; 明天会下雨, \"it will rain tomorrow\". Ability on the day is 能."
+    "only": ["to have the skill"],
+    "note": "For things that had to be learned: 我会游泳, \"I can swim\", 她会说日语, \"she speaks Japanese\". If the question is whether it's possible today, 能 is the word. Someone with a broken arm 会游泳 but 不能游泳."
+  },
+  {
+    "word": "会",
+    "pinyin": "hui4",
+    "only": ["to be likely to"],
+    "note": "A prediction: 明天会下雨, \"it's going to rain tomorrow\", 他不会来的, \"he won't come\". The 的 at the end of the second makes it sound sure. This 会 has nothing to do with skill."
   },
   {
     "word": "再",
     "pinyin": "zai4",
     "only": ["again; once more"],
-    "note": "Again, for something not yet done: 明天再来, \"come again tomorrow\". For something that already happened again, use 又."
+    "note": "For something that hasn't happened yet: 明天再来, \"come again tomorrow\", 再说一遍, \"say it once more\". It also puts things off: 以后再说, \"let's talk about it later\". If the repeat has already happened, the word is 又."
   },
   {
     "word": "又",
     "pinyin": "you4",
     "only": ["(once) again"],
-    "note": "Again, for something that has already happened: 他又迟到了, \"he was late again\". Often sounds annoyed."
+    "note": "For a repeat that has already happened: 他又迟到了, \"he was late again\", 又下雨了, \"it's raining again\". It usually carries a sigh. A repeat still to come usually takes 再: 明天再来."
   },
   {
     "word": "两",
     "pinyin": "liang3",
     "only": ["two"],
-    "note": "Two, when counting things: 两个人, \"two people\". 二 is for the number itself: 第二, 十二."
+    "note": "Two of something: 两个人, \"two people\", 两天, \"two days\", 两点, \"two o'clock\". 二 is for the number as a number: 第二, 十二, 二月. So \"two people\" is never 二个人."
   },
   {
     "word": "还",
     "pinyin": "hai2",
     "only": ["still", "also", "in addition", "fairly", "yet", "passably", "else"],
-    "note": "Still, or in addition: 他还在睡觉, \"he's still asleep\"; 还要一杯, \"one more glass\". 还好 and 还可以 mean \"all right, not bad\"."
+    "note": "他还在睡觉 is \"he's still asleep\", and 还没来 is \"hasn't come yet\". It can also add one more thing: 还要一杯, \"another glass\". In front of 好 or 可以 it lowers the praise: 还好, 还可以, \"not bad, all right\"."
   },
   {
     "word": "都",
     "pinyin": "dou1",
-    "only": ["all; both", "already"],
-    "note": "Sums up what comes before it: 我们都去, \"we're all going\". 都十点了, \"it's already ten\", complains that it is late."
+    "only": ["all; both"],
+    "note": "Comes after whoever it covers and before the verb: 我们都去, \"we're all going\", 他们都是学生, \"they're all students\". With two people it means \"both\". It never goes in front of the people it covers: 我们都去, not 都我们去."
+  },
+  {
+    "word": "都",
+    "pinyin": "dou1",
+    "only": ["already"],
+    "note": "都十点了 is \"it's ten already\", said when that feels late. It works with ages and amounts too: 都三十了, \"thirty already\". A 了 nearly always follows the time or amount."
   },
   {
     "word": "也",
     "pinyin": "ye3",
     "only": ["also"],
-    "note": "Comes before the verb, never at the end: 我也去, \"I'm going too\". After a question word it means \"any\": 什么也不吃, \"eats nothing at all\"."
+    "note": "我也去, \"I'm going too\". 也 stays in front of the verb, so it can't end a sentence the way \"too\" does. After 什么, 谁 or 哪儿 with a negative, it means none at all: 什么也不吃, \"won't eat anything\"."
   },
   {
     "word": "能",
     "pinyin": "neng2",
     "only": ["can", "to be able to"],
-    "note": "Able to because the situation allows: 我今天不能来, \"I can't come today\". A learned skill is 会: 会开车, \"can drive\"."
+    "note": "Possible because nothing is in the way: 我今天不能来, \"I can't come today\", 这儿能停车吗？ \"Can I park here?\" A skill that was learned is 会. Someone who 会开车 may still 不能开车 after a drink."
   },
   {
     "word": "要",
     "pinyin": "yao4",
     "only": ["to want", "need to", "about to"],
-    "note": "Want, need or about to, by context: 我要咖啡, \"I'd like coffee\"; 要下雨了, \"it's about to rain\". 不要 is \"don't\" or \"don't want\", not \"don't need\"."
+    "note": "我要咖啡 is \"I'd like coffee\", 我要走了 is \"I'm about to go\", 你要小心 is \"be careful\". Which one it is comes from what follows. In front of a verb, 不要 means \"don't\", as in 不要走. \"Don't need to\" is 不用."
   },
   {
     "word": "想",
     "pinyin": "xiang3",
-    "only": ["to desire", "to miss"],
-    "note": "Before a verb, \"would like to\", softer than 要: 我想回家, \"I'd like to go home\". 想你 is \"miss you\"."
+    "only": ["to desire", "to miss", "to believe"],
+    "note": "In front of a verb it's a wish: 我想回家, \"I'd like to go home\". It is softer than 要, which sounds decided. With a person after it, it means missing them: 我想你. With a whole sentence after it, it's \"I think\": 我想他不来了."
   },
   {
     "word": "可以",
     "pinyin": "ke3 yi3",
     "only": ["can", "may", "possible"],
-    "note": "Allowed to, or fine to: 这儿可以拍照吗？ \"May I take photos here?\" 不可以 is a refusal; \"unable to\" is 不能."
+    "note": "Permission, or that something is fine: 这儿可以拍照吗？ \"Is it all right to take photos here?\" 不可以 is a flat no. When the point is being unable, the word is 不能."
   },
   {
     "word": "给",
     "pinyin": "gei3",
     "only": ["to", "for"],
-    "note": "Give, or \"for, to\" before a verb: 给我打电话, \"call me\"; 我给你看, \"I'll show you\"."
+    "note": "给我打电话 is \"call me\", 我给你看 is \"I'll show you\". Put before a verb, 给 says who it is for or who receives it. On its own it's the verb \"give\": 给我一杯水, \"give me a glass of water\"."
   },
   {
     "word": "跟",
     "pinyin": "gen1",
     "only": ["with", "and (joining"],
-    "note": "\"With\" or \"and\" before a person: 我跟他去, \"I'm going with him\". 跟…一样 is \"the same as\": 跟我的一样, \"same as mine\"."
+    "note": "我跟他去 is \"I'm going with him\". The person goes right after 跟 and the verb comes last. It also joins two people like \"and\": 我跟他都是学生. 跟…一样 means \"the same as\": 跟我的一样, \"same as mine\"."
   },
   {
     "word": "吧",
     "pinyin": "ba5",
-    "note": "Softens a sentence into a suggestion or a guess: 走吧, \"let's go\"; 你是学生吧？ \"You're a student, right?\""
+    "note": "Turns a statement into a suggestion or a guess. 走吧, \"let's go\". 你是学生吧？ \"You're a student, aren't you?\" Without it, 走 is an order and 你是学生 is a claim."
   },
   {
     "word": "呢",
     "pinyin": "ne5",
     "only": ["used in questions", "still holds"],
-    "note": "Turns the question back: 我很好，你呢？ \"I'm fine, and you?\" After a verb it shows something going on: 他睡觉呢, \"he's sleeping\"."
+    "note": "我很好，你呢？ \"I'm fine, how about you?\" 呢 sends the same question back without repeating it. It also asks where something is: 我的手机呢？ \"Where's my phone?\" After a verb it means still going on: 他睡觉呢."
   },
   {
     "word": "啊",
     "pinyin": "a5",
-    "note": "Adds feeling to the end of a sentence, with no meaning of its own: 好啊, \"sure!\"; 真贵啊, \"so expensive!\""
+    "note": "Adds feeling and nothing else: 好啊, \"sure!\", 真贵啊, \"that's expensive!\", 是啊, \"yes, it is\". After certain sounds it gets written 呀, 哇 or 哪, which are the same word."
   },
   {
     "word": "个",
     "pinyin": "ge4",
     "after": "count",
     "only": ["classifier used before a noun"],
-    "note": "The general counting word, needed between a number and a thing: 三个人, \"three people\"; 这个, \"this one\"."
+    "note": "The counting word used when no special one applies, and the most common: 三个人, 一个问题, 这个. A number or 这/那 usually can't go straight onto a noun, so something sits between them, and 个 is the default. Days and years need nothing: 三天, 两年."
   },
   {
     "word": "只",
     "pinyin": "zhi1",
     "after": "count",
     "only": ["classifier for birds"],
-    "note": "Counts animals and one of a pair: 一只猫, \"a cat\"; 一只手, \"one hand\"."
+    "note": "The counting word for animals, and for one of a pair: 一只猫, 两只鸟, 一只手, 一只鞋. A pair together is 一双: 一双鞋, \"a pair of shoes\"."
   },
   {
     "word": "只",
     "pinyin": "zhi3",
     "only": ["only"],
-    "note": "\"Only\", placed before the verb, not before the thing: 我只有十块, \"I only have ten yuan\"."
+    "note": "我只有十块 is \"I only have ten yuan\". 只 usually goes in front of the verb, not the thing: 我只有十块, not 只十块. 只是 means \"it's just that\"."
   },
   {
     "word": "条",
     "pinyin": "tiao2",
     "after": "count",
     "only": ["classifier for long thin"],
-    "note": "Counts long, thin things: 一条路, \"a road\"; 一条鱼, \"a fish\"; 一条裤子, \"a pair of trousers\"."
+    "note": "The counting word for long, narrow things: 一条路, 一条河, 一条鱼, 一条裤子. It also counts news and messages: 一条新闻, 两条短信."
   },
   {
     "word": "张",
     "pinyin": "zhang1",
     "after": "count",
     "only": ["classifier for flat objects"],
-    "note": "Counts flat things: 一张纸, \"a sheet of paper\"; 一张桌子, \"a table\"; 两张票, \"two tickets\"."
+    "note": "The counting word for anything flat: paper, tickets, photos, tables, beds. 一张纸, 两张票, 那张照片. A number can't sit directly in front of 纸 or 票, so 一纸 and 两票 are wrong."
   },
   {
     "word": "次",
     "pinyin": "ci4",
     "after": "count",
     "only": ["classifier for enumerated events"],
-    "note": "Counts times something happens: 去过三次, \"have been three times\"; 下次, \"next time\"."
+    "note": "How many times something happens: 去过三次, \"have been three times\", 上次, \"last time\", 下次, \"next time\", 第一次, \"the first time\". It can go after the verb or before the noun: 去了一次北京. With a person it goes after: 见过他一次."
   },
   {
     "word": "遍",
     "pinyin": "bian4",
     "after": "count",
     "only": ["classifier for actions"],
-    "note": "Counts times done from start to finish: 再说一遍, \"say it once more\"; 看了两遍, \"watched it through twice\"."
+    "note": "A time through from start to finish. 再说一遍 is \"say it again\", the whole thing. 这本书我看了两遍 means read cover to cover twice. 次 only counts occasions and says nothing about finishing."
   },
   {
     "word": "趟",
     "pinyin": "tang4",
     "after": "count",
     "only": ["round trips", "a trip"],
-    "note": "Counts trips there and back: 我去一趟银行, \"I'm making a trip to the bank\"."
+    "note": "A trip out and back: 我去一趟银行, \"I'm popping to the bank\", 白跑一趟, \"a wasted trip\". It also counts scheduled runs of a train or bus: 这趟车, \"this train\"."
   },
   {
     "word": "完",
     "pinyin": "wan2",
     "only": ["to finish"],
-    "note": "After a verb, shows it is finished: 吃完了, \"finished eating\"; 没看完, \"didn't finish reading it\"."
+    "note": "After a verb, it means to the end: 吃完了, \"finished eating\", 看完这本书, \"finish this book\". Not finished is 没…完: 我还没写完. With 得 or 不 in between, it's about whether that's possible: 吃不完, \"can't finish it\"."
   },
   {
     "word": "到",
     "pinyin": "dao4",
     "only": ["verb complement"],
-    "note": "After a verb, shows it succeeded or reached somewhere: 找到了, \"found it\"; 没听到, \"didn't hear it\"; 走到学校, \"walk to school\"."
+    "note": "After a verb, it means the action got somewhere. 找 is to look for and 找到 is to find. 听 is to listen and 听到 is to hear. 没找到, \"didn't find it\". With a place it's just \"to\": 走到学校, \"walk to school\"."
   },
   {
     "word": "起来",
     "pinyin": "qi5 lai5",
     "only": ["beginning and continuation", "preliminary judgment"],
-    "note": "After a verb, shows starting or an impression: 笑起来, \"started laughing\"; 看起来很贵, \"it looks expensive\"."
+    "note": "After a verb it often has nothing to do with rising. 笑起来 is \"burst out laughing\", something starting. 看起来很贵 is \"it looks expensive\" and 听起来不错 is \"sounds good\", a first impression. 想起来 is \"remember\"."
   },
   {
     "word": "下去",
     "pinyin": "xia4 qu4",
     "only": ["to go on", "to continue"],
-    "note": "After a verb, \"keep on\": 说下去, \"go on talking\"; 这样下去不行, \"it can't go on like this\"."
+    "note": "After a verb, it means carrying on: 说下去, \"go on\", 这样下去不行, \"this can't go on\", 活下去, \"keep living\". Going down a place is written the same way: 走下去."
   },
   {
     "word": "出来",
     "pinyin": "chu5 lai5",
     "only": ["after a verb"],
-    "note": "After a verb, shows something coming out or being worked out: 拿出来, \"take it out\"; 看不出来, \"can't tell by looking\"."
+    "note": "After a verb, something comes out or becomes clear: 拿出来, \"take it out\", 说出来, \"say it out loud\". 看不出来 is \"can't tell by looking\", 想不出来 is \"can't come up with it\"."
   },
   {
     "word": "二",
     "pinyin": "er4",
     "only": ["two", "2"],
-    "note": "The number itself: 第二, \"second\"; 十二, \"twelve\"; 二月, \"February\". Counting things uses 两: 两本书, \"two books\"."
+    "note": "The number as a number: 第二, 十二, 二月, 二楼. For two of something the word is 两: 两个, 两天. Both appear in 两百二十二."
   },
   {
     "word": "刚",
     "pinyin": "gang1",
     "only": ["only a short while ago"],
-    "note": "\"Just\", placed before the verb: 我刚到, \"I've just arrived\". 刚才 is a time word, \"a moment ago\"."
+    "note": "我刚到 is \"I've just arrived\". 刚 sits in front of the verb. 刚才 is different: it names a time, \"a moment ago\", and can start the sentence."
   },
   {
     "word": "刚才",
     "pinyin": "gang1 cai2",
-    "note": "A moment ago, used like a time word: 刚才你去哪儿了？ \"Where were you just now?\" \"Have just done\" is 刚: 我刚吃完, \"I just finished eating\"."
+    "note": "A moment ago, as a time: 刚才谁来了？ \"Who was here just now?\" It behaves like 昨天 and can start a sentence. 刚 is the one that goes in front of the verb for \"have just\": 我刚吃完."
   },
   {
     "word": "后来",
     "pinyin": "hou4 lai2",
     "only": ["afterwards"],
-    "note": "\"Afterwards\", only for things already past: 后来他搬走了, \"later he moved away\". For the future, use 以后."
+    "note": "Later on, in a story about the past: 后来他搬走了, \"later he moved away\". It can't be used for the future and can't follow a time or an event, so \"after class\" is 下课以后, not 下课后来."
   },
   {
     "word": "以后",
     "pinyin": "yi3 hou4",
-    "note": "\"After\" or \"from now on\": 下课以后, \"after class\"; 以后再说, \"we'll talk about it later\". Works for past and future."
+    "note": "After something, or from now on: 下课以后, \"after class\", 三年以后, \"three years later\", 以后再说, \"we'll talk about it later\". Unlike 后来 it works for the future and can follow a time or an event."
   },
   {
     "word": "认识",
     "pinyin": "ren4 shi5",
     "only": ["to know", "to recognize", "to be familiar", "to get acquainted"],
-    "note": "Know a person, place or character from having met it: 我认识他, \"I know him\". Knowing a fact is 知道."
+    "note": "To know a person, a place or a character by having met it: 我认识他, \"I know him\", 这个字我不认识, \"I don't know this character\". Knowing a fact is 知道. 认识你很高兴 is \"nice to meet you\"."
   },
   {
     "word": "知道",
     "pinyin": "zhi1 dao4",
-    "note": "Know a fact: 我知道他是谁, \"I know who he is\". Knowing a person is 认识; 知道他 only means having heard of him."
+    "note": "To know a fact: 我知道他是谁, \"I know who he is\", 不知道, \"no idea\". With a person, 我知道他 usually means having heard of him. Knowing him personally is 认识."
   },
   {
     "word": "不",
     "pinyin": "bu4",
     "only": ["not"],
-    "note": "\"Not\" for habits, the future and what something is like: 我不喝酒, \"I don't drink\". \"Didn't\" is 没, and 有 always takes 没."
+    "note": "Not, for habits, wishes, the future and descriptions: 我不喝酒, \"I don't drink\", 明天不去, \"not going tomorrow\", 不贵, \"not expensive\". What didn't happen takes 没: 昨天没去. 有 is always 没有."
   },
   {
     "word": "没",
     "pinyin": "mei2",
-    "note": "\"Didn't\" or \"haven't\": 我没去, \"I didn't go\". Also the only way to say \"don't have\": 没有钱, \"have no money\". 了 usually goes: 我没去, not 我没去了."
+    "note": "Didn't, or hasn't: 我没去, \"I didn't go\", 他还没来, \"he hasn't come yet\". The 了 after the verb disappears: 去了 becomes 没去. It's also how to say there isn't any: 没有钱, 没时间."
   },
   {
     "word": "见面",
     "pinyin": "jian4 mian4",
-    "note": "The person met goes before it with 跟, not after: 跟朋友见面, \"meet a friend\". It splits: 见过一次面, \"have met once\"."
+    "note": "Two words that travel together, 见 and 面, so no person can follow them. \"Meet a friend\" is 跟朋友见面. Extra words go in the middle: 见过一次面, \"have met once\", 见个面, \"meet up\"."
   },
   {
     "word": "帮忙",
     "pinyin": "bang1 mang2",
-    "note": "Takes no person after it: 帮我一个忙, \"do me a favour\", not 帮忙我. 帮了大忙 is \"was a big help\"."
+    "note": "帮 and 忙 stay a pair, so the person helped can't come after. 帮我 or 帮我一个忙 is \"help me\", \"do me a favour\". 帮了大忙 is \"was a big help\". 需要帮忙吗？ \"Need a hand?\""
   },
   {
     "word": "结婚",
     "pinyin": "jie2 hun1",
-    "note": "The person married goes before it with 跟: 她跟他结婚了, \"she married him\". It splits: 结过两次婚, \"has been married twice\"."
+    "note": "她跟他结婚了 is \"she married him\". The person goes in front with 跟, never after. It splits for extra detail: 结过两次婚, \"has been married twice\", 结了婚, \"got married\"."
   },
   {
     "word": "生气",
     "pinyin": "sheng1 qi4",
     "only": ["to get angry"],
-    "note": "The person can go in the middle: 生他的气, \"angry with him\". 别生气 is \"don't be angry\"."
+    "note": "Angry. 别生气, \"don't be angry\". To be angry at someone, the person goes in the middle with 的: 生他的气. 跟他生气 says the same."
   },
   {
     "word": "睡觉",
     "pinyin": "shui4 jiao4",
-    "note": "It splits when something is added: 睡了一觉, \"had a sleep\"; 睡不着觉, \"can't get to sleep\"."
+    "note": "睡 is the verb and 觉 is the sleep, so they come apart: 睡了一觉, \"had a sleep\", 睡午觉, \"take a nap\", 睡不着觉, \"can't get to sleep\". With a length of time, 觉 usually drops: 睡了八个小时."
   },
   {
     "word": "或者",
     "pinyin": "huo4 zhe3",
     "only": ["or"],
-    "note": "\"Or\" in statements: 茶或者咖啡都行, \"tea or coffee, either is fine\". In a question that asks for a choice, use 还是."
+    "note": "Or, in a statement: 茶或者咖啡都行, \"tea or coffee, either's fine\". A question that asks someone to choose uses 还是: 茶还是咖啡？"
   },
   {
     "word": "一点",
     "pinyin": "yi1 dian3",
     "only": ["a bit"],
-    "note": "\"A little\", after a describing word or verb: 快一点, \"a bit faster\"; 喝一点水, \"drink a little water\". \"A bit too\", before the word, is 有点."
+    "note": "A little. After a describing word it compares: 快一点, \"a bit faster\", 便宜一点, \"a bit cheaper\". Before a noun it's a small amount: 喝一点水. For something unwelcome there is a different word, 有点, which goes in front: 有点贵, \"a bit pricey\"."
   },
   {
     "word": "觉得",
     "pinyin": "jue2 de5",
-    "note": "\"Think\" as an opinion or feeling: 我觉得很好, \"I think it's good\". Thinking something over is 想."
+    "note": "For an opinion or a feeling: 我觉得很好, \"I think it's good\", 我觉得冷, \"I feel cold\". Turning something over in the mind is 想. 你觉得呢？ \"What do you think?\""
   },
   {
     "word": "其实",
     "pinyin": "qi2 shi2",
-    "note": "\"Actually\", correcting what was just said or assumed: 其实我不饿, \"actually, I'm not hungry\"."
+    "note": "Actually, when the truth differs from what was said or assumed: 其实我不饿, \"I'm not hungry, actually\", 他看起来很凶，其实人很好, \"he looks fierce, but he's kind\"."
   },
   {
     "word": "本来",
     "pinyin": "ben3 lai2",
     "only": ["original", "at first"],
-    "note": "How things were before they changed: 我本来想去, \"I was going to go\". 本来就 is \"always was\": 本来就是我的, \"it was mine all along\"."
+    "note": "How things stood before they changed: 我本来想去, \"I was going to go\" (and then didn't). 本来就 means it was always so: 本来就是我的, \"it was mine all along\"."
   },
   {
     "word": "一定",
     "pinyin": "yi1 ding4",
     "only": ["definitely"],
-    "note": "\"Definitely\": 我一定来, \"I'll definitely come\". 不一定 is \"not necessarily\", not \"definitely not\"."
+    "note": "我一定来 is \"I'll definitely come\". 一定要 is \"must\": 一定要来. The negative is the surprise. 不一定 means \"not necessarily\", \"maybe not\". \"Definitely not\" is 一定不."
   },
   {
     "word": "好像",
     "pinyin": "hao3 xiang4",
-    "note": "\"Seems\", when not sure: 他好像不在, \"he doesn't seem to be in\". Also \"like\": 好像做梦一样, \"like a dream\"."
+    "note": "Seems, said without being sure: 他好像不在, \"he doesn't seem to be in\", 好像要下雨了, \"looks like rain\". It also compares: 好像做梦一样, \"like a dream\"."
   },
   {
     "word": "算了",
     "pinyin": "suan4 le5",
-    "note": "\"Forget it\", dropping a plan or an argument: 算了，不买了, \"forget it, I won't buy it\"."
+    "note": "Forget it. 算了，不买了, \"never mind, I won't buy it\". 算了吧 talks someone else out of something: \"let it go\". It closes the matter and can sound fed up."
   },
   {
     "word": "得",
     "pinyin": "de5",
     "only": ["structural particle"],
-    "note": "After a verb, leads into how well it is done: 说得很好, \"speaks very well\". Between verb and result it means \"can\": 听得懂, \"can understand\"."
+    "note": "The link between a verb and a remark about how it went. 说得很好 is \"speaks very well\", 来得太晚 is \"came too late\". When the verb has an object, the verb is said twice: 说中文说得很好, \"speaks Chinese very well\"."
   },
   {
     "word": "得",
     "pinyin": "dei3",
-    "note": "Read děi, \"have to\": 我得走了, \"I have to go\". The negative is 不用, \"no need\", not 不得."
+    "note": "Read děi here: have to. 我得走了, \"I've got to go\", 你得小心, \"you'll have to be careful\". It's spoken and casual. The negative isn't 不得. It's 不用, \"no need\"."
   },
   {
     "word": "地",
     "pinyin": "de5",
-    "note": "Read de, it links a describing word to the verb after it: 慢慢地走, \"walk slowly\"."
+    "note": "Read de here. It turns the word before it into a description of how something is done: 慢慢地走, \"walk slowly\", 高兴地说, \"said happily\". In casual writing it's often replaced by 的."
   },
   {
     "word": "在",
     "pinyin": "zai4",
     "only": ["action in progress"],
-    "note": "Before a verb, shows the action is going on: 他在吃饭, \"he's eating\". 正在 is the same with more weight on \"right now\"."
+    "note": "In front of a verb, it means in the middle of doing it: 他在吃饭, \"he's eating\", 你在看什么？ \"What are you reading?\" 正在 stresses right this moment. No 了 goes with it."
   },
   {
     "word": "已经",
     "pinyin": "yi3 jing1",
-    "note": "\"Already\", usually with 了 at the end: 他已经走了, \"he has already left\"."
+    "note": "Already. It nearly always brings a 了 at the end: 他已经走了, \"he's already gone\", 已经十点了, \"it's ten already\". With 不 it means \"no longer\": 已经不疼了."
   },
   {
     "word": "比",
     "pinyin": "bi3",
     "only": ["than {noun}"],
-    "note": "A 比 B, then the quality: 他比我高, \"he's taller than me\". No 很 before the quality; use 一点 or 多了: 高一点, \"a bit taller\"."
+    "note": "他比我高 is \"he's taller than me\": A, 比, B, then the quality. 很 can't go in front of the quality, though 更 and 还 can: 比我更高. The size of the gap comes after: 高一点, \"a bit taller\", 高多了, \"much taller\". The usual negative is 没有: 我没有他高."
   },
   {
     "word": "让",
     "pinyin": "rang4",
     "only": ["to let sb", "to have sb", "to make sb", "to permit"],
-    "note": "Make or let someone do something: 让我看看, \"let me see\"; 妈妈让我早点回家, \"Mum told me to come home early\"."
+    "note": "To let, tell or make someone do something, depending on who has the say: 让我看看, \"let me see\", 妈妈让我早点回家, \"Mum told me to be home early\", 让你久等了, \"sorry to keep you waiting\"."
   },
   {
     "word": "对",
     "pinyin": "dui4",
     "only": ["towards; at", "to treat"],
-    "note": "\"To\" or \"towards\" a person: 他对我很好, \"he's good to me\"; 对身体不好, \"bad for your health\"."
+    "note": "他对我很好 is \"he's good to me\". 对 points at who or what the feeling or effect lands on: 对身体不好, \"bad for your health\", 对中文有兴趣, \"interested in Chinese\". The verb or quality comes last."
   },
   {
     "word": "从",
     "pinyin": "cong2",
     "only": ["from"],
-    "note": "\"From\" a place or time: 从北京来, \"come from Beijing\"; 从明天开始, \"starting tomorrow\". Paired with 到 for \"from … to\"."
+    "note": "From, for where or when something starts: 从北京来, \"come from Beijing\", 从明天开始, \"starting tomorrow\". 从…到… covers a stretch: 从九点到五点. For how far apart two places are, the word is 离."
   },
   {
     "word": "离",
     "pinyin": "li2",
     "only": ["in giving distances"],
-    "note": "Distance between two points: 我家离学校很近, \"my home is close to the school\". \"From\" a starting point is 从."
+    "note": "我家离学校很近 is \"my home is close to the school\". 离 measures the gap between two points, in distance or time: 离春节还有三天, \"three days to go till Spring Festival\". A starting point is 从."
   },
   {
     "word": "吗",
     "pinyin": "ma5",
-    "note": "Turns a statement into a yes-or-no question: 你好吗？ \"How are you?\" Not added to a question already asked with 谁, 什么 or 还是."
+    "note": "Turns a statement into a yes-or-no question: 你是学生吗？ \"Are you a student?\" It isn't added when the sentence already asks with 谁, 哪儿, 还是, 是不是, or 什么 meaning \"what\"."
   },
   {
     "word": "嘛",
     "pinyin": "ma5",
     "only": ["obvious"],
-    "note": "Marks something as obvious: 他是孩子嘛, \"he's a child, after all\". Softer when asking: 别走嘛, \"oh, don't go\"."
+    "note": "Marks something as plain to see: 他是孩子嘛, \"he's a child, after all\". In a request it coaxes: 别走嘛, \"oh, don't go\". It sounds the same as 吗 but never asks a question."
   },
   {
     "word": "的话",
     "pinyin": "de5 hua4",
-    "note": "Ends the \"if\" part of a sentence, with or without 如果: 你去的话，我也去, \"if you go, I'll go too\"."
+    "note": "Closes off an \"if\": 你去的话，我也去, \"if you go, I'll go too\". 如果 can open the same sentence or be left out. On its own, 的话 is enough to make it conditional."
   },
   {
     "word": "位",
     "pinyin": "wei4",
     "after": "count",
     "only": ["classifier for people"],
-    "note": "Polite counting word for people: 三位老师, \"three teachers\"; 几位？ \"How many of you?\" in a restaurant."
+    "note": "The polite counting word for people: 三位老师, \"three teachers\", 这位是王先生, \"this is Mr Wang\". 几位？ is what a waiter asks at the door. Not used for oneself: 我们三个人."
   },
   {
     "word": "本",
     "pinyin": "ben3",
     "after": "count",
     "only": ["classifier for books"],
-    "note": "Counts books and things bound like them: 一本书, \"a book\"; 两本杂志, \"two magazines\"."
+    "note": "The counting word for books and anything bound like one: 一本书, 两本杂志, 这本词典. 这本 on its own is \"this one\" when a book is meant."
   },
   {
     "word": "件",
     "pinyin": "jian4",
     "after": "count",
     "only": ["classifier for events"],
-    "note": "Counts clothes for the upper body, and matters: 一件衣服, \"a piece of clothing\"; 一件事, \"one matter\"."
+    "note": "The counting word for clothes, mostly ones worn on the top half, and for matters and single items: 一件衣服, 两件衬衫, 一件事, \"one thing to deal with\", 一件礼物, \"a present\". Trousers and skirts take 条."
   },
   {
     "word": "些",
     "pinyin": "xie1",
-    "note": "\"Some\", for an amount not counted: 一些水果, \"some fruit\"; 这些, \"these\". Takes no other counting word."
+    "note": "Some, for an amount nobody is counting: 一些水果, \"some fruit\", 这些, \"these\", 那些, \"those\", 哪些, \"which ones\". It takes the place of the counting word."
   },
   {
     "word": "几",
     "pinyin": "ji3",
-    "note": "Asks about a small number, with a counting word: 几个人？ \"How many people?\" In a statement it means \"a few\": 几天, \"a few days\"."
+    "note": "Asks how many when the answer is expected to be small, and needs a counting word: 几个人？ 几点？ \"What time?\" In a statement it's \"a few\": 几天, 好几次, \"quite a few times\". Large or open numbers take 多少."
   },
   {
     "word": "多",
     "pinyin": "duo1",
     "only": ["after a numeral", "how (to what extent)"],
-    "note": "Before a describing word, asks \"how\": 多大？ \"How old?\"; 多远？ \"How far?\" After a number, \"more than\": 十多个, \"over ten\"."
+    "note": "In front of a quality it asks how much: 多大？ \"How old?\" 多远？ \"How far?\" 多长时间？ \"How long?\" After a number it means \"and more\": 十多个 is eleven to nineteen, 三十多岁 is thirty-something."
   },
   {
     "word": "怎么",
     "pinyin": "zen3 me5",
     "only": ["how?", "why?"],
-    "note": "\"How\", or \"how come\": 怎么去？ \"How do I get there?\"; 你怎么没来？ \"Why didn't you come?\" The second sounds surprised."
+    "note": "How: 怎么去？ \"How do I get there?\" 这个字怎么读？ With a negative or a surprise, it turns into \"how come\": 你怎么没来？ 怎么了？ is \"what's wrong?\""
   },
   {
     "word": "什么",
     "pinyin": "shen2 me5",
-    "note": "\"What\". In a negative sentence it means \"anything\": 没什么, \"it's nothing\"; 不想吃什么, \"don't feel like eating anything\"."
+    "note": "What: 这是什么？ In a negative sentence it stops asking and means \"anything\": 没什么, \"it's nothing\", 不想吃什么, \"don't feel like eating anything\". 什么都 is \"everything\": 什么都好."
   },
   {
     "word": "太",
     "pinyin": "tai4",
     "only": ["too (much)", "very", "extremely"],
-    "note": "\"Too\", usually with 了: 太贵了, \"too expensive\". With good things it is plain praise: 太好了, \"great!\""
+    "note": "Too, usually with 了 at the end: 太贵了, \"too expensive\". With something good it's simply praise: 太好了, \"great!\" 不太 softens a negative: 不太好, \"not very good\"."
   },
   {
     "word": "挺",
     "pinyin": "ting3",
     "only": ["quite", "very"],
-    "note": "\"Quite\", usually with 的 at the end: 挺好的, \"pretty good\". Spoken and northern."
+    "note": "Quite, usually with 的 at the end: 挺好的, \"pretty good\", 挺贵的, \"rather pricey\". It's a spoken word, more common in the north, and more casual than 很."
   },
   {
     "word": "别",
     "pinyin": "bie2",
     "only": ["don't"],
-    "note": "\"Don't\", telling someone not to: 别走, \"don't go\"; 别客气, \"you're welcome\"."
+    "note": "Don't. 别走, \"don't go\", 别担心, \"don't worry\", 别客气, \"you're welcome\". It's 不要 said in one syllable. 别…了 asks someone to stop what they're doing: 别说了, \"stop talking\"."
   },
   {
     "word": "不用",
     "pinyin": "bu4 yong4",
-    "note": "\"No need to\": 不用谢, \"no need to thank me\"; 你不用来, \"you needn't come\". Politer than 别."
+    "note": "No need. 不用谢, \"don't mention it\", 你不用来, \"no need for you to come\". It's the negative of 得 (děi) and 要 when they mean \"have to\"."
   },
   {
     "word": "住",
     "pinyin": "zhu4",
     "only": ["result complement"],
-    "note": "After a verb, shows something held firm: 记住, \"fix in mind\"; 站住, \"stop right there\"."
+    "note": "After a verb, it means held in place: 记住, \"remember it\", 站住, \"stop where you are\", 抓住, \"grab hold\". 记不住 is \"can't keep it in my head\"."
   },
   {
     "word": "更",
     "pinyin": "geng4",
-    "note": "\"Even more\": 今天更冷, \"it's even colder today\". 最 is \"most\"."
+    "note": "Even more, when both things have the quality: 今天更冷, \"today is colder still\", 我更喜欢这个, \"I like this one better\". 最 is the top of the scale: 最冷."
   },
   {
     "word": "就是",
     "pinyin": "jiu4 shi4",
     "only": ["exactly", "only; simply"],
-    "note": "\"That's exactly it\", or \"it's just that\": 就是他, \"that's him\"; 就是太贵了, \"it's just too expensive\"."
+    "note": "Exactly that: 就是他, \"that's him\", 就是这个, \"this is the one\". At the start of a clause it's a small objection: 很好，就是太贵了, \"it's nice, just too expensive\"."
   },
   {
     "word": "真",
     "pinyin": "zhen1",
     "only": ["really", "truly", "indeed"],
-    "note": "\"Really\", in an exclamation: 真好吃, \"really tasty\". A plain description uses 很: 很好吃."
+    "note": "Really, in a reaction: 真好吃！ \"This is really good!\" 真的吗？ \"Really?\" A plain description uses 很: 这个菜很好吃. 真 is for saying it with feeling."
   }
 ]
