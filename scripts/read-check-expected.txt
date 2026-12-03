@@ -156,61 +156,80 @@ unreadable, no sign of text
 selection: 我今天去【图书馆】看书，然后回家吃饭。
   3 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 3 chars selected, context 17 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: a word in the text after the bold
 selection: 我今天去图书馆【看书】，然后回家吃饭。
   2 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 17 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: a link's word
 selection: 我今天去图书馆看书，然后【回家】吃饭。
   2 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 17 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: across the bold's edge
 selection: 我今天【去图书馆看】书，然后回家吃饭。
   5 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 5 chars selected, context 17 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: the start of the second paragraph
 selection: 【第二】段从这里开始，后面还有很多字。
   2 of 17 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 17 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: the second of two 打 in a paragraph
 selection: 打车去机场要一个小时。他【打】电话说不来了。
   1 of 20 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 1 chars selected, context 20 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: ruby text
 selection: 【你nǐ好hǎo】世界真大。
   7 of 12 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 7 chars selected, context 12 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: a word after ruby text
 selection: 你nǐ好hǎo【世界】真大。
   2 of 12 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 12 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: vertical text
 selection: 竖排的【文字】也能读吗我们试试看。
   2 of 15 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 15 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: a word on a wrapped line
 selection: 这是一个很长的句子，它会在窄窄的栏里【换行】，所以选中的词可能正好跨在两行之间，看看位置对不对。
   2 of 46 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 2 chars selected, context 46 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == web: two paragraphs
 selection: 第二段从这里开始，后【面还有很多字。⏎⏎打车去机】场要一个小时。他打电话说不来了。
   13 of 39 characters, source climb, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | climb: 2 levels, level 2 | web: 13 chars selected, context 39 | bounds dropped
-  steps: climb:found | 19 calls | trigger eye
+  steps: climb:found | 22 calls | trigger eye
 == web: nothing selected
 unreadable, may be text
   notes: focused AXWebArea in LongyanReader | web: no text-marker selection
   steps: focused:noSelection selectedOnly:noSelection | 16 calls | trigger -
+== web: a list item's first word
+selection: • 【外长】城自西向东。
+  2 of 10 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | web: list marker dropped | web: 2 chars selected, context 10 | bounds dropped
+  steps: focused:found | 11 calls | trigger eye
+== web: a numbered item's first word
+selection: 1. 【城门】和城楼都在这里。
+  2 of 13 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | web: list marker dropped | web: 2 chars selected, context 13 | bounds dropped
+  steps: focused:found | 11 calls | trigger eye
+== web: the last word of a line
+selection: 长城是【古代】中国修建的军事工程。
+  2 of 15 characters, source focused, context block, bounds none, app LongyanReader
+  notes: focused AXWebArea in LongyanReader | web: end at a line wrap, one more character | web: 2 chars selected, context 15 | bounds dropped
+  steps: focused:found | 15 calls | trigger eye
+== web: the caret at the end of a line
+nothing selected
+  notes: focused AXWebArea in LongyanReader | web: empty selection
+  steps: focused:emptySelection selectedOnly:noSelection | 6 calls | trigger -
 == web, read as Chromium is: a word in the text after the bold
 selection: 我今天去图书馆【看书】，然后回家吃饭。
   2 of 17 characters, source focused, context block, bounds none, app LongyanReader
@@ -220,12 +239,12 @@ selection: 我今天去图书馆【看书】，然后回家吃饭。
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXList in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 10 | bounds dropped
-  steps: focused:found | 9 calls | trigger eye
+  steps: focused:found | 12 calls | trigger eye
 == web: the same, by the shortcut
 selection: 他靠【关系】找到了工作。
   2 of 10 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXList in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 10 | bounds dropped
-  steps: focused:found | 9 calls | trigger hotkey
+  steps: focused:found | 12 calls | trigger hotkey
 == web: the same, the app's own focus (never reaches the page here)
 unreadable, no sign of text
   notes: no focused element in LongyanReader
@@ -234,12 +253,12 @@ unreadable, no sign of text
 selection: 我们【明天】一起去公园散步。
   2 of 12 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXRow in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 12 | bounds dropped
-  steps: focused:found | 9 calls | trigger eye
+  steps: focused:found | 12 calls | trigger eye
 == web: the same, by the shortcut
 selection: 我们【明天】一起去公园散步。
   2 of 12 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXRow in LongyanReader | the focus is no text, in a web page: only the page's selection asked | web: 2 chars selected, context 12 | bounds dropped
-  steps: focused:found | 9 calls | trigger hotkey
+  steps: focused:found | 12 calls | trigger hotkey
 == web: the same, the app's own focus (never reaches the page here)
 unreadable, no sign of text
   notes: no focused element in LongyanReader
@@ -248,7 +267,7 @@ unreadable, no sign of text
 selection: 我想喝【咖啡】再走
   2 of 7 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXTextField in LongyanReader | web: 2 chars selected, context 7 | bounds dropped
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 11 calls | trigger eye
 == chromium: a bold word (a whole inline node)
 selection: 我今天去【图书馆】看书，然后回家吃饭。
   3 of 17 characters, source climb, context block, bounds none, app LongyanReader
@@ -278,7 +297,7 @@ selection: 我今天去图书馆看书，然后【回家】吃饭。
 selection: 【图书馆】
   3 of 3 characters, source focused, context block, bounds none, app LongyanReader
   notes: focused AXWebArea in LongyanReader | web: 3 chars selected, context 3
-  steps: focused:found | 8 calls | trigger eye
+  steps: focused:found | 10 calls | trigger eye
 == chromium: the start of a paragraph, which the browser places in the one before
 selection: 【第二】段从这里开始，后面还有很多字。
   2 of 17 characters, source climb, context block, bounds none, app LongyanReader
