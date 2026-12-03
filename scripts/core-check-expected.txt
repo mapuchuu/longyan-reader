@@ -187,10 +187,10 @@ sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【�
 spoken: dei3 → dei3, lu:4 → lv4, nu:3 → nv3, lu:e4 → lve4, nu:e4 → nve4, Shan4 → shan4, de → de5, r5 → er5, m2 → nil, hng5 → nil, hm5 → nil, xx5 → nil, Bei3 jing1 → nil
 
 # every headword
-headwords 121511, senses 198078, hash dcbadd2b1691fc25
+headwords 121511, senses 198078, hash 51442437c8109e97
 
 # what a pick reads
-prompt lines 319162, words 198490, with a choice 71678, hash a3c075ea1379e15a
+prompt lines 319168, words 198490, with a choice 71679, hash 83ff5ea7c2681c99
 fixed prompt text: 2784 bytes, hash 53ec497dbee42ebf
 pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 171 hash b9a52fafab0ef4fb
 definition kinds: cross-reference 12263, dating label 1, meaning 187548
