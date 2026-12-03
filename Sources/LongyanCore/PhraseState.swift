@@ -392,12 +392,16 @@ package final class PhraseState {
     }
 
     /// The prewritten note for the sense this word currently shows, if any: its sense note, else a
-    /// usage note (which waits for the row's pick, as it may not fit the sense shown meanwhile).
+    /// usage note, which needs a settled sense as on the word card: a pick (the model's, a rule's or
+    /// the reader's) or the word's only meaning. A guess in dictionary order, the translation's
+    /// sense, a fixed line (的) or a row the model is re-asked about counts as nothing chosen.
     package func note(_ token: PhraseToken) -> StoredNote? {
         let list = senses[token.id] ?? []
         let sense = shownSense(token).flatMap { list[safe: $0] }
         if let n = NotesStore.note(token.text, sense) { return n }
-        return UsageNotes.note(token.text, sense: pending(token) ? nil : sense, senses: list)
+        let picked = choices[token.id] != nil && (userPicked.contains(token.id) || !choosing.contains(token.id))
+        let only = list.count == 1 && grammarEntry(token) == nil && selection.origin.kind.picksMeanings
+        return UsageNotes.note(token.text, sense: picked || only ? sense : nil, senses: list)
     }
 
     /// Whether opening the row shows anything the row doesn't: other meanings, a note, the

@@ -375,13 +375,19 @@ enum NotesBuilder {
     static func usageProblems(in note: String) -> [String] {
         var out: [String] = []
         if note.count > 160 { out.append("\(note.count) characters (160 at most)") }
-        if note.range(of: #"\p{Han}+[,，:：;；]?\s*"[^"\p{Han}]+""#, options: .regularExpression) == nil {
+        if note.range(of: #"\p{Han}+[,，:：;；？！]?\s*"[^"\p{Han}]+""#, options: .regularExpression) == nil {
             out.append("no Chinese example followed by its English in \"double quotes\"")
         }
         if note.contains("—") || note.contains("–") { out.append("em dash") }
-        if note.range(of: #"(^|[.!?]\s+)You\b"#, options: .regularExpression) != nil { out.append("a sentence starts with You") }
+        // Our own sentences only: an English rendering in straight double quotes ("You're a student,
+        // right?") is a translation, so its words go, keeping a full stop at its end ("go." You …).
+        let ours = note.replacingOccurrences(of: #""[^"]*?([.!?]?)""#, with: "\"$1\"", options: .regularExpression)
+        if ours.range(of: #"(^|[.!?？！。]["”’]?\s*|”\s*)You\b"#, options: .regularExpression) != nil {
+            out.append("a sentence starts with You")
+        }
+        // Whole words (and their plurals): "complementary" is not "complement".
         for term in ["aspect", "complement", "particle", "measure word", "classifier", "modal", "adverb", "preposition", "passive"]
-            where note.range(of: "\\b" + term, options: [.regularExpression, .caseInsensitive]) != nil {
+            where note.range(of: "\\b" + term + "(s|es)?\\b", options: [.regularExpression, .caseInsensitive]) != nil {
             out.append("uses \"\(term)\"")
         }
         return out
@@ -391,7 +397,7 @@ enum NotesBuilder {
     /// `only` part the dictionary doesn't have, and the cases the cards rely on.
     @MainActor static func usageCheck(dict: CEDict) -> [String] {
         var out: [String] = []
-        let notes = UsageNotes.shared.values.sorted { $0.word < $1.word }
+        let notes = UsageNotes.shared.sorted { $0.word < $1.word }
         if notes.isEmpty { out.append("usage-notes.json didn't load") }
         for n in notes {
             for p in usageProblems(in: n.note) { out.append("usage note \(n.word): \(p)") }
@@ -399,6 +405,12 @@ enum NotesBuilder {
             if reading.isEmpty { out.append("usage note \(n.word): no sense read \(n.pinyin)") }
             for part in n.only ?? [] where !reading.contains(where: { $0.gloss.localizedCaseInsensitiveContains(part) }) {
                 out.append("usage note \(n.word): no \(n.pinyin) sense has \"\(part)\"")
+            }
+        }
+        // Two notes for one word (只 zhī / zhǐ) never both fit a sense: the card would show the first only.
+        for (word, entries) in Dictionary(grouping: notes, by: \.word) where entries.count > 1 {
+            for s in dict.senses(for: word, handOrdered: false) where entries.filter({ $0.fits(s) }).count > 1 {
+                out.append("usage note \(word): two notes fit [\(s.pinyin)] \(s.gloss)")
             }
         }
         // The cases: the card's note for a word in a sentence with the sense picked (nil: still picking).
@@ -413,6 +425,20 @@ enum NotesBuilder {
             return state.shownNote
         }
         func usage(_ n: StoredNote?) -> Bool { n?.tag == StoredNote.usageTag }
+        // A phrase row: no note on the dictionary-order guess, nor while the row is asked again; one on a pick.
+        func phraseRow() -> Bool {
+            let row = PhraseState(selection: Selection(passage: Array("他六点就来了"), range: 0..<6, bounds: nil, source: .focused, appName: nil), dict: dict)
+            guard let jiu = row.tokens.first(where: { $0.text == "就" }), let list = row.senses[jiu.id],
+                  let i = list.firstIndex(where: { $0.gloss.contains("as soon as") }) else { return false }
+            let guess = row.note(jiu) == nil
+            row.failures[jiu.id] = "no pick"
+            let failed = row.note(jiu) == nil
+            row.choosing.insert(jiu.id)
+            let asking = row.note(jiu) == nil
+            row.choosing.remove(jiu.id)
+            row.choices[jiu.id] = SenseChoice(senseNumber: i + 1, meaningHere: "as soon as")
+            return guess && failed && asking && usage(row.note(jiu))
+        }
         let cases: [(Bool, String)] = [
             (usage(card("他六点就来了", "就", "as soon as")), "他六点就来了: 就 shows its usage note"),
             (!usage(card("我们下午开会", "会", "to meet")) && !usage(card("会议开始了", "会", "meeting; gathering")),
@@ -425,6 +451,18 @@ enum NotesBuilder {
             (card("这件事跟你没关系。", "关系", "guanxi")?.tag == "cultural_context", "a word with a sense note shows the sense note"),
             (card("他六点就来了", "就", nil) == nil && card("我会游泳", "会", nil) == nil, "while the pick is pending, none shows"),
             (usage(card("他買了兩本書", "兩", "two")) && !usage(card("他買了兩本書", "兩", "tael")), "traditional 兩 finds 两's note, on \"two\" only"),
+            (card("一只猫", "只", "classifier for birds")?.note.hasPrefix("Counts animals") == true
+                && card("我只有十块", "只", "only; merely")?.note.hasPrefix("\"Only\"") == true, "只 has a note for each reading"),
+            (phraseRow(), "a phrase row shows a usage note only on a settled pick, as the word card does"),
+            (usageProblems(in: #"Softens a guess: 你是学生吧？ "You're a student, right?""#).isEmpty
+                && usageProblems(in: #"Tea: 茶, "tea." You drink it."#).contains("a sentence starts with You")
+                && usageProblems(in: "Tea: 茶, “tea” You drink it, \"tea\".").contains("a sentence starts with You")
+                && usageProblems(in: #"Tea: 茶？ You drink it, "tea"."#).contains("a sentence starts with You")
+                && usageProblems(in: #"Tea: 茶。You drink it, "tea"."#).contains("a sentence starts with You")
+                && usageProblems(in: #"You drink it: 茶, "tea"."#).contains("a sentence starts with You"),
+             "the lint flags a sentence of ours starting with You, never an English rendering in quotes"),
+            (usageProblems(in: #"Complementary: 茶, "tea"."#).isEmpty && usageProblems(in: #"A complement: 茶, "tea"."#) == ["uses \"complement\""],
+             "the lint's banned terms are whole words"),
         ]
         for (ok, what) in cases where !ok { out.append("usage case failed: \(what)") }
         return out

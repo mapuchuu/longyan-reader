@@ -759,8 +759,11 @@ enum CLI {
             // dictionary and the cases the cards rely on. Also part of --check-data. Exits 1 on a problem.
             let dict = try CEDict.load()
             let problems = await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
-            for n in UsageNotes.shared.values.sorted(by: { $0.word < $1.word }) {
-                print("\(n.word) \(n.pinyin)\(n.only.map { " only " + $0.joined(separator: " / ") } ?? "") (\(n.note.count) characters)")
+            for n in UsageNotes.shared.sorted(by: { $0.word < $1.word }) {
+                let senses = dict.senses(for: n.word)
+                let on = senses.indices.filter { n.fits(senses[$0]) }.map { String($0 + 1) }.joined(separator: " ")
+                print("\(n.word) \(n.pinyin)\(n.only.map { " only " + $0.joined(separator: " / ") } ?? "") (\(n.note.count) characters): on senses \(on) of \(senses.count)")
+                for i in senses.indices where n.fits(senses[i]) { print("    \(i + 1). [\(senses[i].pinyin)] \(senses[i].gloss)") }
             }
             print("usage notes \(UsageNotes.shared.count): \(problems.count) problems")
             problems.forEach { print("  " + $0) }
