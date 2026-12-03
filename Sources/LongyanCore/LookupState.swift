@@ -136,7 +136,15 @@ package extension LookupState {
 package struct SpeechPlan: Equatable {
     package let text: String
     package let help: String
-    package init(text: String, help: String) { self.text = text; self.help = help }
+    /// For a character with more than one reading: this card's reading as numbered pinyin
+    /// ("dei3"), which Apple's Mandarin voices read as that syllable and nothing else. The
+    /// speaker says it instead of `text` when its voice passes `Speaker`'s check.
+    package let pinyin: String?
+    /// The tooltip when `pinyin` is what is said.
+    package let pinyinHelp: String?
+    package init(text: String, help: String, pinyin: String? = nil, pinyinHelp: String? = nil) {
+        self.text = text; self.help = help; self.pinyin = pinyin; self.pinyinHelp = pinyinHelp
+    }
 }
 
 package enum Reading {
@@ -150,6 +158,16 @@ package enum Reading {
             let (sb, st) = split(s), (tb, tt) = split(t)
             return sb == tb && (st == tt || neutralMatchesAny && (st == 5 || tt == 5))
         }
+    }
+
+    /// One numbered syllable as a voice is given it: lower case, ü as v, the neutral tone as 5
+    /// ("Shan4" → "shan4", "nu:3" → "nv3", "de" → "de5"). Nil for anything else.
+    package static func spoken(_ reading: String) -> String? {
+        var s = reading.lowercased().replacingOccurrences(of: "u:", with: "v").replacingOccurrences(of: "ü", with: "v")
+        if let last = s.last, !last.isNumber { s += "5" }
+        guard let tone = s.last?.wholeNumberValue, (1...5).contains(tone), s.count >= 2,
+              s.dropLast().allSatisfy({ ("a"..."z").contains($0) }) else { return nil }
+        return s
     }
 
     private static func split(_ syllable: Substring) -> (String, Int) {
@@ -179,11 +197,15 @@ package extension LookupState {
         if readings.count <= 1 || here.isEmpty || !lone && same(here, common.first?.pinyin ?? here) {
             return SpeechPlan(text: word, help: "Listen to “\(word)”")
         }
+        // Said as its own syllable where the voice allows (`SpeechPlan.pinyin`), else in context.
+        let pinyin = lone ? Reading.spoken(here) : nil
+        let pinyinHelp = pinyin.map { _ in "Listen to “\(word)” read \(Pinyin.marked(here))" }
         if let part = partOf {
-            return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)")
+            return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)", pinyin: pinyin, pinyinHelp: pinyinHelp)
         }
         let around = clause
-        return SpeechPlan(text: around, help: around == word ? "Listen to “\(word)”" : "Listen in context (\(word) alone has another reading)")
+        return SpeechPlan(text: around, help: around == word ? "Listen to “\(word)”" : "Listen in context (\(word) alone has another reading)",
+                          pinyin: pinyin, pinyinHelp: pinyinHelp)
     }
 
     /// The clause around the word, up to its punctuation, within about 20 characters each way.

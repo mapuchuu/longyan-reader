@@ -107,8 +107,8 @@ struct Check {
             print("sentence \(context.sentence) | marked \(context.markedSentence)")
         }
 
-        // What Listen reads, for a character with more than one reading, given the card's reading.
-        // A bare character is read the voice's own way, so only a one-reading word goes alone.
+        // What Listen reads, for a character with more than one reading, given the card's reading:
+        // its numbered pinyin where the voice reads that, else the word or clause around it.
         print("\n# listen")
         let listen: [(String, Character, String)] = [
             ("就得当即验货", "得", "dei3"), ("我得走了", "得", "dei3"), ("他跑得很快", "得", "de5"), ("他得了第一名", "得", "de2"),
@@ -123,7 +123,7 @@ struct Check {
             guard let at = chars.firstIndex(of: char) else { continue }
             let state = LookupState.opening(WordInContext(word: String(char), passage: chars, wordRange: at..<(at + 1), alternatives: []), dict: dict).state
             if let n = state.senses.firstIndex(where: { $0.pinyin == reading }) { state.receive(SenseChoice(senseNumber: n + 1, meaningHere: "-")) }
-            print("\(sentence) \(char) \(Pinyin.marked(state.headerPinyin)): \(state.speech.text)")
+            print("\(sentence) \(char) \(Pinyin.marked(state.headerPinyin)): \(state.speech.text)\(state.speech.pinyin.map { " · \($0)" } ?? "")")
         }
 
         // Every headword in the dictionary file, as cards show it.

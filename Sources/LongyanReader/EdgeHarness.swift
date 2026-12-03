@@ -77,6 +77,7 @@ enum EdgeHarness {
                 out["senses"] = state.senses.prefix(12).enumerated().map { "\($0 + 1). [\(Pinyin.marked($1.pinyin))] \(Gloss.listed($1.gloss))\($1.rare ? " (rare)" : "")" }
                 if let p = state.partOf { out["partOf"] = "\(p.word) [\(Pinyin.marked(p.pinyin))] \(p.meaning ?? "-")" }
                 out["speech"] = state.speech.text; out["speechHelp"] = state.speech.help
+                if let p = state.speech.pinyin { out["speechPinyin"] = p }
                 out["copy"] = state.copyText
                 if let a = state.ankiNote {
                     out["anki"] = ["Chinese": a.chinese, "Pinyin": a.pinyin, "Meaning": a.meaning, "Sentence": a.sentence, "Dictionary": a.dictionary, "Note": a.note]
