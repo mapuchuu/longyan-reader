@@ -230,7 +230,7 @@ relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
 switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
 
 # text cleaning
-checks 160 ok, 0 failed
+checks 168 ok, 0 failed
 
 # names
 names: 414 ok, 0 failed (31 surnames, 383 ordinary)
