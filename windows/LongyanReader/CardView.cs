@@ -235,16 +235,25 @@ sealed class CardView
 
     FrameworkElement PartOf(JsonObject part)
     {
-        var line = Lines(new TextBlock { FontSize = Theme.Latin(12), FontFamily = Theme.Text, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis }, 13);
+        // The TextBlock's own colour is the ellipsis's: the meaning's, which is what gives way
+        // when the line is too long (as on the Mac). Unset, it was black, and lost in dark.
+        var line = Lines(new TextBlock { FontSize = Theme.Latin(12), FontFamily = Theme.Text, Foreground = Theme.Primary, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis }, 13);
         line.Inlines.Add(new Run("Part of ") { Foreground = Theme.Secondary });
         line.Inlines.Add(new Run((string?)part["word"]) { FontWeight = Theme.ChineseWeight(FontWeights.Medium), FontSize = 13 * Theme.ChineseScale, Foreground = Theme.Primary, FontFamily = Theme.Chinese });
         line.Inlines.Add(new Run(" " + (string?)part["pinyin"]) { Foreground = Theme.Secondary });
         if ((string?)part["meaning"] is string m) line.Inlines.Add(new Run(" " + m) { Foreground = Theme.Primary });
-        // On the line's baseline, as the Mac's sits, 4 after the text.
-        var chevron = OnBaseline(Icons.ChevronForward, Theme.Tertiary, ChevronBaseline);
-        chevron.Margin = new Thickness(4, 0, 0, 0);
-        line.Inlines.Add(new InlineUIContainer(chevron) { BaselineAlignment = BaselineAlignment.Baseline });
-        var row = RowButton(line, bleed: 4, vertical: 2, () => actions.OpenPartOf(), hug: true);
+        // The chevron has its own place after the text, 4 apart as the Mac's HStack spaces it,
+        // on the line's baseline as the phrase rows' chevrons sit. Outside the TextBlock, so
+        // the text trims before it and never under it. Docked right, with the text filling what
+        // is left: a short line hugs (the row sizes to both), a long one trims.
+        var chevron = Icons.ChevronForward.Shape(Theme.Tertiary);
+        chevron.VerticalAlignment = VerticalAlignment.Top;
+        chevron.Margin = new Thickness(4, Baseline(Theme.Text, 13, FontWeights.Normal) - ChevronBaseline, 0, 0);
+        DockPanel.SetDock(chevron, Dock.Right);
+        var content = new DockPanel { LastChildFill = true };
+        content.Children.Add(chevron);
+        content.Children.Add(line);
+        var row = RowButton(content, bleed: 4, vertical: 2, () => actions.OpenPartOf(), hug: true);
         Targets["partof"] = row;
         row.ToolTip = $"Look up {part["word"]}";
         row.Margin = new Thickness(0, 4, 0, 0);
@@ -602,16 +611,6 @@ sealed class CardView
     /// Where a symbol's baseline sits in its box, from the top: what the Mac lines up with the
     /// text's when a row aligns by baseline.
     const double ChevronBaseline = 8.8, BubbleBaseline = 10.3;
-
-    /// `icon` on a text line's baseline: a box as tall as the icon's baseline, which an
-    /// InlineUIContainer stands on the baseline, with the icon hanging below it as far as it reaches.
-    static FrameworkElement OnBaseline(Icon icon, Brush brush, double baseline)
-    {
-        var shape = icon.Shape(brush);
-        var box = new Canvas { Width = icon.Width, Height = baseline, ClipToBounds = false };
-        box.Children.Add(shape);
-        return box;
-    }
 
     /// A full-width row that highlights like a macOS list row: 0.05 under the pointer, 0.09
     /// pressed, radius 6, reaching `bleed` past the text on both sides.
