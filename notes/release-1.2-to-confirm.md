@@ -21,3 +21,9 @@ Nothing here ships until it is checked and moved up, or deleted. Each item: the 
   - Confirm: hands-on with Accessibility switched off for a test build.
 
 Also before release: bump `version` in scripts/build-app.sh (it says 1.1.1); run the full scripts/evals.sh on the release head; the update test from 1.1.1.
+
+**Better (added 2026-12-03)**
+- In Preview, a word that appears more than once on the page comes with the sentence it was selected in. Before, the card could read a different sentence that had the same word.
+  - Confirm: in Preview, select a common word (他们, 没有) that is on the page two or three times, in its second or third place; `--read-app com.apple.Preview eye` says "copy 2 of 3" and the card's meaning fits that sentence. Checked so far only against the page structure offline (1,435 of 1,435 placed) and by stand-ins; never with a real selection of a repeated word, and never through the paragraph under the pointer.
+- In Preview, a selection whose page has scrolled just out of view still comes with its sentence (four characters or more, and the only copy within three pages).
+  - Confirm: select a clause, scroll one page on, press ⌃⌥L. Seen once live through `--read-app`.
