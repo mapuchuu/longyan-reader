@@ -157,14 +157,43 @@ lit. to lie flat; fig. to give up, etc -> literally to lie flat; figuratively to
 chinese 闭关锁国 | pinyin bì guān suǒ guó | meaning to close the country to the outside world
 sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【闭关锁国】。
 
+# listen
+就得当即验货 得 děi: 就得当即验货 · dei3
+我得走了 得 děi: 我得走了 · dei3
+他跑得很快 得 de: 他跑得很快 · de5
+他得了第一名 得 dé: 他得了第一名 · de2
+慢慢地走 地 de: 慢慢地走 · de5
+门开着 着 zhe: 门开着 · zhe5
+他很好学 好 hào: 好学 · hao4
+他很好 好 hǎo: 他很好 · hao3
+他在银行工作 行 háng: 银行 · hang2
+这样不行 行 xíng: 不行 · xing2
+他长得很高 长 zhǎng: 长得 · zhang3
+我还钱给你 还 huán: 我还钱给你 · huan2
+还是你去 还 hái: 还是 · hai2
+我想睡觉 觉 jiào: 睡觉 · jiao4
+我觉得好 觉 jué: 我觉得好 · jue2
+我们重新开始 重 chóng: 重新开始 · chong2
+箱子很重 重 zhòng: 箱子很重 · zhong4
+我听音乐 乐 yuè: 音乐 · yue4
+他很快乐 乐 lè: 快乐 · le4
+北京是首都 都 dū: 首都 · du1
+我们都去 都 dōu: 我们都去 · dou1
+研究 研 yán: 研
+他在银行工作 行 unpicked: 银行 · hang2 | picked háng: 银行 · hang2
+我们重新开始 重 unpicked: 重新开始 · chong2 | picked chóng: 重新开始 · chong2
+我想睡觉 觉 unpicked: 睡觉 · - | picked jiào: 睡觉 · jiao4
+一朵花儿 儿 unpicked: 花儿 · er2 | picked r: 花儿 · er5
+spoken: dei3 → dei3, lu:4 → lv4, nu:3 → nv3, lu:e4 → lve4, nu:e4 → nve4, Shan4 → shan4, de → de5, r5 → er5, m2 → nil, hng5 → nil, hm5 → nil, xx5 → nil, Bei3 jing1 → nil
+
 # every headword
-headwords 121511, senses 198069, hash cefe3ddb584c2d66
+headwords 121511, senses 198078, hash dcbadd2b1691fc25
 
 # what a pick reads
-prompt lines 319152, words 198490, with a choice 71669, hash d6926e591c84c57b
+prompt lines 319162, words 198490, with a choice 71678, hash a3c075ea1379e15a
 fixed prompt text: 2784 bytes, hash 53ec497dbee42ebf
-pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 170 hash 8d26e293c3f4e418
-definition kinds: cross-reference 12275, dating label 1, meaning 187536
+pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 171 hash b9a52fafab0ef4fb
+definition kinds: cross-reference 12263, dating label 1, meaning 187548
 
 # machine policy
 M5 Pro, 48 GB, gpu, 18 fast threads -> gpuRoomy, 48 GB, 18 threads
@@ -201,7 +230,7 @@ relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
 switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
 
 # text cleaning
-checks 147 ok, 0 failed
+checks 160 ok, 0 failed
 
 # names
 names: 414 ok, 0 failed (31 surnames, 383 ordinary)
