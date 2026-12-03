@@ -204,6 +204,12 @@ package final class PhraseState {
                 guard wanted(t) else { break }
                 out[t.id] = choice
                 onPick(t.id, choice)
+            // One meaning the model would see, among rare ones (第): the row takes it, so matching the
+            // translation can't pick a rare one ("third place" is not 第's "grades … were placed").
+            case .only(let choice) where dict.senses(for: t.text).count > 1:
+                guard wanted(t) else { break }
+                out[t.id] = choice
+                onPick(t.id, choice)
             case .ask: words.append(t)
             case .noSenses, .grammar, .only, .alone: break
             }
@@ -559,8 +565,11 @@ package final class PhrasePrep {
         if picksMeanings {
             for k in first {
                 let t = tokens[k]
-                if case .rule(let choice) = SenseChooser.settle(t.text, at: t.range, in: passage, senses: dict.senses(for: t.text), tokens: tokens) {
-                    picks[t.id] = choice
+                let senses = dict.senses(for: t.text)
+                switch SenseChooser.settle(t.text, at: t.range, in: passage, senses: senses, tokens: tokens) {
+                case .rule(let choice): picks[t.id] = choice
+                case .only(let choice) where senses.count > 1: picks[t.id] = choice   // 第: as `resolve` does
+                default: break
                 }
             }
         }
