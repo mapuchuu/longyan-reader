@@ -204,6 +204,8 @@ package final class CEDict {
 
     static func isCrossReference(_ def: String) -> Bool {
         let lower = def.lowercased()
+        // "see 不得了[bu4 de2 liao3]" points elsewhere; "see you tomorrow" (明天见, 再见) is a meaning.
+        if lower.hasPrefix("see "), !def.contains(where: { isCJK($0) || $0 == "[" }) { return false }
         return ["variant of", "old variant", "unofficial variant", "erhua variant", "used in ", "see ", "cl:",
                 "taiwan pr.", "surname ", "also pr.", "also written", "same as "].contains { lower.hasPrefix($0) }
     }

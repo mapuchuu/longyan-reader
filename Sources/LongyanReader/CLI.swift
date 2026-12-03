@@ -416,6 +416,10 @@ enum CLI {
                 }
             }
             if dict.senses(for: "坑爹").contains(where: \.rare) || dict.senses(for: "肏").forModel.isEmpty { misses.append("vulgar: 坑爹 or 肏 lost a sense") }
+            // "see you tomorrow" is a meaning, not a pointer to another entry; the joke sense after it is rare.
+            if dict.senses(for: "明天见").forModel.map(\.gloss) != ["see you tomorrow"] || !dict.senses(for: "再见").contains(where: { $0.gloss == "see you again later" }) {
+                misses.append("see: 明天见 or 再见 lost \"see you …\" as a meaning")
+            }
             // Usage notes: the lint, their readings and `only` parts, and the cases the cards rely on (--usage-check).
             misses += await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
             print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count), usage notes \(UsageNotes.shared.count): \(misses.count) unmatched")
