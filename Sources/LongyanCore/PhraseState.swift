@@ -417,7 +417,8 @@ package final class PhraseState {
     /// Whether opening the row shows anything the row doesn't: other meanings, a note, the
     /// model's own wording, or why it's a guess. A word with one meaning and nothing else doesn't open.
     package func canOpen(_ token: PhraseToken) -> Bool {
-        (senses[token.id]?.count ?? 0) > 1 || note(token) != nil || meaningHere(token) != nil
+        // A surname row opens even on a one-meaning character, to show 李's "plum".
+        (senses[token.id]?.count ?? 0) > 1 || grammar(token)?.isName == true || note(token) != nil || meaningHere(token) != nil
             || failures[token.id] != nil || pending(token)
     }
 
