@@ -559,6 +559,22 @@ enum NotesBuilder {
         let deWrong = de.filter { deRow($0).hasPrefix("rule") }.map { "\($0) (\(deRow($0)))" }
         let notDeWrong = notDe.filter { deRow($0) == "de" }
         let deByRule = de.filter { deRow($0) == "de" }.count
+        // A model's de for 得 where the words around it rule the particle out becomes děi
+        // (`PhraseState.correctedDe`, the mirror of the phrase rule): what a de pick turns into.
+        func fromDe(_ text: String) -> String {
+            let chars = Array(text), tokens = Segmenter.phrase(0..<chars.count, in: chars, dict: dict)
+            guard let t = tokens.first(where: { $0.text == "得" }) else { return "word" }
+            let senses = dict.senses(for: "得").forModel
+            guard let de = senses.firstIndex(where: { $0.gloss.hasPrefix("structural particle") }) else { return "?" }
+            let c = PhraseState.correctedDe(SenseChoice(senseNumber: de + 1, meaningHere: ""), senses: senses, at: t, in: tokens)
+            return senses[c.senseNumber - 1].pinyin == "dei3" ? "dei" : "de"
+        }
+        let fromDeCases: [(String, String)] = [
+            ("就得当即验货", "dei"), ("我得走了", "dei"), ("你得小心", "dei"), ("明天得早起", "dei"),
+            ("他跑得很快", "de"), ("说得对", "de"), ("长得高", "word"), ("我们来得及", "word"), ("我听得懂", "word"),
+        ]
+        let fromDeWrong = fromDeCases.filter { fromDe($0.0) != $0.1 }.map { "\($0.0) \(fromDe($0.0))" }
+            + de.filter { fromDe($0) == "dei" }.map { "\($0) dei" }
         // 的 and 了: the fixed line (de, le, liǎo) unless the character sits in a dictionary word that
         // reads it otherwise; then the card settles on that reading's meaning, or the model picks among
         // that reading's meanings. "-" is no fixed line.
@@ -589,6 +605,7 @@ enum NotesBuilder {
             (deiWrong.isEmpty, "得 as děi is left to the model (settled as de: \(deiWrong.joined(separator: " ")))"),
             (deWrong.isEmpty && deByRule >= 8, "得 after a verb is settled as de or left to the model, and most settle (\(deByRule) of \(de.count); other rule: \(deWrong.joined(separator: " ")))"),
             (notDeWrong.isEmpty, "得 as dé is never settled as de (were: \(notDeWrong.joined(separator: " ")))"),
+            (fromDeWrong.isEmpty, "a model's de for 得 becomes děi only where the words around it rule de out (wrong: \(fromDeWrong.joined(separator: " ")))"),
             (fixedWrong.isEmpty, "的 and 了 keep their fixed line except inside a word that reads them otherwise (wrong: \(fixedWrong.joined(separator: " ")))"),
             (liaoUnpicked == ("liao3", "了解"), "了 in 了解 with nothing picked reads liǎo and Listen says 了解 (got \(liaoUnpicked))"),
             (UsageNotes.followsTime(Array("他六点就"), at: 3) && !UsageNotes.followsTime(Array("这个就"), at: 2)

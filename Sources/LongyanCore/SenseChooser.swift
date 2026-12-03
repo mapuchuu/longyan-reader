@@ -82,6 +82,13 @@ package enum SenseChooser {
             return SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(senses[i]))
         }
         if refusesPick(context.word, senses[safe: choice.senseNumber - 1]) { throw VulgarPick() }
+        // 就得当即验货: a short sentence can make the model read 得 as de, which the words around it rule out.
+        if context.word == "得", let dict = CEDict.current {
+            let tokens = Segmenter.phrase(0..<context.passage.count, in: context.passage, dict: dict)
+            if let token = tokens.first(where: { $0.range == context.wordRange }) {
+                return PhraseState.correctedDe(choice, senses: senses, at: token, in: tokens)
+            }
+        }
         return choice
     }
 
