@@ -180,6 +180,7 @@ package extension Segmenter {
         { resplitStraddled($0, in: $1, dict: $2) },
         { resplitAdverbs($0, in: $1, dict: $2) },
         { rejoinSingles($0, in: $1, dict: $2) },
+        { resplitZhongXue($0, in: $1, dict: $2) },
     ]
 
     /// L3: runs of pieces that form a dictionary word of 3+ characters become one unit.
@@ -378,6 +379,50 @@ package extension Segmenter {
                 out.append(a)
                 i += 1
             }
+        }
+        return out
+    }
+
+    /// 中学|到 → 中|学到 when the 中 closes a 从…中 or 在…中: 我从这本小说中学到了很多 is
+    /// "learned from this novel", not "middle school". Both tokenizers give 中学 there. It fires
+    /// only when all of these hold, so 中学 "middle school" stays:
+    ///   - the piece after 中学 is 到, 会, 习 or 得 alone; 学 joins it where that is a word
+    ///     (学到, 学会, 学习), and 得 stays apart (从实践中|学|得很快)
+    ///   - 从, 在, 由 or 于 stands alone earlier in the same clause, with something between it
+    ///     and 中: 他从中学到大学 and 在中学学到的东西 are the school
+    ///   - the character before 中学 doesn't make it the school: 上中学, 读完中学, 这所中学, 我的中学
+    ///   - after 到 comes 了, 的 or how much: 从北京中学到人大附中 is from one school to another
+    private static func resplitZhongXue(_ pieces: [Cut], in passage: [Character], dict: CEDict) -> [Cut] {
+        let next: Set<Character> = ["到", "会", "會", "习", "習", "得"]
+        let openers: Set<Character> = ["从", "從", "在", "由", "于", "於"]
+        let school: Set<Character> = ["上", "读", "讀", "念", "完", "初", "高", "所", "个", "個", "的", "这", "這", "那", "该", "該"]
+        var out = pieces
+        var i = 1
+        while i + 1 < out.count {
+            let zx = out[i].range, after = out[i + 1].range
+            guard zx.count == 2, dict.simplified(String(passage[zx])) == "中学", after.count == 1,
+                  after.lowerBound == zx.upperBound, next.contains(passage[after.lowerBound]),
+                  !school.contains(passage[zx.lowerBound - 1]) else { i += 1; continue }
+            // 从A中学到B is often "from A school to B": after 到 only 了, 的 or how much was learned.
+            if passage[after.lowerBound] == "到" {
+                guard i + 2 < out.count, out[i + 2].range.lowerBound == after.upperBound,
+                      "了的很".contains(passage[out[i + 2].range.lowerBound])
+                      || ["不少", "许多", "許多"].contains(String(passage[out[i + 2].range])) else { i += 1; continue }
+            }
+            // An opener earlier in the clause: the pieces back to it touch and are all Chinese.
+            var j = i - 1, framed = false
+            while j >= 0, out[j].range.upperBound == out[j + 1].range.lowerBound,
+                  out[j].range.allSatisfy({ isCJK(passage[$0]) }) {
+                if j < i - 1, out[j].range.count == 1, openers.contains(passage[out[j].range.lowerBound]) { framed = true; break }
+                j -= 1
+            }
+            if framed {
+                let xue = (zx.lowerBound + 1)..<after.upperBound
+                let rest = dict.contains(String(passage[xue])) ? [Cut(range: xue, by: .frame)]
+                    : [Cut(range: xue.lowerBound..<(xue.lowerBound + 1), by: .frame), out[i + 1]]   // 学|得
+                out.replaceSubrange(i...(i + 1), with: [Cut(range: zx.lowerBound..<(zx.lowerBound + 1), by: .frame)] + rest)
+            }
+            i += 1
         }
         return out
     }
