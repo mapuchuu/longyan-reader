@@ -179,7 +179,7 @@
     "word": "张",
     "pinyin": "zhang1",
     "after": "count",
-    "only": ["classifier for flat objects"],
+    "only": ["classifier for flat objects", "sheet of paper"],
     "note": "The counting word for anything flat: paper, tickets, photos, tables, beds. 一张纸, 两张票, 那张照片. A number can't sit directly in front of 纸 or 票, so 一纸 and 两票 are wrong."
   },
   {
