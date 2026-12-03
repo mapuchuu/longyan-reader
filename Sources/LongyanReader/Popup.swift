@@ -93,19 +93,22 @@ struct LookupView: View {
             let open = { state.openPartOf() }
             Button(action: open) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs * scale) {
-                    Text("Part of").foregroundStyle(.secondary)
-                    Text(part.word).cardFont(TextSize.body, .medium)
-                    Text(Pinyin.marked(part.pinyin)).foregroundStyle(.secondary)
+                    // Only the meaning gives way when the line is wider than the card: it ends
+                    // in an ellipsis and the chevron stays inside. (The row used to take its
+                    // full width and ran off the card's edge.)
+                    Text("Part of").foregroundStyle(.secondary).fixedSize()
+                    Text(part.word).cardFont(TextSize.body, .medium).fixedSize()
+                    Text(Pinyin.marked(part.pinyin)).foregroundStyle(.secondary).fixedSize()
                     if let meaning = part.meaning {
-                        Text(meaning).lineLimit(1).transition(.opacity)
+                        Text(meaning).lineLimit(1).truncationMode(.tail).transition(.opacity)
                     }
-                    Image(systemName: "chevron.forward").cardFont(TextSize.footnote, .semibold).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").cardFont(TextSize.footnote, .semibold).foregroundStyle(.tertiary).fixedSize()
                 }
                 .cardFont(TextSize.callout)
             }
             .buttonStyle(CardRowStyle(bleed: Space.xs, vertical: Space.xxs))
             .scriptTarget("partof", action: open)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help("Look up \(part.word)")
         }
     }
