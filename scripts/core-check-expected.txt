@@ -184,6 +184,15 @@ sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【�
 我们重新开始 重 unpicked: 重新开始 · chong2 | picked chóng: 重新开始 · chong2
 我想睡觉 觉 unpicked: 睡觉 · - | picked jiào: 睡觉 · jiao4
 一朵花儿 儿 unpicked: 花儿 · er2 | picked r: 花儿 · er5
+他长得很高 长得 zhǎng de: 长得 · zhang3 de5
+他在银行工作 银行 yín háng: 银行 · yin2 hang2
+我觉得好 觉得 jué de: 觉得 · jue2 de5
+我们重新开始 重新 chóng xīn: 重新 · chong2 xin1
+还是你去 还是 hái shi: 还是 · hai2 shi5
+一朵花儿 花儿 huā ér: 花儿 · -
+我的U盘 U盘 U pán: U盘 · -
+一个人 一个 yī ge: 一个 · -
+研究 研究 yán jiū: 研究 · -
 spoken: dei3 → dei3, lu:4 → lv4, nu:3 → nv3, lu:e4 → lve4, nu:e4 → nve4, Shan4 → shan4, de → de5, r5 → er5, m2 → nil, hng5 → nil, hm5 → nil, xx5 → nil, Bei3 jing1 → nil
 
 # every headword
