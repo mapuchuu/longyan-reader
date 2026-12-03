@@ -28,8 +28,8 @@ record Selected(string Passage, int Start, int End, Rect? Bounds, bool OneLine =
     string ContextName => Context ?? (Source == ReadSource.Clipboard ? "none" : "block");
 
     /// For ly_lookup2 and ly_prepare2: the core's ReadOrigin as JSON. Every value is one of
-    /// the core's names or a number, so nothing needs escaping. The core's word-only line
-    /// ("couldn't read the sentence around it here") and its trace go by it.
+    /// the core's names or a number, so nothing needs escaping. Whether a word came without its
+    /// sentence (dictionary order, no pick) and its trace go by it.
     public string Origin => $"{{\"trigger\":\"{Trigger}\",\"source\":\"{Source}\",\"context\":\"{ContextName}\",\"steps\":\"{Steps}\",\"tries\":{Tries},\"readMs\":{ReadMs}}}";
 }
 

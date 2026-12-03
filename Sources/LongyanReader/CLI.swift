@@ -406,6 +406,20 @@ enum CLI {
             for (word, order) in SenseOrder.everyday where dict.senses(for: word, handOrdered: false).count != order.count {
                 misses.append("everyday sense: \(word) was written for \(order.count) senses, now \(dict.senses(for: word, handOrdered: false).count)")
             }
+            // A character's vulgar sense is rare: listed last, never offered to the model (日 in 琴日 was
+            // read "to fuck"). Words where it is the meaning (坑爹) and 肏, with nothing else, keep theirs.
+            for word in ["日", "戳", "靠", "干", "幹"] {
+                let senses = dict.senses(for: word)
+                if !senses.filter({ CEDict.isVulgar($0.gloss) }).allSatisfy(\.rare) || senses.forModel.contains(where: { CEDict.isVulgar($0.gloss) })
+                    || !senses.contains(where: { CEDict.isVulgar($0.gloss) }) {
+                    misses.append("vulgar: \(word)'s vulgar sense isn't rare, or is offered to the model")
+                }
+            }
+            if dict.senses(for: "坑爹").contains(where: \.rare) || dict.senses(for: "肏").forModel.isEmpty { misses.append("vulgar: 坑爹 or 肏 lost a sense") }
+            // "see you tomorrow" is a meaning, not a pointer to another entry; the joke sense after it is rare.
+            if dict.senses(for: "明天见").forModel.map(\.gloss) != ["see you tomorrow"] || !dict.senses(for: "再见").contains(where: { $0.gloss == "see you again later" }) {
+                misses.append("see: 明天见 or 再见 lost \"see you …\" as a meaning")
+            }
             // Usage notes: the lint, their readings and `only` parts, and the cases the cards rely on (--usage-check).
             misses += await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
             print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count), usage notes \(UsageNotes.shared.count): \(misses.count) unmatched")
@@ -1240,7 +1254,8 @@ enum CLI {
         for (name, origin) in [("the word is all the text", ReadOrigin(source: .focused, context: .whole)),
                                ("copied", ReadOrigin(source: .clipboard, context: ReadOrigin.Context.none)),
                                ("only the selection was read", ReadOrigin(source: .focused, context: ReadOrigin.Context.none))] {
-            print("card\t\(name)\t\(now.noPickStatus(.alone(origin)))")
+            let line = now.noPickStatus(.alone(origin))
+            print("card\t\(name)\t\(line.isEmpty ? "(no line)" : line)")
         }
         print("card\tnone fit\t\(now.noPickStatus(.noneFit))")
         // The model's fact from each mix of today's signals.

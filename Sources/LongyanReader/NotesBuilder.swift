@@ -525,8 +525,54 @@ enum NotesBuilder {
             let n = card(text, "就", gloss)
             return want.map { !starts(n, $0) } ?? usage(n)
         }.map(\.0)
+        // 得 in a phrase row: settled as the particle (de) with no model call only after a verb or
+        // adjective; after an adverb or a subject it is děi "have to" and the model picks; 得了 / 得到
+        // is dé and never the particle. What a row shows: "de" settled, "model", or "word" when 得
+        // is part of a longer word (来得及, 得到).
+        func deRow(_ text: String) -> String {
+            let chars = Array(text)
+            let row = PhraseState(selection: Selection(passage: chars, range: 0..<chars.count, bounds: nil, source: .focused, appName: nil), dict: dict)
+            guard let t = row.tokens.first(where: { $0.text == "得" }) else { return "word" }
+            let senses = dict.senses(for: "得")
+            if case .rule(let c) = SenseChooser.settle("得", at: t.range, in: chars, senses: senses, tokens: row.tokens) {
+                return senses[safe: c.senseNumber - 1]?.pinyin == "de5" ? "de" : "rule \(senses[safe: c.senseNumber - 1]?.pinyin ?? "?")"
+            }
+            return "model"
+        }
+        let dei = ["要不你先走吧我还得等一会儿", "货到了就得当即验货", "你也得去", "我们都得参加", "明天又得上班", "他明天才得走",
+                   "人总得吃饭", "你必须得来", "这件事可得小心", "你一定得来", "这得花多少钱", "大家得早点来", "你还得再写一遍",
+                   "那得看情况", "咱们得走了", "您得等一下"]
+        let de = ["他跑得快", "她说得很好", "他长得高", "我听得懂", "最近忙得很", "今天累得不行", "他写得不错", "雨下得很大",
+                  "你做得对", "他笑得很开心", "孩子们玩得很高兴", "她唱得真好听"]
+        let notDe = ["他得了第一名", "他得到了奖", "我们来得及", "她得了感冒"]
+        let deiWrong = dei.filter { deRow($0) == "de" }.map { "\($0) (\(deRow($0)))" }
+        let deWrong = de.filter { !["de", "word"].contains(deRow($0)) }.map { "\($0) (\(deRow($0)))" }
+        let notDeWrong = notDe.filter { deRow($0) == "de" }
+        // 的 and 了: the fixed line (de, le, liǎo) unless the character sits in a dictionary word that
+        // reads it otherwise; then the card settles on that reading's meaning, or the model picks among
+        // that reading's meanings. "-" is no fixed line.
+        func fixed(_ raw: String) -> String {
+            var chars: [Character] = [], lo = 0
+            for c in raw { if c == "【" { lo = chars.count } else if c != "】" { chars.append(c) } }
+            let w = String(chars[lo]), senses = dict.senses(for: w)
+            if let g = GrammarWords.entry(w, in: chars, at: lo, dict: dict) { return g.reading }
+            let reading = GrammarWords.readingInWord(w, in: chars, at: lo, dict: dict) ?? "?"
+            if case .rule(let c) = SenseChooser.settle(w, at: lo..<(lo + 1), in: chars, senses: senses) { return "- \(reading) \(senses[c.senseNumber - 1].pinyin)" }
+            return "- \(reading) model"
+        }
+        let fixedCases: [(String, String)] = [
+            ("他【的】确不知道这件事。", "- di2 di2"), ("这次旅行的目【的】是放松。", "- di4 di4"), ("我们打【的】去吧。", "- di1 di1"),
+            ("我很【了】解他。", "- liao3 model"), ("他【了】不起。", "- liao3 model"), ("这件事一目【了】然。", "- liao3 model"),
+            ("这是我【的】书。", "de5"), ("我吃【了】饭。", "le5"), ("我受不【了】了。", "liao3"), ("这么远他走得【了】吗？", "liao3"),
+            ("为【了】孩子。", "le5"), ("好【的】，没问题。", "de5"), ("他得【了】感冒。", "le5"), ("下雨【了】。", "le5"),
+        ]
+        let fixedWrong = fixedCases.filter { fixed($0.0) != $0.1 }.map { "\($0.0) \(fixed($0.0))" }
         let cases: [(Bool, String)] = [
             (jiuFails.isEmpty, "就 shows the right one of its two notes (failed: \(jiuFails.joined(separator: " ")))"),
+            (deiWrong.isEmpty, "得 after an adverb or subject is left to the model (settled as de: \(deiWrong.joined(separator: " ")))"),
+            (deWrong.isEmpty, "得 after a verb is settled as de (not: \(deWrong.joined(separator: " ")))"),
+            (notDeWrong.isEmpty, "得了 and 得到 are never settled as de (were: \(notDeWrong.joined(separator: " ")))"),
+            (fixedWrong.isEmpty, "的 and 了 keep their fixed line except inside a word that reads them otherwise (wrong: \(fixedWrong.joined(separator: " ")))"),
             (UsageNotes.followsTime(Array("他六点就"), at: 3) && !UsageNotes.followsTime(Array("这个就"), at: 2)
                 && !UsageNotes.followsTime(Array("马上就"), at: 2) && !UsageNotes.followsTime(Array("就"), at: 0),
              "followsTime: 六点 yes; 这个, 马上 and nothing before no"),

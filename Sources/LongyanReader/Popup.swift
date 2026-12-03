@@ -136,6 +136,8 @@ struct LookupView: View {
             HStack(spacing: Space.s * scale) { ProgressView().controlSize(.mini); Text("Reading the sentence…") }
                 .cardFont(TextSize.callout).foregroundStyle(.secondary)
                 .transition(.opacity)
+        case .dictionaryOnly(let why) where why.isEmpty:
+            EmptyView()   // a word that came alone: its meanings, nothing chosen, no line
         case .dictionaryOnly(let why):
             Text(why == Self.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
         case .failed(let why):

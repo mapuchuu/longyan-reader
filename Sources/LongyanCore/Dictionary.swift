@@ -168,8 +168,18 @@ package final class CEDict {
                                          if !out.contains(sense) { out.append(sense) }
                                      }
         }
+        // A character's sense marked vulgar (日, 靠, 戳, 干 "to fuck") is listed like a rare one, last,
+        // and never offered to the model or shown first: in ordinary text it is never meant. Longer
+        // words keep theirs, where it is often the meaning (坑爹 "a big letdown"), and so does a
+        // character with nothing else (肏). Not before the hand order: sense-order.tsv numbers the
+        // list as it was without this.
+        if handOrdered, standalone, out.contains(where: { CEDict.isVulgar($0.gloss) }), !out.allSatisfy({ CEDict.isVulgar($0.gloss) }) {
+            out = out.filter { !CEDict.isVulgar($0.gloss) } + out.filter { CEDict.isVulgar($0.gloss) }.map { var s = $0; s.rare = true; return s }
+        }
         return Array(out.prefix(limit))
     }
+
+    package static func isVulgar(_ gloss: String) -> Bool { gloss.contains("(vulgar)") }
 
     /// Where in `list` (this word's `senses(for:)`) the everyday meaning is, to show first when
     /// no model picks: from sense-everyday.tsv, else 0. A traditional form uses its simplified
@@ -194,6 +204,8 @@ package final class CEDict {
 
     static func isCrossReference(_ def: String) -> Bool {
         let lower = def.lowercased()
+        // "see 不得了[bu4 de2 liao3]" points elsewhere; "see you tomorrow" (明天见, 再见) is a meaning.
+        if lower.hasPrefix("see "), !def.contains(where: { isCJK($0) || $0 == "[" }) { return false }
         return ["variant of", "old variant", "unofficial variant", "erhua variant", "used in ", "see ", "cl:",
                 "taiwan pr.", "surname ", "also pr.", "also written", "same as "].contains { lower.hasPrefix($0) }
     }

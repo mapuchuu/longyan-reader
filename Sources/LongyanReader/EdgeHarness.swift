@@ -57,6 +57,7 @@ enum EdgeHarness {
                 }
                 switch state.phase {
                 case .choosing: out["status"] = "Reading the sentence…"
+                case .dictionaryOnly(let why) where why.isEmpty: break   // a word that came alone: no line
                 case .dictionaryOnly(let why): out["status"] = why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
                 case .failed(let why): out["status"] = "Dictionary order · \(why)"
                 case .chosen: out["status"] = state.kindLine ?? (state.choice?.viaTranslation == true ? "Picked to match the translation" : "chosen")

@@ -19,8 +19,6 @@ Nothing here ships until it is checked and moved up, or deleted. None of the Win
   - Confirm: in the VM, start a download and open the tray menu; turn the shortcut over to another app and open Settings.
 - Cards say when the text looks like Japanese or written Cantonese.
   - Confirm: in the VM, look up a Japanese sentence and a Cantonese one (the lines from report 26) and see the line on both cards.
-- When a word comes without its sentence, the card says why.
-  - Confirm: in the VM, a word in an app that gives only the selection (copied) and a one-word chat message.
 - Listen reads a character in its word when the character alone would be read another way.
   - Confirm: in the VM, Listen on 行 in 银行 and on 好 in 好学.
 - The app finds the selection under the mouse when the focused element has none.
