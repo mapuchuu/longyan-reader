@@ -406,6 +406,16 @@ enum CLI {
             for (word, order) in SenseOrder.everyday where dict.senses(for: word, handOrdered: false).count != order.count {
                 misses.append("everyday sense: \(word) was written for \(order.count) senses, now \(dict.senses(for: word, handOrdered: false).count)")
             }
+            // A character's vulgar sense is rare: listed last, never offered to the model (日 in 琴日 was
+            // read "to fuck"). Words where it is the meaning (坑爹) and 肏, with nothing else, keep theirs.
+            for word in ["日", "戳", "靠", "干", "幹"] {
+                let senses = dict.senses(for: word)
+                if !senses.filter({ CEDict.isVulgar($0.gloss) }).allSatisfy(\.rare) || senses.forModel.contains(where: { CEDict.isVulgar($0.gloss) })
+                    || !senses.contains(where: { CEDict.isVulgar($0.gloss) }) {
+                    misses.append("vulgar: \(word)'s vulgar sense isn't rare, or is offered to the model")
+                }
+            }
+            if dict.senses(for: "坑爹").contains(where: \.rare) || dict.senses(for: "肏").forModel.isEmpty { misses.append("vulgar: 坑爹 or 肏 lost a sense") }
             // Usage notes: the lint, their readings and `only` parts, and the cases the cards rely on (--usage-check).
             misses += await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
             print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count), usage notes \(UsageNotes.shared.count): \(misses.count) unmatched")
