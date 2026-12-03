@@ -39,6 +39,8 @@ enum ReadCheck {
     <div id=g role=list tabindex=-1 aria-label=msgs><div id=gi role=listitem>他靠关系找到了工作。</div></div>
     <div id=rw role=row tabindex=-1><span id=rwt>我们明天一起去公园散步。</span></div>
     <p id=w>这是一个很长的句子，它会在窄窄的栏里换行，所以选中的词可能正好跨在两行之间，看看位置对不对。</p>
+    <ul><li id=u1>外长城自西向东。</li></ul><ol><li id=o1>城门和城楼都在这里。</li></ol>
+    <p id=e style="width:100px">长城是古代中国修建的军事工程。</p>
     </body></html>
     """
 
@@ -209,6 +211,12 @@ enum ReadCheck {
             ("web: a word on a wrapped line", range + "var t=document.getElementById('w').firstChild;var k=t.data.indexOf('换行');r.setStart(t,k);r.setEnd(t,k+2);s.addRange(r)"),
             ("web: two paragraphs", range + "r.setStart(document.getElementById('p2').firstChild,10);r.setEnd(document.getElementById('d').firstChild,4);s.addRange(r)"),
             ("web: nothing selected", "getSelection().removeAllRanges()"),
+            // WebKit puts the item's marker ("• ", "1. ") in front of a selection that starts the item.
+            ("web: a list item's first word", range + "var t=document.getElementById('u1').firstChild;r.setStart(t,0);r.setEnd(t,2);s.addRange(r)"),
+            ("web: a numbered item's first word", range + "var t=document.getElementById('o1').firstChild;r.setStart(t,0);r.setEnd(t,2);s.addRange(r)"),
+            // WebKit counts a selection that ends where a line wraps one character short.
+            ("web: the last word of a line", "var s=getSelection();var t=document.getElementById('e').firstChild;s.collapse(t,0);s.modify('extend','forward','lineboundary');"
+                + "var k=s.focusOffset;s.removeAllRanges();var r=document.createRange();r.setStart(t,k-2);r.setEnd(t,k);s.addRange(r)"),
         ]
         if let area = await find("AXWebArea") {
             for (label, script) in cases {
