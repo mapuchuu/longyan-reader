@@ -539,7 +539,7 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 
 @MainActor private func noteJSON(_ note: StoredNote?) -> Any {
     guard let note else { return NSNull() }
-    return ["title": note.tag == "lost_in_translation" ? "Lost in translation" : "Cultural context", "text": note.shown]
+    return ["title": note.title, "text": note.shown]
 }
 
 @MainActor private func syllables(_ pinyin: String) -> [[String: Any]] {
@@ -581,7 +581,7 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
     var card: [String: Any] = [
         "kind": "word", "word": word, "pinyin": syllables(state.headerPinyin),
         "contextual": state.isContextual,
-        "note": noteJSON(state.choice.flatMap { NotesStore.note(word, state.senses[safe: $0.senseNumber - 1]) }),
+        "note": noteJSON(state.shownNote),
         "senses": senseRows(state.senses, shown: shown, listed: listed, chosen: chosen,
                             headed: showReading && (listed == nil || state.showAllSenses), word: word,
                             dimUnchosen: state.choice != nil),

@@ -60,6 +60,18 @@ struct Check {
             }
         }
 
+        // Usage notes (usage-notes.json): the senses each shows on, and whether it shows while
+        // the pick is pending. Never part of what the model reads.
+        print("\n# usage notes")
+        print("usage notes: \(UsageNotes.shared.count)")
+        for word in ["就", "才", "着", "过", "把", "被", "会", "再", "又", "两", "兩", "关系"] {
+            let senses = dict.senses(for: word)
+            let on = senses.indices.filter { UsageNotes.note(word, sense: senses[$0], senses: senses) != nil }.map { String($0 + 1) }
+            let text = senses.lazy.compactMap { UsageNotes.note(word, sense: $0, senses: senses) }.first?.shown ?? "-"
+            let pending = UsageNotes.note(word, sense: nil, senses: senses) == nil ? "none" : "shown"
+            print("\(word): on senses \(on.isEmpty ? "-" : on.joined(separator: " ")) of \(senses.count), while picking \(pending) | \(text)")
+        }
+
         print("\n# glosses")
         for g in ["to do sth for sb", "erhua variant of 幹活|干活[gan4 huo2]", "also written 裏|里[li3]", "(bound form) state; condition",
                   "opposite: passive 被動|被动[bei4 dong4]", "also pr. [di4] or [di5] in poetry", "(of a person) clever; bright",

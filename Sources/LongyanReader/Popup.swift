@@ -10,9 +10,7 @@ struct LookupView: View {
     /// Read so the card redraws when the tone colours change.
     @Environment(\.toneRevision) private var toneRevision
 
-    private var note: StoredNote? {
-        state.choice.flatMap { NotesStore.note(state.context.word, state.senses[safe: $0.senseNumber - 1]) }
-    }
+    private var note: StoredNote? { state.shownNote }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m * scale) {
