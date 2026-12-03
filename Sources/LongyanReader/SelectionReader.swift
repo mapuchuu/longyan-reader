@@ -492,12 +492,12 @@ enum SelectionReader {
     static let webKitBrowsers: Set<String> = ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.kagi.kagimacOS"]
 
     /// Preview: the selected text found again in the PDF's own text. Only asked in Preview.
-    /// (3e: the page and the match under the point, not the first of each.)
+    /// A word in view more than once: the copy the paragraph holding the selection says.
     private struct PDFSource: TextSource {
         let id = ReadOrigin.Source.pdf
         func read(_ q: ReadQuery, _ ax: AXSession) -> ReadOutcome {
             guard let focused = ax.focused else { return .next(ax.noFocus) }
-            return pdfSelection(focused, ax)
+            return pdfSelection(focused, ax, point: q.point)
         }
     }
 
@@ -728,7 +728,7 @@ enum SelectionReader {
     /// file and which page holds the selection, so read the surrounding text from the
     /// PDF itself with PDFKit.
     private static var cachedPDF: (url: URL, doc: PDFDocument)?
-    private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession) -> ReadOutcome {
+    private static func pdfSelection(_ container: AXUIElement, _ ax: AXSession, point: CGPoint?) -> ReadOutcome {
         guard let selected = ax.selectedText else {
             // With nothing selected Preview says nothing about a selection at all; its pages
             // say which holds one. Pages, and none with a selection: nothing is selected (else
@@ -758,28 +758,152 @@ enum SelectionReader {
         let all: [AXUIElement] = visible.isEmpty ? (attribute(container, kAXChildrenAttribute) ?? []) : visible
         // Preview gives every page in view the same selected text, whichever page holds it
         // (seen on macOS 26.6 with two pages in view: both report it). So each page that
-        // reports one is tried in turn, and the first whose own text has it is the page.
-        let indexes = all.filter { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
-            .compactMap { attribute($0, "AXPageIndex") as Int? }
+        // reports one is tried, and those whose own text has it are kept.
+        let reporting = all.filter { (attribute($0, kAXSelectedTextAttribute) as String?).map { !$0.isEmpty } ?? false }
+            .compactMap { page in (attribute(page, "AXPageIndex") as Int?).map { (element: page, index: $0) } }
+        let indexes = reporting.map(\.index)
         guard !indexes.isEmpty else { note("pdf: no page with the selection"); return .next(.notFound) }
-        var match: (index: Int, text: String, found: Range<Int>)?
-        for i in indexes {
-            guard let pageText = doc.page(at: i)?.string else { continue }
-            let joined = Passages.joinLines(pageText)
-            if let f = Passages.find(selected, in: Array(joined)) { match = (i, joined, f); break }
+        // The pages in view whose own text has it.
+        var pages: [(element: AXUIElement, index: Int, text: [Character])] = []
+        for page in reporting {
+            guard let pageText = doc.page(at: page.index)?.string else { continue }
+            let joined = Array(Passages.joinLines(pageText))
+            if Passages.find(selected, in: joined) != nil { pages.append((page.element, page.index, joined)) }
         }
-        guard let match else {
+        guard let first = pages.first, let firstFound = Passages.find(selected, in: first.text) else {
             note("pdf: selection not found on page\(indexes.count == 1 ? "" : "s") \(indexes.map(String.init).joined(separator: ", "))")
+            // The page that holds it may have scrolled out of view since (a shortcut pressed
+            // after scrolling). A selection of four characters or more that is on exactly one
+            // page near the view is taken from there; anything less sure stays word-only.
+            if let away = pageOutOfView(selected, near: indexes, in: doc) {
+                note("pdf: page \(away.index), not in view, the only copy within \(outOfViewPages) pages (\(away.searched) searched)")
+                return passage(away.text, away.found, page: away.index, ax)
+            }
             return .next(.notFound)
         }
-        let index = match.index, text = match.text, found = match.found
+        // A word in view more than once (他们, 的): the copy is the one the paragraph holding
+        // the selection says, found on the page by the words around it in that paragraph.
+        // Without that, the first copy, as before, which may be in another sentence.
+        var match = (index: first.index, text: first.text, found: firstFound)
+        let copies = pages.map { Passages.copies(selected, in: $0.text) }
+        let total = copies.reduce(0, +)
+        if total > 1 {
+            if let p = selectedParagraph(selected, pages: pages.map(\.element), point: point, ax) {
+                if let at = Passages.locate(p.range, of: p.paragraph, in: pages.map(\.text)) {
+                    let page = pages[at.hay]
+                    match = (page.index, page.text, at.range)
+                    let nth = copies[..<at.hay].reduce(0, +) + Passages.copies(selected, in: Array(page.text[..<at.range.upperBound]))
+                    note("pdf: copy \(nth) of \(total), by \(p.how)")
+                } else {
+                    note("pdf: \(total) copies; the paragraph's words aren't once in the PDF's text: the first taken")
+                }
+            } else {
+                note("pdf: \(total) copies, nothing says which: the first taken")
+            }
+        }
+        return passage(match.text, match.found, page: match.index, ax)
+    }
 
-        // Keep up to 300 characters either side.
-        let chars = Array(text)
+    /// The selection with up to 300 characters of its page either side.
+    private static func passage(_ chars: [Character], _ found: Range<Int>, page index: Int, _ ax: AXSession) -> ReadOutcome {
         let lo = max(0, found.lowerBound - 300), hi = min(chars.count, found.upperBound + 300)
         note("pdf: page \(index), \(found.count) chars selected")
         return .found(Selection(passage: Array(chars[lo..<hi]), range: (found.lowerBound - lo)..<(found.upperBound - lo),
                                 bounds: nil, origin: ReadOrigin(source: .pdf, context: .block, app: ax.app?.localizedName)))
+    }
+
+    /// How far, in pages either side of the view, and how long `pageOutOfView` looks.
+    static let outOfViewPages = 10, outOfViewMs = 30, outOfViewMinimum = 4
+    /// The page out of view that holds `selected`, nearest the view first: only when the
+    /// selection has `outOfViewMinimum` characters or more and is on the pages searched exactly
+    /// once. Stops at `outOfViewPages` either side or `outOfViewMs`, whichever comes first.
+    private static func pageOutOfView(_ selected: String, near indexes: [Int], in doc: PDFDocument)
+        -> (index: Int, text: [Character], found: Range<Int>, searched: Int)? {
+        guard selected.filter({ !$0.isWhitespace }).count >= outOfViewMinimum, let lowest = indexes.min(), let highest = indexes.max() else { return nil }
+        let began = DispatchTime.now().uptimeNanoseconds
+        var only: (index: Int, text: [Character], found: Range<Int>)?
+        var searched = 0
+        search: for d in 1...outOfViewPages {
+            for i in [lowest - d, highest + d] where i >= 0 && i < doc.pageCount {
+                if DispatchTime.now().uptimeNanoseconds - began > UInt64(outOfViewMs) * 1_000_000 { break search }
+                guard let text = doc.page(at: i)?.string else { continue }
+                searched += 1
+                let joined = Array(Passages.joinLines(text))
+                let n = Passages.copies(selected, in: joined)
+                if n == 0 { continue }
+                if n > 1 || only != nil { note("pdf: not in view, and more than one copy near it"); return nil }
+                guard let f = Passages.find(selected, in: joined) else { return nil }
+                only = (i, joined, f)
+            }
+        }
+        return only.map { ($0.index, $0.text, $0.found, searched) }
+    }
+
+    /// Preview's paragraphs are `AXStaticText` elements, each with its own text. Every one
+    /// reports the same selected text, but only the one that holds the selection reports where
+    /// it is in its text (`AXSelectedTextRange`; the others say not found). So: the paragraph
+    /// under `point` is asked first, then the elements of `pages` in turn, one call each (its
+    /// role, children and selected range together), at most `paragraphCalls` calls and
+    /// `paragraphMs` from the start, and none after a question goes unanswered. Nil when none
+    /// says, or what it says is selected isn't `selected` (a selection over two paragraphs).
+    static let paragraphCalls = 40, paragraphMs = 60
+    private static func selectedParagraph(_ selected: String, pages: [AXUIElement], point: CGPoint?,
+                                          _ ax: AXSession) -> (paragraph: [Character], range: Range<Int>, how: String)? {
+        let began = DispatchTime.now().uptimeNanoseconds, callsBefore = ax.calls
+        var allowed: Bool {
+            ax.unanswered == 0 && ax.calls - callsBefore < paragraphCalls
+                && DispatchTime.now().uptimeNanoseconds - began < UInt64(paragraphMs) * 1_000_000
+        }
+        /// An element's role, children and selected range, in one call.
+        func ask(_ e: AXUIElement) -> (role: String?, children: [AXUIElement], range: CFRange?) {
+            var out: CFArray?
+            AXSession.count()
+            let names = [kAXRoleAttribute, kAXChildrenAttribute, kAXSelectedTextRangeAttribute] as CFArray
+            guard AXSession.answered(AXUIElementCopyMultipleAttributeValues(e, names, [], &out)) == .success,
+                  let values = out as? [AnyObject], values.count == 3 else { return (nil, [], nil) }
+            var range: CFRange?
+            if CFGetTypeID(values[2]) == AXValueGetTypeID() {
+                var r = CFRange()
+                if AXValueGetValue(values[2] as! AXValue, .cfRange, &r) { range = r }
+            }
+            return (values[0] as? String, (values[1] as? [AXUIElement]) ?? [], range)
+        }
+        /// The paragraph's text and the selection in it, when `r` is a real range that is the
+        /// selected text and begins and ends between characters.
+        func held(_ e: AXUIElement, _ r: CFRange?) -> (paragraph: [Character], range: Range<Int>)? {
+            guard let r, r.length > 0, r.location >= 0, r.location != NSNotFound,
+                  let text: String = attribute(e, kAXValueAttribute), r.location + r.length <= text.utf16.count else { return nil }
+            let u = text.utf16
+            guard let start = u.index(u.startIndex, offsetBy: r.location).samePosition(in: text),
+                  let end = u.index(u.startIndex, offsetBy: r.location + r.length).samePosition(in: text) else {
+                note("pdf: the paragraph's range splits a character"); return nil
+            }
+            guard text[start..<end].filter({ !$0.isWhitespace }) == selected.filter({ !$0.isWhitespace }) else {
+                note("pdf: the paragraph's selection isn't all of it"); return nil
+            }
+            let lo = text.distance(from: text.startIndex, to: start)
+            return (Array(text), lo..<(lo + text[start..<end].count))
+        }
+        if let point, let app = ax.app, allowed {
+            let appElement = AXUIElementCreateApplication(app.processIdentifier)
+            AXUIElementSetMessagingTimeout(appElement, AXSession.answerTimeout)
+            var hit: AXUIElement?
+            AXSession.count()
+            if AXSession.answered(AXUIElementCopyElementAtPosition(appElement, Float(point.x), Float(point.y), &hit)) == .success,
+               let hit, allowed {
+                let a = ask(hit)
+                if a.role == kAXStaticTextRole, let h = held(hit, a.range) { return (h.paragraph, h.range, "the paragraph under the point") }
+            }
+        }
+        var stack = Array(pages.reversed())
+        while allowed, let e = stack.popLast() {
+            let a = ask(e)
+            if !a.children.isEmpty { stack += a.children.reversed(); continue }
+            if a.role == kAXStaticTextRole, let h = held(e, a.range) { return (h.paragraph, h.range, "the paragraph that has it") }
+        }
+        note("pdf: no paragraph says where the selection is (\(ax.calls - callsBefore) calls"
+             + (ax.unanswered > 0 ? ", no answer)" : stack.isEmpty ? ")" : ", stopped)"))
+        return nil
     }
 
     /// The PDF open in the view's window, from the window's document path; the last one is kept.
