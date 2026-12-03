@@ -43,7 +43,10 @@ package final class PhraseState {
 
     /// The word's fixed line, if it has one (see `GrammarWords`).
     package func grammarEntry(_ token: PhraseToken) -> GrammarWord? {
-        (senses[token.id] ?? []).isEmpty ? nil : GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound)
+        guard !(senses[token.id] ?? []).isEmpty,
+              let entry = GrammarWords.entry(token.text, in: selection.passage, at: token.range.lowerBound) else { return nil }
+        // Japanese or Cantonese text: a Chinese surname reading would be a guess.
+        return entry.isName && !selection.origin.kind.picksMeanings ? nil : entry
     }
 
     /// The same, while the row still shows that line: picking a definition replaces it.
@@ -377,6 +380,13 @@ package final class PhraseState {
         return (senses[token.id] ?? []).isEmpty ? nil : everyday[token.id] ?? 0
     }
 
+    /// The reading the row shows: its fixed line's (a surname's 单 is Shàn, a reading no sense
+    /// has), else the shown sense's.
+    package func pinyin(_ token: PhraseToken) -> String {
+        if let grammar = grammar(token) { return grammar.reading }
+        return (senses[token.id] ?? [])[safe: shownSense(token) ?? 0]?.pinyin ?? ""
+    }
+
     /// The model's wording for this word in this passage, when it adds something to the gloss.
     package func meaningHere(_ token: PhraseToken) -> String? {
         guard let c = choices[token.id], !userPicked.contains(token.id), !c.viaTranslation else { return nil }
@@ -396,6 +406,7 @@ package final class PhraseState {
     /// the reader's) or the word's only meaning. A guess in dictionary order, the translation's
     /// sense, a fixed line (的) or a row the model is re-asked about counts as nothing chosen.
     package func note(_ token: PhraseToken) -> StoredNote? {
+        if grammar(token)?.isName == true { return nil }   // a surname: the ordinary use's note would mislead
         let list = senses[token.id] ?? []
         let sense = shownSense(token).flatMap { list[safe: $0] }
         if let n = NotesStore.note(token.text, sense) { return n }
@@ -403,13 +414,14 @@ package final class PhraseState {
         // Japanese or Cantonese text: the Mandarin usage of the same characters would mislead.
         guard selection.origin.kind.picksMeanings else { return nil }
         let only = list.count == 1 && grammarEntry(token) == nil
-        return UsageNotes.note(token.text, sense: picked || only ? sense : nil, senses: list)
+        return UsageNotes.note(token.text, sense: picked || only ? sense : nil, senses: list, in: selection.passage, at: token.range.lowerBound)
     }
 
     /// Whether opening the row shows anything the row doesn't: other meanings, a note, the
     /// model's own wording, or why it's a guess. A word with one meaning and nothing else doesn't open.
     package func canOpen(_ token: PhraseToken) -> Bool {
-        (senses[token.id]?.count ?? 0) > 1 || note(token) != nil || meaningHere(token) != nil
+        // A surname row opens even on a one-meaning character, to show 李's "plum".
+        (senses[token.id]?.count ?? 0) > 1 || grammar(token)?.isName == true || note(token) != nil || meaningHere(token) != nil
             || failures[token.id] != nil || pending(token)
     }
 

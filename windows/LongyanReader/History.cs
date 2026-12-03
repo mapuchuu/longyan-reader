@@ -139,10 +139,12 @@ static class History
         var syllables = (card["pinyin"] as JsonArray ?? new JsonArray()).Select(p => Str(p?["text"])).Where(t => t.Length > 0);
         var pinyin = string.Join(" ", syllables);
         var senses = (card["senses"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
-        var chosen = senses.FirstOrDefault(r => r["chosen"] is JsonValue v && v.TryGetValue<bool>(out var c) && c)
-            ?? senses.FirstOrDefault(r => r["index"] is JsonValue v && v.TryGetValue<int>(out var i) && i == 0);
+        var picked = senses.FirstOrDefault(r => r["chosen"] is JsonValue v && v.TryGetValue<bool>(out var c) && c);
+        var chosen = picked ?? senses.FirstOrDefault(r => r["index"] is JsonValue v && v.TryGetValue<int>(out var i) && i == 0);
         var meaning = Str(card["meaning"]);
         if (meaning.Length == 0) meaning = Str(chosen?["gloss"]);
+        // A fixed line (的, 了, a surname) has a meaning and no chosen sense: keep the line, as the Mac does.
+        if (picked == null && Str(card["meaning"]).Length > 0) return (pinyin, meaning, meaning);
         return (pinyin, meaning, Str(chosen?["tip"]));
     }
 

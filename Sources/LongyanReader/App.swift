@@ -856,6 +856,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     record["meaningHere"] = c.meaningHere
                     record["pinyin"] = sense.pinyin
                     record["gloss"] = Gloss.readable(sense.gloss)
+                } else if let g = state.grammar, !state.userPicked, state.choice != nil {
+                    // A fixed line (的, 了, a surname) has no sense: History keeps the line, not the first sense.
+                    record["meaningHere"] = g.summary
+                    record["pinyin"] = g.reading
+                    record["gloss"] = g.summary
                 }
                 Log.write(record)
                 recordWritten = true

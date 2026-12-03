@@ -132,12 +132,14 @@
   {
     "word": "个",
     "pinyin": "ge4",
+    "after": "count",
     "only": ["classifier used before a noun"],
     "note": "The general counting word, needed between a number and a thing: 三个人, \"three people\"; 这个, \"this one\"."
   },
   {
     "word": "只",
     "pinyin": "zhi1",
+    "after": "count",
     "only": ["classifier for birds"],
     "note": "Counts animals and one of a pair: 一只猫, \"a cat\"; 一只手, \"one hand\"."
   },
@@ -150,30 +152,35 @@
   {
     "word": "条",
     "pinyin": "tiao2",
+    "after": "count",
     "only": ["classifier for long thin"],
     "note": "Counts long, thin things: 一条路, \"a road\"; 一条鱼, \"a fish\"; 一条裤子, \"a pair of trousers\"."
   },
   {
     "word": "张",
     "pinyin": "zhang1",
+    "after": "count",
     "only": ["classifier for flat objects"],
     "note": "Counts flat things: 一张纸, \"a sheet of paper\"; 一张桌子, \"a table\"; 两张票, \"two tickets\"."
   },
   {
     "word": "次",
     "pinyin": "ci4",
+    "after": "count",
     "only": ["classifier for enumerated events"],
     "note": "Counts times something happens: 去过三次, \"have been three times\"; 下次, \"next time\"."
   },
   {
     "word": "遍",
     "pinyin": "bian4",
+    "after": "count",
     "only": ["classifier for actions"],
     "note": "Counts times done from start to finish: 再说一遍, \"say it once more\"; 看了两遍, \"watched it through twice\"."
   },
   {
     "word": "趟",
     "pinyin": "tang4",
+    "after": "count",
     "only": ["round trips", "a trip"],
     "note": "Counts trips there and back: 我去一趟银行, \"I'm making a trip to the bank\"."
   },
@@ -403,18 +410,21 @@
   {
     "word": "位",
     "pinyin": "wei4",
+    "after": "count",
     "only": ["classifier for people"],
     "note": "Polite counting word for people: 三位老师, \"three teachers\"; 几位？ \"How many of you?\" in a restaurant."
   },
   {
     "word": "本",
     "pinyin": "ben3",
+    "after": "count",
     "only": ["classifier for books"],
     "note": "Counts books and things bound like them: 一本书, \"a book\"; 两本杂志, \"two magazines\"."
   },
   {
     "word": "件",
     "pinyin": "jian4",
+    "after": "count",
     "only": ["classifier for events"],
     "note": "Counts clothes for the upper body, and matters: 一件衣服, \"a piece of clothing\"; 一件事, \"one matter\"."
   },

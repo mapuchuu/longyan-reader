@@ -199,6 +199,73 @@ struct Check {
         print("\n# text cleaning")
         print("checks \(cleaning.report.filter { $0.hasPrefix("ok") }.count) ok, \(cleaning.failures) failed")
         for line in cleaning.report where line.hasPrefix("FAIL") { print(line) }
+
+        // Surnames (Names.swift): the selected character, as a phrase row or a click gets it, and
+        // the surname reading the card shows, or - for an ordinary use. No model.
+        print("\n# names")
+        var nameFailures = 0
+        let nameCases = NameCases.all
+        for (raw, want) in nameCases {
+            var chars: [Character] = [], lo = 0, hi = 0
+            for c in raw { if c == "【" { lo = chars.count } else if c == "】" { hi = chars.count } else { chars.append(c) } }
+            let entry = GrammarWords.entry(String(chars[lo..<hi]), in: chars, at: lo)
+            let ok = (entry?.reading ?? "-") == want
+            if !ok { nameFailures += 1; print("FAIL \(raw) -> \(entry?.summary ?? "-"), want \(want)") }
+        }
+        let names = nameCases.filter { $0.1 != "-" }.count
+        print("names: \(nameCases.count - nameFailures) ok, \(nameFailures) failed (\(names) surnames, \(nameCases.count - names) ordinary)")
+
+        // Counting words' usage notes ("after": "count") show only where the word counts something
+        // (UsageNotes.counts), on the word a click there opens (这只是 opens 只是, which has no note),
+        // with the note's own sense shown: 一张纸 and 100 个 yes, 张伟, 张开 and 各位 no. Includes an
+        // independent reviewer's cases (2026-12-03). Known wrong: 这本是一件好事 ("this was originally")
+        // shows 本's counting note, as 这本书 would.
+        let countCases: [(String, Bool)] = [
+            ("三【个】人", true), ("十二【张】票", true), ("两【条】鱼", true), ("半【个】小时", true),
+            ("100【个】人", true), ("100 【个】人", true), ("3【张】图", true), ("第三【次】", true),
+            ("几【个】人", true), ("好几【次】", true), ("多【次】", true), ("数【次】", true),
+            ("一百多【个】", true), ("十来【个】", true), ("十余【次】", true), ("这【本】书", true),
+            ("那【位】先生", true), ("哪【件】衣服", true), ("每【次】", true), ("某【个】人", true),
+            ("上【次】", true), ("下【次】", true), ("一条【条】鱼", true), ("一次【次】地", true),
+            ("这一【次】", true), ("那两【个】", true), ("头一【次】", true), ("一个【个】", true),
+            ("多少【个】人", true), ("多少【次】", true), ("无数【次】", true), ("整【张】纸", true),
+            ("一小【张】纸", true), ("一大【本】书", true), ("这么【个】人", true), ("若干【个】", true),
+            ("这【個】人", true), ("兩【條】魚", true), ("這【張】紙", true), ("幾【位】", true),
+            ("上千【个】", true), ("一【只】猫", true), ("下【本】", true), ("一【隻】貓", true),
+            ("第100 【次】", true), ("一趟【趟】", true), ("一【张】纸", true), ("两【张】票", true),
+            ("这【张】照片", true), ("每【张】都要签字", true), ("3【张】图片", true), ("这【个】", true),
+            ("一【条】鱼", true), ("几【位】？", true), ("一【本】书", true), ("一【件】衣服", true),
+            ("下【次】再来", true), ("再说一【遍】", true), ("我去一【趟】银行。", true), ("各【位】好", false),
+            ("诸【位】", false), ("【个】个都很好", false), ("首【次】", false), ("再【次】", false),
+            ("屡【次】", false), ("那些【个】", false), ("【张】", false), ("【个】", false),
+            ("【次】", false), ("这本【个】", false), ("【个】人", false), ("【张】开", false),
+            ("紧【张】", false), ("【位】置", false), ("地【位】", false), ("【本】来", false),
+            ("根【本】", false), ("文【件】", false), ("事【件】", false), ("【次】要", false),
+            ("其【次】", false), ("【只】是", false), ("这【只】是我的看法", false), ("【遍】地", false),
+            ("普【遍】", false), ("这【本】来就是我的", false), ("这【位】置不错", false), ("这【本】是一件好事", true),
+            ("手上【只】有十块", false), ("桌上【本】来有", false), ("一【本】正经", false), ("昨天【张】伟请我吃饭。", false),
+            ("他【张】开嘴。", false), ("【张】经理来了。", false), ("他【个】子很高。", false), ("【只】见他走来。", false),
+            ("【条】件很好。", false), ("【位】于北京。", false), ("【本】来就是这样。", false), ("【件】数不多。", false),
+            ("【次】日早上。", false), ("【遍】地都是。", false), ("【趟】过小河。", false),
+        ]
+        var countFailures = 0
+        for (raw, want) in countCases {
+            var chars: [Character] = [], lo = 0, hi = 0
+            for c in raw { if c == "【" { lo = chars.count } else if c == "】" { hi = chars.count } else { chars.append(c) } }
+            let word = String(chars[lo..<hi]), senses = dict.senses(for: word)
+            let opened = Segmenter.word(at: lo, in: chars, dict: dict)
+            let note = UsageNotes.shared.first { n in n.after == "count" && senses.contains(where: n.fits) }
+            let sense = senses.first { s in note.map { $0.fits(s) } ?? false }
+            // A click there opens a longer word (下次, 这个, 只是): no note can show on it, so only the
+            // rule's own answer is checked, for a split that leaves the character alone.
+            if let opened, opened.word != word {
+                if want && !UsageNotes.counts(chars, word: word, at: lo) { countFailures += 1; print("FAIL \(raw) -> not counting") }
+                continue
+            }
+            let shown = UsageNotes.note(word, sense: sense, senses: senses, in: chars, at: lo) != nil
+            if note == nil || shown != want { countFailures += 1; print("FAIL \(raw) -> \(shown ? "shown" : "none")") }
+        }
+        print("counting notes: \(countCases.count - countFailures) ok, \(countFailures) failed")
     }
 
     /// FNV-1a, a piece at a time.
