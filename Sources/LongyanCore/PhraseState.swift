@@ -319,6 +319,15 @@ package final class PhraseState {
     /// Common measure words, for telling 一个 "one" from 一看 "as soon as".
     private nonisolated static let measureWords: Set<Character> = Set("个只条张本件次天年位种块把双份些点辆家所头匹台封首部句场间" + "個隻條張種塊雙點輛頭臺場間")
 
+    /// Words before 得 that make it děi "have to", not the particle after a verb: adverbs and
+    /// modals (还得等, 就得走, 必须得去) and subjects missing from the pronoun list (这得花钱, 大家得来).
+    nonisolated static let deiBefore: Set<String> = [
+        "还", "就", "也", "都", "又", "才", "总", "只", "可", "非", "更", "却", "真", "再", "必", "准", "该", "先", "便",
+        "必须", "一定", "总是", "还是", "肯定", "应该", "也许", "恐怕", "大概", "终究", "迟早", "早晚", "最好", "势必",
+        "这", "那", "这个", "那个", "这些", "那些", "大家", "咱", "咱们", "您", "谁", "自己", "人家", "别人",
+        "還", "總", "卻", "必須", "總是", "還是", "應該", "終究", "遲早", "勢必", "這", "這個", "那個", "這些", "咱們", "別人",
+    ]
+
     /// The sense of a grammar word, when its position gives it away.
     nonisolated static func grammarSense(_ t: PhraseToken, tokens: [PhraseToken], passage: [Character], senses: [Sense]) -> Int? {
         func index(_ prefix: String) -> Int? { senses.firstIndex { $0.gloss.hasPrefix(prefix) } }
@@ -340,7 +349,10 @@ package final class PhraseState {
         case "万" where before.map(numerals.contains) ?? false, "萬" where before.map(numerals.contains) ?? false:
             return index("ten thousand")
         case "地": return index("structural particle")
-        case "得" where afterVerb && !atEnd && passage[t.range.upperBound] != "了": return index("structural particle")
+        // 跑得快, 说得很好. Not after an adverb or a subject the pronoun list misses, where it is děi
+        // "have to": 我还得等, 就得当即验货, 这得花多少钱. Those are left to the model.
+        case "得" where afterVerb && !atEnd && passage[t.range.upperBound] != "了" && !deiBefore.contains(previous!):
+            return index("structural particle")
         case "过" where afterVerb, "過" where afterVerb: return index("(experienced action marker)")
         case "着" where afterVerb: return index("aspect particle")
         // In simplified 著 is zhù (他著有三本书); only traditional writes the particle that way.
