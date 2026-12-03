@@ -27,7 +27,7 @@ package enum TraceCheck {
         var full = TraceLine(day: .init(year: 2026, month: 12, day: 2), n: 1, trigger: .eye, app: .init("com.example.App"),
                              source: .accessibility, context: .block, sel: 2, ctx: 80, card: .word, calls: 1,
                              ms: .init(eye: 1, open: 2, pick: 3, translation: 4))
-        full.hint = .noChinese; full.senses = 3; full.pick = .model; full.noPick = .noFit
+        full.hint = .noChinese; full.senses = 3; full.pick = .model; full.noPick = .noFit; full.note = .usage
         full.steps = .init([ReadStep(source: .focused, miss: .noRange), ReadStep(source: .selectedOnly, miss: nil)]); full.tries = 2; full.readMs = 5
         full.pieces = 1; full.unknown = 0; full.ambiguous = 1; full.picked = 1; full.missed = 0; full.translated = true; full.prepared = true
         var leaves = 0, textFields: [String] = []
@@ -135,7 +135,7 @@ package enum TraceCheck {
             "trigger": Set(TraceLine.Trigger.allCases.map(\.rawValue)), "source": Set(TraceLine.Source.allCases.map(\.rawValue)),
             "context": Set(TraceLine.Context.allCases.map(\.rawValue)), "card": Set(TraceLine.Card.allCases.map(\.rawValue)),
             "hint": Set(TraceLine.Refusal.allCases.map(\.rawValue)), "pick": Set(TraceLine.Pick.allCases.map(\.rawValue)),
-            "noPick": Set(TraceLine.NoPick.allCases.map(\.rawValue)),
+            "noPick": Set(TraceLine.NoPick.allCases.map(\.rawValue)), "note": Set(TraceLine.Note.allCases.map(\.rawValue)),
         ]
         var bad: [String] = []
         for l in written {
@@ -209,6 +209,23 @@ package enum TraceCheck {
         let names = Set(Trace.Counter.allCases.map(\.rawValue))
         let countKeys = TraceFiles.readCounts(in: folder).values.flatMap(\.keys)
         check(!countKeys.isEmpty && countKeys.allSatisfy(names.contains) && !countsText.contains("打开"), "counts.json holds only the named totals")
+
+        // 5b. Which note the card showed, by kind and never by text.
+        func noted(_ text: String, _ at: Range<Int>, _ word: String, _ gloss: String) async -> String {
+            Trace.begin(.eye)
+            let senses = dict.senses(for: word)
+            let s = LookupState(context: Segmenter.context(for: at, in: Array(text)), senses: senses, phase: .choosing)
+            Trace.opened(s)
+            s.receive(SenseChoice(senseNumber: (senses.firstIndex { $0.gloss.contains(gloss) } ?? 0) + 1, meaningHere: word))
+            await settle()
+            return lines().last.map { $0["note"] as? String ?? "absent" } ?? "?"
+        }
+        let usage = await noted("他六点就来了", 3..<4, "就", "as soon as")
+        let sense = await noted("这件事跟你没关系。", 6..<8, "关系", "guanxi")
+        let none = await noted("我想打开窗户。", 2..<4, "打开", "to open")
+        let noteText = String(decoding: (try? Data(contentsOf: lookups)) ?? Data(), as: UTF8.self)
+        check(usage == "usage" && sense == "sense" && none == "absent" && !noteText.contains("expected") && !noteText.contains("guanxi"),
+              "the note a card showed is named, not quoted: usage \(usage), sense \(sense), none \(none)")
 
         // 6. Paused (the usage simulation): nothing more.
         let before = lines().count

@@ -369,6 +369,67 @@ enum NotesBuilder {
         return out
     }
 
+    /// A usage note (usage-notes.json): short, at least one Chinese example with its English in
+    /// straight double quotes, no em dash, no sentence starting with "You", and none of the
+    /// grammar terms a learner may not know.
+    static func usageProblems(in note: String) -> [String] {
+        var out: [String] = []
+        if note.count > 160 { out.append("\(note.count) characters (160 at most)") }
+        if note.range(of: #"\p{Han}+[,，:：;；]?\s*"[^"\p{Han}]+""#, options: .regularExpression) == nil {
+            out.append("no Chinese example followed by its English in \"double quotes\"")
+        }
+        if note.contains("—") || note.contains("–") { out.append("em dash") }
+        if note.range(of: #"(^|[.!?]\s+)You\b"#, options: .regularExpression) != nil { out.append("a sentence starts with You") }
+        for term in ["aspect", "complement", "particle", "measure word", "classifier", "modal", "adverb", "preposition", "passive"]
+            where note.range(of: "\\b" + term, options: [.regularExpression, .caseInsensitive]) != nil {
+            out.append("uses \"\(term)\"")
+        }
+        return out
+    }
+
+    /// Everything wrong with usage-notes.json, one line each: the lint above, a reading or an
+    /// `only` part the dictionary doesn't have, and the cases the cards rely on.
+    @MainActor static func usageCheck(dict: CEDict) -> [String] {
+        var out: [String] = []
+        let notes = UsageNotes.shared.values.sorted { $0.word < $1.word }
+        if notes.isEmpty { out.append("usage-notes.json didn't load") }
+        for n in notes {
+            for p in usageProblems(in: n.note) { out.append("usage note \(n.word): \(p)") }
+            let reading = dict.senses(for: n.word, handOrdered: false).filter { $0.pinyin == n.pinyin }
+            if reading.isEmpty { out.append("usage note \(n.word): no sense read \(n.pinyin)") }
+            for part in n.only ?? [] where !reading.contains(where: { $0.gloss.localizedCaseInsensitiveContains(part) }) {
+                out.append("usage note \(n.word): no \(n.pinyin) sense has \"\(part)\"")
+            }
+        }
+        // The cases: the card's note for a word in a sentence with the sense picked (nil: still picking).
+        func card(_ text: String, _ word: String, _ gloss: String?) -> StoredNote? {
+            let chars = Array(text)
+            guard let start = text.range(of: word).map({ text.distance(from: text.startIndex, to: $0.lowerBound) }) else { return nil }
+            let senses = dict.senses(for: word)
+            let state = LookupState(context: Segmenter.context(for: start..<(start + word.count), in: chars), senses: senses, phase: .choosing)
+            if let gloss, let i = senses.firstIndex(where: { $0.gloss.contains(gloss) }) {
+                state.receive(SenseChoice(senseNumber: i + 1, meaningHere: gloss))
+            }
+            return state.shownNote
+        }
+        func usage(_ n: StoredNote?) -> Bool { n?.tag == StoredNote.usageTag }
+        let cases: [(Bool, String)] = [
+            (usage(card("他六点就来了", "就", "as soon as")), "他六点就来了: 就 shows its usage note"),
+            (!usage(card("我们下午开会", "会", "to meet")) && !usage(card("会议开始了", "会", "meeting; gathering")),
+             "会 as \"to meet\" or \"meeting\" shows none"),
+            (Segmenter.word(at: 5, in: Array("我们下午开会"), dict: dict)?.word == "开会" && Segmenter.word(at: 0, in: Array("会议开始了"), dict: dict)?.word == "会议",
+             "开会 and 会议 are their own words, with no usage note"),
+            (usage(card("我会游泳", "会", "to have the skill")) && usage(card("明天会下雨", "会", "likely")), "会 as \"can\" and \"will\" shows it"),
+            (usage(card("我去过北京", "过", "experienced action")), "我去过北京: 过 shows its usage note"),
+            (!usage(card("我们过马路吧", "过", "to cross")), "过 as \"to cross\" shows none"),
+            (card("这件事跟你没关系。", "关系", "guanxi")?.tag == "cultural_context", "a word with a sense note shows the sense note"),
+            (card("他六点就来了", "就", nil) == nil && card("我会游泳", "会", nil) == nil, "while the pick is pending, none shows"),
+            (usage(card("他買了兩本書", "兩", "two")) && !usage(card("他買了兩本書", "兩", "tael")), "traditional 兩 finds 两's note, on \"two\" only"),
+        ]
+        for (ok, what) in cases where !ok { out.append("usage case failed: \(what)") }
+        return out
+    }
+
     /// The voice of notes/style.md: no imagined scenes or assumed feelings, no neat endings or
     /// soft filler, short.
     static func styleProblems(in note: String) -> [String] {

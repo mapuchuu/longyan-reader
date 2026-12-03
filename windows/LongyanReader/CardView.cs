@@ -528,15 +528,17 @@ sealed class CardView
 
     FrameworkElement Note(JsonObject note, double top)
     {
-        var lost = (string?)note["title"] == "Lost in translation";
+        var titleText = (string?)note["title"];
+        var lost = titleText == "Lost in translation";
+        var usage = titleText == "Usage";
         var box = new Border { Background = Theme.NoteFill, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 9.5), Margin = new Thickness(0, top, 0, 0) };
         var stack = new StackPanel();
         var title = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = (lost ? Icons.Translate : Icons.Globe).Shape(lost ? Theme.NoteLost : Theme.NoteCulture);
+        var icon = usage ? Icons.Bubble.Shape(Theme.NoteUsage) : (lost ? Icons.Translate : Icons.Globe).Shape(lost ? Theme.NoteLost : Theme.NoteCulture);
         icon.VerticalAlignment = VerticalAlignment.Center;
         icon.Margin = new Thickness(0, 0, 5, 0);   // the spec's 4, and the symbol's own side bearing
         title.Children.Add(icon);
-        // As tall as the Mac's row: its translate symbol is 15 tall, the globe fits the label's 14.
+        // As tall as the Mac's row: its translate symbol is 15 tall, the globe and the usage bubble fit the label's 14.
         title.Height = lost ? 15 : LineHeight(11);
         var label = Label((string?)note["title"] ?? "", 11, Theme.Secondary, FontWeights.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;

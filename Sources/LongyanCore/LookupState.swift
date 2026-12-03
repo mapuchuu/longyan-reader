@@ -108,6 +108,12 @@ package extension LookupState {
     /// What Copy puts on the clipboard: the word that was looked up, as it appears in the text.
     var copyText: String { context.word }
 
+    /// The note the card shows: the chosen sense's note, else a usage note (none while nothing is chosen
+    /// unless it can't turn out wrong).
+    var shownNote: StoredNote? {
+        CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses)
+    }
+
     /// What Add to Anki adds: the card as it stands, with the meaning the reader sees.
     var ankiNote: AnkiNote? {
         let sense = senses[safe: chosenIndex ?? 0]
@@ -116,7 +122,7 @@ package extension LookupState {
         return AnkiNote(chinese: context.word, pinyin: Pinyin.marked(headerPinyin), meaning: meaning,
                         sentence: context.sentence == context.word ? "" : context.markedSentence,
                         dictionary: dictionary.lowercased() == meaning.lowercased() ? "" : dictionary,
-                        note: choice.flatMap { NotesStore.note(context.word, senses[safe: $0.senseNumber - 1])?.shown } ?? "")
+                        note: shownNote?.shown ?? "")
     }
 }
 

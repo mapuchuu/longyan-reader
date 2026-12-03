@@ -1,0 +1,62 @@
+[
+  {
+    "word": "就",
+    "pinyin": "jiu4",
+    "only": ["in that case", "as soon as"],
+    "note": "Earlier or sooner than expected: 他六点就来了, \"he came as early as six\". Also \"then\": 吃完就走, \"eat, then go\"."
+  },
+  {
+    "word": "才",
+    "pinyin": "cai2",
+    "only": ["then and only then"],
+    "note": "Later or more than expected, the opposite of 就: 他十点才来, \"he didn't come until ten\"."
+  },
+  {
+    "word": "着",
+    "pinyin": "zhe5",
+    "only": ["action in progress or ongoing state"],
+    "note": "After a verb, shows a state that continues: 门开着, \"the door is open\"; 他笑着说, \"he said it smiling\"."
+  },
+  {
+    "word": "过",
+    "pinyin": "guo5",
+    "only": ["experienced action"],
+    "note": "After a verb, means having done it at some time before: 我去过北京, \"I've been to Beijing\". 没去过 is \"have never been\"."
+  },
+  {
+    "word": "把",
+    "pinyin": "ba3",
+    "only": ["object before the verb"],
+    "note": "Puts the thing acted on before the verb: 把门关上, \"close the door\". The verb needs something after it, here 上."
+  },
+  {
+    "word": "被",
+    "pinyin": "bei4",
+    "only": ["passive voice"],
+    "note": "Marks who something was done by: 他被老师批评了, \"he was criticised by the teacher\". Mostly used for unwelcome events."
+  },
+  {
+    "word": "会",
+    "pinyin": "hui4",
+    "only": ["to have the skill", "to be likely to"],
+    "note": "A learned skill, or something likely: 我会游泳, \"I can swim\"; 明天会下雨, \"it will rain tomorrow\". Ability on the day is 能."
+  },
+  {
+    "word": "再",
+    "pinyin": "zai4",
+    "only": ["again; once more"],
+    "note": "Again, for something not yet done: 明天再来, \"come again tomorrow\". For something that already happened again, use 又."
+  },
+  {
+    "word": "又",
+    "pinyin": "you4",
+    "only": ["(once) again"],
+    "note": "Again, for something that has already happened: 他又迟到了, \"he was late again\". Often sounds annoyed."
+  },
+  {
+    "word": "两",
+    "pinyin": "liang3",
+    "only": ["two"],
+    "note": "Two, when counting things: 两个人, \"two people\". 二 is for the number itself: 第二, 十二."
+  }
+]

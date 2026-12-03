@@ -6,8 +6,20 @@ package struct StoredNote: Codable {
     let word: String
     let pinyin: String
     let gloss: String
-    package let tag: String          // "lost_in_translation" or "cultural_context"
+    package let tag: String          // "lost_in_translation" or "cultural_context"; "usage" for a usage note
     package let note: String
+
+    /// The tag of a note from usage-notes.json (`UsageNotes`).
+    package static let usageTag = "usage"
+
+    /// The label the card shows above the note.
+    package var title: String {
+        switch tag {
+        case "lost_in_translation": return "Lost in translation"
+        case Self.usageTag: return "Usage"
+        default: return "Cultural context"
+        }
+    }
 
     /// The note as shown: a full-width mark (？ 。 ，) carries its own space, so the space
     /// typed after it in English text would read as two.

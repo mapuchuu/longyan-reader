@@ -67,8 +67,8 @@ enum EdgeHarness {
                     out["meaning"] = c.meaningHere; out["senseNumber"] = c.senseNumber
                     out["chosenGloss"] = state.senses[safe: c.senseNumber - 1]?.gloss ?? "?"
                     out["contextual"] = state.isContextual
-                    if let n = NotesStore.note(context.word, state.senses[safe: c.senseNumber - 1]) { out["note"] = n.shown }
                 }
+                if let n = state.shownNote { out[n.tag == StoredNote.usageTag ? "usage" : "note"] = n.shown }
                 if let g = state.grammar { out["grammar"] = g.summary }
                 if let c = state.choice, let conf = LocalModel.confidence(context.word, picked: c.senseNumber) { out["confidence"] = (conf * 100).rounded() / 100 }
                 if let png = obj["png"] as? String {
@@ -106,6 +106,7 @@ enum EdgeHarness {
                     if senses.isEmpty { flags += " NOENTRY" }
                     if !state.canOpen(t) { flags += " noopen" }
                     if let f = state.failures[t.id] { flags += " {\(f)}" }
+                    if state.note(t)?.tag == StoredNote.usageTag { flags += " USAGE" }
                     return "\(t.text) [\(py)] \(state.gloss(t))\(flags)"
                 }
                 if state.tokens.count > ModelPolicy.current.rowLimit { out["hidden"] = "\(state.tokens.count - ModelPolicy.current.rowLimit) more words not shown" }

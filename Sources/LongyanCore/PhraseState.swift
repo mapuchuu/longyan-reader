@@ -391,10 +391,13 @@ package final class PhraseState {
         return c.meaningHere
     }
 
-    /// The prewritten note for the sense this word currently shows, if any.
+    /// The prewritten note for the sense this word currently shows, if any: its sense note, else a
+    /// usage note (which waits for the row's pick, as it may not fit the sense shown meanwhile).
     package func note(_ token: PhraseToken) -> StoredNote? {
         let list = senses[token.id] ?? []
-        return NotesStore.note(token.text, shownSense(token).flatMap { list[safe: $0] })
+        let sense = shownSense(token).flatMap { list[safe: $0] }
+        if let n = NotesStore.note(token.text, sense) { return n }
+        return UsageNotes.note(token.text, sense: pending(token) ? nil : sense, senses: list)
     }
 
     /// Whether opening the row shows anything the row doesn't: other meanings, a note, the

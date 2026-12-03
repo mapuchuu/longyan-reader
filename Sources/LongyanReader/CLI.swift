@@ -406,7 +406,9 @@ enum CLI {
             for (word, order) in SenseOrder.everyday where dict.senses(for: word, handOrdered: false).count != order.count {
                 misses.append("everyday sense: \(word) was written for \(order.count) senses, now \(dict.senses(for: word, handOrdered: false).count)")
             }
-            print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count): \(misses.count) unmatched")
+            // Usage notes: the lint, their readings and `only` parts, and the cases the cards rely on (--usage-check).
+            misses += await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
+            print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count), usage notes \(UsageNotes.shared.count): \(misses.count) unmatched")
             misses.forEach { print("  " + $0) }
             if !misses.isEmpty { exit(1) }
         case "--senses-all" where args.count >= 3:
@@ -752,6 +754,17 @@ enum CLI {
             let judged = try NotesBuilder.judgedWords().filter { $0.kind != "skipped" }
             let notes = try JSONDecoder().decode([NotesBuilder.Note].self, from: Data(contentsOf: URL(fileURLWithPath: "Resources/notes.json")))
             print("\(judged.count) words judged, target 5000; \(Set(notes.map(\.word)).count) words have notes (\(notes.count) notes); \(try NotesBuilder.unjudgedLookups().count) looked-up words waiting")
+        case "--usage-check":
+            // --usage-check: the usage notes (Resources/usage-notes.json) against the lint, the
+            // dictionary and the cases the cards rely on. Also part of --check-data. Exits 1 on a problem.
+            let dict = try CEDict.load()
+            let problems = await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
+            for n in UsageNotes.shared.values.sorted(by: { $0.word < $1.word }) {
+                print("\(n.word) \(n.pinyin)\(n.only.map { " only " + $0.joined(separator: " / ") } ?? "") (\(n.note.count) characters)")
+            }
+            print("usage notes \(UsageNotes.shared.count): \(problems.count) problems")
+            problems.forEach { print("  " + $0) }
+            if !problems.isEmpty { exit(1) }
         case "--notes-lint":
             // --notes-lint [notes.json]: the style checks on every distinct note, with counts.
             let url = URL(fileURLWithPath: args.count >= 3 ? args[2] : "Resources/notes.json")

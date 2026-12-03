@@ -51,6 +51,13 @@ package enum TraceSummary {
         }
         list("word picks", words, "pick")
         list("no pick because", words, "noPick")
+        if !words.isEmpty {
+            func noted(_ kind: TraceLine.Note) -> String {
+                let n = words.filter { $0["note"] as? String == kind.rawValue }.count
+                return "\(kind.rawValue) \(n) (\(share(n, words.count)))"
+            }
+            out.append("notes shown on word cards: \(noted(.sense)), \(noted(.usage))")
+        }
         list("hints", lines.filter { name($0, "card") == "hint" }, "hint")
         let phrases = lines.filter { name($0, "card") == "phrase" }
         if !phrases.isEmpty {

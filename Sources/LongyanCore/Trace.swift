@@ -56,6 +56,9 @@ package struct TraceLine: Codable, Equatable {
         case failed
         case unsettled          // no answer before the next lookup, or within a minute
     }
+    /// Which kind of note a word card showed once its meaning settled: a sense's own note, or
+    /// a usage note (usage-notes.json). Absent when it showed none. Never the note's text.
+    package enum Note: String, Codable, CaseIterable { case sense, usage }
     package struct Day: Codable, Equatable, Comparable {
         package var year: Int, month: Int, day: Int
 
@@ -177,6 +180,7 @@ package struct TraceLine: Codable, Equatable {
     package var senses: Int?
     package var pick: Pick?
     package var noPick: NoPick?
+    package var note: Note?
     /// A phrase card: its rows, those not in the dictionary, those with more than one meaning,
     /// those that got a pick and those the model couldn't place.
     package var pieces: Int?
@@ -193,7 +197,7 @@ package struct TraceLine: Codable, Equatable {
 
     /// Every key a line may have, for the check.
     package static let keys: Set<String> = [
-        "v", "day", "n", "trigger", "app", "source", "context", "sel", "ctx", "steps", "tries", "readMs", "card", "hint", "senses", "pick", "noPick",
+        "v", "day", "n", "trigger", "app", "source", "context", "sel", "ctx", "steps", "tries", "readMs", "card", "hint", "senses", "pick", "noPick", "note",
         "pieces", "unknown", "ambiguous", "picked", "missed", "translated", "prepared", "calls", "ms",
     ]
     package static let timingKeys: Set<String> = ["eye", "open", "pick", "translation"]
@@ -323,6 +327,7 @@ package enum Trace {
                 else if state.senses.count == 1 { line.pick = .one }
                 else { line.pick = TraceLine.Pick.none; line.noPick = line.context == .block ? .noModel : .wordOnly }
             }
+            if let n = state.shownNote { line.note = n.tag == StoredNote.usageTag ? .usage : .sense }
             if let n = state.suggested?.senseNumber, n > 0 { notePick(key, n) }
         }
     }
