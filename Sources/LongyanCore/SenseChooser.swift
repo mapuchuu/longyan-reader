@@ -70,7 +70,15 @@ package enum SenseChooser {
         case .noSenses, .grammar, .alone, .ask: break   // callers keep these away; as before, the model is asked
         }
         let senses = senses.forModel
-        return cleaned(try await chooseRaw(for: context, senses: senses), senses: senses)
+        let choice = cleaned(try await chooseRaw(for: context, senses: senses), senses: senses)
+        // 了 in 了不起 is liǎo whatever the model says: a meaning with another reading would
+        // contradict the card's "Part of" line. Take that reading's first meaning instead.
+        if let reading = GrammarWords.readingInWord(context.word, in: context.passage, at: context.wordRange.lowerBound),
+           let picked = senses[safe: choice.senseNumber - 1], !Reading.same(picked.pinyin, reading),
+           let i = senses.firstIndex(where: { Reading.same($0.pinyin, reading) }) {
+            return SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(senses[i]))
+        }
+        return choice
     }
 
     /// The model's "meaning here" line is meant to be a few English words for the word
@@ -226,6 +234,14 @@ package enum SenseChooser {
         if senses.count == 1 { return .only(SenseChoice(senseNumber: 1, meaningHere: headlineGloss(first))) }
         // With no sentence a pick would be a guess shown as an answer; a cue has nothing to read either.
         if alone { return .alone }
+        // 的 / 了 inside a word that reads them otherwise (目的 dì, 打的 dī): that reading's meaning
+        // when it has only one; 了解's liǎo has four, and the model picks among them.
+        if let reading = GrammarWords.readingInWord(word, in: passage, at: range.lowerBound) {
+            let matching = senses.indices.filter { Reading.same(senses[$0].pinyin, reading) }
+            if matching.count == 1, let i = matching.first {
+                return .rule(SenseChoice(senseNumber: i + 1, meaningHere: headlineGloss(senses[i])))
+            }
+        }
         if let n = NoteCues.senseNumber(word, at: range, in: passage, senses: senses) {
             return .rule(SenseChoice(senseNumber: n, meaningHere: headlineGloss(senses[n - 1])))
         }
