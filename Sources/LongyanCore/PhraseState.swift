@@ -255,7 +255,8 @@ package final class PhraseState {
             for chunk in chunks {
                 let lists = chunk.map { (word: $0.text, senses: dict.senses(for: $0.text).forModel) }
                 func choice(_ i: Int, _ n: Int) -> SenseChoice {
-                    SenseChoice(senseNumber: n, meaningHere: headlineGloss(lists[i].senses[n - 1]))
+                    let c = SenseChoice(senseNumber: n, meaningHere: headlineGloss(lists[i].senses[n - 1]))
+                    return lists[i].word == "得" ? PhraseState.correctedDe(c, senses: lists[i].senses, at: chunk[i], in: tokens) : c
                 }
                 let picks: [Int?]
                 do {
@@ -345,18 +346,50 @@ package final class PhraseState {
         "不行", "不错", "不得了", "要命", "要死", "這麼", "那麼", "特別", "有點", "比較",
     ]
 
-    /// Whether 得 at `i` sits between a verb or describing word and a description: the word before
-    /// it reads first as a verb or adjective, and the word after it is in `describingAfterDe` or an
-    /// adjective. Parts of speech come from the dictionary's glosses (`PartOfSpeech.resolved`), the
-    /// same on the Mac and Windows.
-    nonisolated static func particleDe(at i: Int, in tokens: [PhraseToken]) -> Bool {
-        guard i > 0, i + 1 < tokens.count, tokens[i - 1].range.upperBound == tokens[i].range.lowerBound,
-              tokens[i + 1].range.lowerBound == tokens[i].range.upperBound, let dict = CEDict.current else { return false }
+    /// Subjects before which 着, 过 and 得 are verbs, not particles: 他得了感冒, 我得走了, 我过春节.
+    nonisolated static let pronouns: Set<String> = ["我", "你", "他", "她", "它", "我们", "你们", "他们", "她们", "我們", "你們", "他們", "她們"]
+
+    /// What the words around 得 say about the particle de ("links a verb to how it is done"). True
+    /// when a verb or describing word comes before it and a description after (跑得很快); false
+    /// when they rule it out: a pronoun, adverb or subject before it (我得走了, 就得当即验货), or
+    /// neither a verb before nor a description after (明天得早起); nil when they disagree. Parts of
+    /// speech come from the glosses (`PartOfSpeech.resolved`), the same on the Mac and Windows.
+    /// The phrase rule settles de only on true; a model's de is turned into děi only on false.
+    nonisolated static func deEvidence(before: String?, after: String?) -> Bool? {
+        if let before, pronouns.contains(before) || deiBefore.contains(before) { return false }
+        guard let dict = CEDict.current else { return nil }
         func part(_ word: String) -> PartOfSpeech? {
             dict.senses(for: word).prefix(3).lazy.compactMap { PartOfSpeech.resolved($0.gloss) }.first
         }
-        let before = part(tokens[i - 1].text), after = tokens[i + 1].text
-        return (before == .verb || before == .adjective) && (describingAfterDe.contains(after) || part(after) == .adjective)
+        let acts = before.map { [.verb, .adjective].contains(part($0)) } ?? false
+        let describes = after.map { describingAfterDe.contains($0) || part($0) == .adjective } ?? false
+        return acts && describes ? true : !acts && !describes ? false : nil
+    }
+
+    /// The words right before and after the token at `i`, when they touch it.
+    nonisolated static func neighbours(at i: Int, in tokens: [PhraseToken]) -> (before: String?, after: String?) {
+        let before = i > 0 && tokens[i - 1].range.upperBound == tokens[i].range.lowerBound ? tokens[i - 1].text : nil
+        let after = i + 1 < tokens.count && tokens[i + 1].range.lowerBound == tokens[i].range.upperBound ? tokens[i + 1].text : nil
+        return (before, after)
+    }
+
+    /// Whether 得 at `i` sits between a verb or describing word and a description (`deEvidence`).
+    nonisolated static func particleDe(at i: Int, in tokens: [PhraseToken]) -> Bool {
+        let n = neighbours(at: i, in: tokens)
+        guard n.before != nil, n.after != nil else { return false }
+        return deEvidence(before: n.before, after: n.after) == true
+    }
+
+    /// A model's pick of the particle de for 得 where the words around it rule that out
+    /// (`deEvidence` false: 就得当即验货, 我得走了): the děi "to have to" sense instead. The prompt is
+    /// unchanged; this reads only the pick. Mixed evidence keeps the model's pick.
+    package nonisolated static func correctedDe(_ choice: SenseChoice, senses: [Sense], at token: PhraseToken, in tokens: [PhraseToken]) -> SenseChoice {
+        guard token.text == "得", senses[safe: choice.senseNumber - 1]?.gloss.hasPrefix("structural particle") == true,
+              let i = tokens.firstIndex(where: { $0.range == token.range }) else { return choice }
+        let n = neighbours(at: i, in: tokens)
+        guard deEvidence(before: n.before, after: n.after) == false,
+              let dei = senses.firstIndex(where: { $0.pinyin == "dei3" }) else { return choice }
+        return SenseChoice(senseNumber: dei + 1, meaningHere: headlineGloss(senses[dei]))
     }
 
     /// The sense of a grammar word, when its position gives it away.
@@ -365,7 +398,7 @@ package final class PhraseState {
         let i = tokens.firstIndex { $0.id == t.id } ?? 0
         let previous = i > 0 && tokens[i - 1].range.upperBound == t.range.lowerBound ? tokens[i - 1].text : nil
         // After a pronoun these are verbs: 他得了感冒, 我得走了, 我过春节.
-        let afterVerb = previous != nil && !["我", "你", "他", "她", "它", "我们", "你们", "他们", "她们", "我們", "你們", "他們", "她們"].contains(previous!)
+        let afterVerb = previous != nil && !pronouns.contains(previous!)
         let atEnd = t.range.upperBound >= passage.count || !(isCJK(passage[t.range.upperBound]) || passage[t.range.upperBound].isLetter)
         let next = t.range.upperBound < passage.count ? passage[t.range.upperBound] : nil
         let before = t.range.lowerBound > 0 ? passage[t.range.lowerBound - 1] : nil
