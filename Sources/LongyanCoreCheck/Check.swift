@@ -107,6 +107,25 @@ struct Check {
             print("sentence \(context.sentence) | marked \(context.markedSentence)")
         }
 
+        // What Listen reads, for a character with more than one reading, given the card's reading.
+        // A bare character is read the voice's own way, so only a one-reading word goes alone.
+        print("\n# listen")
+        let listen: [(String, Character, String)] = [
+            ("就得当即验货", "得", "dei3"), ("我得走了", "得", "dei3"), ("他跑得很快", "得", "de5"), ("他得了第一名", "得", "de2"),
+            ("慢慢地走", "地", "de5"), ("门开着", "着", "zhe5"), ("他很好学", "好", "hao4"), ("他很好", "好", "hao3"),
+            ("他在银行工作", "行", "hang2"), ("这样不行", "行", "xing2"), ("他长得很高", "长", "zhang3"),
+            ("我还钱给你", "还", "huan2"), ("还是你去", "还", "hai2"), ("我想睡觉", "觉", "jiao4"), ("我觉得好", "觉", "jue2"),
+            ("我们重新开始", "重", "chong2"), ("箱子很重", "重", "zhong4"), ("我听音乐", "乐", "yue4"), ("他很快乐", "乐", "le4"),
+            ("北京是首都", "都", "du1"), ("我们都去", "都", "dou1"), ("研究", "研", "yan2"),
+        ]
+        for (sentence, char, reading) in listen {
+            let chars = Array(sentence)
+            guard let at = chars.firstIndex(of: char) else { continue }
+            let state = LookupState.opening(WordInContext(word: String(char), passage: chars, wordRange: at..<(at + 1), alternatives: []), dict: dict).state
+            if let n = state.senses.firstIndex(where: { $0.pinyin == reading }) { state.receive(SenseChoice(senseNumber: n + 1, meaningHere: "-")) }
+            print("\(sentence) \(char) \(Pinyin.marked(state.headerPinyin)): \(state.speech.text)")
+        }
+
         // Every headword in the dictionary file, as cards show it.
         var full = ""
         var seen = Set<String>()

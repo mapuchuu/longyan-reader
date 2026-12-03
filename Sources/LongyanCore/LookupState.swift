@@ -141,13 +141,14 @@ package struct SpeechPlan: Equatable {
 
 package enum Reading {
     /// Whether two numbered readings sound the same: same syllables, same tones, a neutral
-    /// tone matching any (关系 guan1 xi5 and guan1 xi4 are one word).
-    package static func same(_ a: String, _ b: String) -> Bool {
+    /// tone matching any (关系 guan1 xi5 and guan1 xi4 are one word) unless `neutralMatchesAny`
+    /// is false (得 de and dé are two words).
+    package static func same(_ a: String, _ b: String, neutralMatchesAny: Bool = true) -> Bool {
         let x = a.lowercased().split(separator: " "), y = b.lowercased().split(separator: " ")
         guard x.count == y.count else { return false }
         return zip(x, y).allSatisfy { s, t in
             let (sb, st) = split(s), (tb, tt) = split(t)
-            return sb == tb && (st == tt || st == 5 || tt == 5)
+            return sb == tb && (st == tt || neutralMatchesAny && (st == 5 || tt == 5))
         }
     }
 
@@ -159,24 +160,30 @@ package enum Reading {
 
 package extension LookupState {
     /// The word alone when the voice will say it the way this card reads it: a word with one
-    /// reading, or this card's reading being its everyday one (the first, in the hand-set
-    /// order). A rarer reading (好 as hào) is read in context instead, which the voice gets
-    /// right: the word it's part of here (好学), else the clause around it.
+    /// reading, or a longer word read its everyday way (the first, in the hand-set order).
+    /// A character with more than one reading is never read alone: what a voice says for a
+    /// bare character is its own choice, often not the everyday one (Tingting: 得 de, 地 dì,
+    /// 觉 jué, 重 zhòng). It is read in context instead: the word it's part of here (好学),
+    /// else the clause around it.
     var speech: SpeechPlan {
         let word = context.word
+        let lone = word.count == 1
+        // A character's readings differ by any tone, the neutral one too: 得 dé, de and děi.
+        let same = { (a: String, b: String) in Reading.same(a, b, neutralMatchesAny: !lone) }
         let common = senses.filter { !$0.rare }
         var readings: [String] = []
-        for s in common where !readings.contains(where: { Reading.same($0, s.pinyin) }) { readings.append(s.pinyin) }
+        for s in common where !readings.contains(where: { same($0, s.pinyin) }) { readings.append(s.pinyin) }
         let here = headerPinyin
-        // A surname read unlike any sense (单 Shàn) counts as another reading.
-        if grammar?.isName == true, !here.isEmpty, !readings.contains(where: { Reading.same($0, here) }) { readings.append(here) }
-        if readings.count <= 1 || here.isEmpty || Reading.same(here, common.first?.pinyin ?? here) {
+        // A reading unlike any everyday sense (a surname, 单 Shàn; a rare sense) counts as another.
+        if !here.isEmpty, !readings.contains(where: { same($0, here) }) { readings.append(here) }
+        if readings.count <= 1 || here.isEmpty || !lone && same(here, common.first?.pinyin ?? here) {
             return SpeechPlan(text: word, help: "Listen to “\(word)”")
         }
         if let part = partOf {
             return SpeechPlan(text: part.word, help: "Listen to “\(part.word)” (\(word) alone has another reading)")
         }
-        return SpeechPlan(text: clause, help: "Listen in context (\(word) alone has another reading)")
+        let around = clause
+        return SpeechPlan(text: around, help: around == word ? "Listen to “\(word)”" : "Listen in context (\(word) alone has another reading)")
     }
 
     /// The clause around the word, up to its punctuation, within about 20 characters each way.

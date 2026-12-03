@@ -573,12 +573,12 @@ extension AppDelegate {
             check(phrase.copyText == phrase.selection.text, "Copy on a phrase card copies just the highlighted text")
         }
 
-        // 7b. Listen reads the word alone when the voice will say it the way the card reads
-        //     it, else in context; it stops when the next card opens. Silent here.
+        // 7b. Listen reads a word with one reading alone, a character with more than one in
+        //     context; it stops when the next card opens. Silent here.
         Speaker.shared.volume = 0
         defer { Speaker.shared.volume = 1 }
         check(Speaker.shared.available, "a Mandarin voice is installed")
-        check(Reading.same("guan1 xi5", "guan1 xi4") && !Reading.same("hao3", "hao4"), "readings match across a neutral tone, not across other tones")
+        check(Reading.same("guan1 xi5", "guan1 xi4") && !Reading.same("hao3", "hao4") && !Reading.same("de5", "de2", neutralMatchesAny: false), "readings match across a neutral tone, not across other tones")
         let backTo = lastLookupState?.context
         check(lastLookupState?.speech.text == "关系", "Listen reads a word with one reading alone (关系 → \(lastLookupState?.speech.text ?? "nil"))")
         show(word("他很好学。", 2), near: anchor)
@@ -590,7 +590,7 @@ extension AppDelegate {
             let inContext = hao.speech.text
             check(inContext != "好" && inContext.contains("好"), "a rarer reading (好 as hào) is read in context (\(inContext))")
             hao.pick(usual)
-            check(hao.speech.text == "好", "the everyday reading (好 as hǎo) is read alone")
+            check(hao.speech.text != "好" && hao.speech.text.contains("好"), "the everyday reading (好 as hǎo) is read in context too: a voice reads a bare character its own way")
             Speaker.shared.toggle(inContext)
             check(Speaker.shared.speaking == inContext, "Listen starts reading")
             Speaker.shared.toggle(inContext)
