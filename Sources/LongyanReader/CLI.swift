@@ -1254,7 +1254,8 @@ enum CLI {
         for (name, origin) in [("the word is all the text", ReadOrigin(source: .focused, context: .whole)),
                                ("copied", ReadOrigin(source: .clipboard, context: ReadOrigin.Context.none)),
                                ("only the selection was read", ReadOrigin(source: .focused, context: ReadOrigin.Context.none))] {
-            print("card\t\(name)\t\(now.noPickStatus(.alone(origin)))")
+            let line = now.noPickStatus(.alone(origin))
+            print("card\t\(name)\t\(line.isEmpty ? "(no line)" : line)")
         }
         print("card\tnone fit\t\(now.noPickStatus(.noneFit))")
         // The model's fact from each mix of today's signals.

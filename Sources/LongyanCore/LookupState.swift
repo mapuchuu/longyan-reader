@@ -212,19 +212,6 @@ package extension TextKind {
 }
 
 package extension LookupState {
-    /// Why a word with no sentence around it is in dictionary order, from how it was read:
-    /// the word was all the text there was (a chat message, a note holding one idiom); the app
-    /// hands over only what is selected (copied, or the Services menu); or there was more
-    /// and the reader got only the selection. A card gets it through `AppStatus.noPickLine`.
-    nonisolated static func aloneReason(_ origin: ReadOrigin) -> String {
-        switch (origin.context, origin.source) {
-        case (.whole, _): "there's no sentence around it"
-        case (.none, .clipboard), (.none, .service): "this app doesn't share the sentence"
-        case (.none, _): "couldn't read the sentence around it here"
-        case (.block, _): ""      // not word-only
-        }
-    }
-
     struct Opening {
         package let state: LookupState
         /// Whether a pick should be started for this word (`SenseChooser.Settled.startsPick`, and a picker to run it).

@@ -226,7 +226,7 @@ public func ly_shutdown() { EmbeddedModel.shared.shutdown() }
 /// word without selecting (the Mac's TextCapture).
 /// `origin` says how the app read the text, as JSON with ReadOrigin's names (Reading.swift):
 /// {"source":"clipboard"} for text read by copying, so a word that came without its sentence
-/// says why. Every key may be left out; see `readOrigin`.
+/// stays in dictionary order and the trace says how it was read. Every key may be left out; see `readOrigin`.
 @_cdecl("ly_lookup2")
 public func ly_lookup2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) -> Int64 {
     let text = String(cString: passage), origin = origin.map { String(cString: $0) }
@@ -531,6 +531,7 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 @MainActor private func status(_ phase: LookupState.Phase, viaTranslation: Bool) -> String? {
     switch phase {
     case .choosing: return "Reading the sentence…"
+    case .dictionaryOnly(let why) where why.isEmpty: return nil   // a word that came alone: no line
     case .dictionaryOnly(let why): return why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
     case .failed(let why): return "Dictionary order · \(why)"
     case .chosen: return viaTranslation ? "Picked to match the translation" : nil

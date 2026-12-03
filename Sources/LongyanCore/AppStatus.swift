@@ -345,7 +345,8 @@ extension AppStatus {
     /// Why a word's card shows no model pick. One case per reason; `noPickLine` words each.
     /// A new reason (text that isn't Mandarin, say) is a case here and an arm there.
     package enum NoPick: Sendable, Equatable {
-        /// The word came without its sentence; how it was read says why (`LookupState.aloneReason`).
+        /// The word came without its sentence. The card says nothing (`noPickLine` is empty): its
+        /// meanings in dictionary order, nothing chosen. How it was read stays in the trace.
         case alone(ReadOrigin)
         /// Nothing can pick right now: the model's fact says why.
         case noModel
@@ -363,11 +364,12 @@ extension AppStatus {
         package static var unanswered: NoPick { LocalModel.timedOut ? .timedOut : .noAnswer }
     }
 
-    /// The words after "Dictionary order · " under a word no model picked. Every wording of a
-    /// no-pick reason lives here or in `aloneReason`; an error's own text never does.
+    /// The words after "Dictionary order · " under a word no model picked; empty for a word that
+    /// came alone, which shows no line. Every wording of a no-pick reason lives here; an error's
+    /// own text never does.
     package func noPickLine(_ why: NoPick) -> String {
         switch why {
-        case .alone(let origin): return LookupState.aloneReason(origin)
+        case .alone: return ""
         case .noModel: return modelLine(for: "pick the meaning here") ?? "the reading model isn't ready yet"
         case .noneFit: return "none of the listed meanings fit this sentence"
         case .notMandarin(let kind):
@@ -381,7 +383,10 @@ extension AppStatus {
     }
 
     /// The whole line, as a phrase card's open row shows it.
-    package func noPickStatus(_ why: NoPick) -> String { "Dictionary order · " + noPickLine(why) }
+    package func noPickStatus(_ why: NoPick) -> String {
+        let line = noPickLine(why)
+        return line.isEmpty ? "" : "Dictionary order · " + line
+    }
 
     /// The words after "No translation · " on a phrase card whose translation didn't come.
     package var noTranslationLine: String {
