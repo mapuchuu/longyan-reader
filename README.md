@@ -87,7 +87,7 @@ Then open it and carry on from step 2. Either way the app is signed and notarize
 
 Updating from 0.1? 1.0 is signed differently. If the app asks for Accessibility again after the update, turn it on again. If it already looks on, switch it off and on.
 
-You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space for the model download. The app itself is 34 MB.
+You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space for the model download. The app itself is 37 MB.
 
 ## Using it on a Mac
 
@@ -140,7 +140,7 @@ Some things differ from the Mac:
 
 - Without the reading model, cards list meanings in dictionary order. There's no Apple Intelligence to fall back on, and the app doesn't use Ollama.
 - Tone colors are fixed. There's no choice of Pleco's, MDBG's or your own yet.
-- Words are split by a splitter of the app's own, trained to split as the Mac does. Cards come out the same on about 99 sentences in 100.
+- Words are split by a splitter of the app's own, trained to split as the Mac does. Cards come out the same on about 39 sentences in 40.
 - The model uses the graphics chip when it passes a quick test, and the processor otherwise.
 - A card's work starts when the pointer reaches the eye, or when you click it or press the shortcut, not as soon as you select. Text you select only to copy it doesn't start one. The model runs at low priority, so other programs come first while a card is made.
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
