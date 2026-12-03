@@ -52,7 +52,9 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         stop()
         guard let voice else { return }
         speaking = text
+        assert(pinyin == nil || Reading.spoken(pinyin!) == pinyin, "Listen given pinyin a voice can't read: \(pinyin!)")
         Task {
+            // Only a real verdict is kept: after a timeout this press reads in context and the next one checks again.
             if pinyin != nil, readsPinyin == nil { readsPinyin = await Self.readsPinyin(voice) }
             guard speaking == text else { return }   // stopped, or another word, while checking
             let utterance = AVSpeechUtterance(string: readsPinyin == true ? pinyin ?? text : text)
@@ -84,11 +86,13 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     /// Renders "gei3" and 给, "lv4" and 绿 to memory (never played, a few milliseconds) and
     /// compares their lengths: a voice that reads pinyin says the same syllable for both; one
-    /// that spells the letters out takes two or three times as long. False after a second.
-    private static func readsPinyin(_ voice: AVSpeechSynthesisVoice) async -> Bool {
+    /// that spells the letters out takes two or three times as long. Nil if a rendering takes
+    /// more than a second: no verdict.
+    private static func readsPinyin(_ voice: AVSpeechSynthesisVoice) async -> Bool? {
         let checker = AVSpeechSynthesizer()
         for (pinyin, hanzi) in [("gei3", "给"), ("lv4", "绿")] {
             let a = await samples(pinyin, voice, checker), b = await samples(hanzi, voice, checker)
+            guard a >= 0, b >= 0 else { return nil }
             guard b > 0, abs(a - b) <= b / 50 else { return false }
         }
         return true
