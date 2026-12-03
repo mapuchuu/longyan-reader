@@ -140,7 +140,7 @@ Some things differ from the Mac:
 
 - Without the reading model, cards list meanings in dictionary order. There's no Apple Intelligence to fall back on, and the app doesn't use Ollama.
 - Tone colors are fixed. There's no choice of Pleco's, MDBG's or your own yet.
-- Words are split by a splitter of the app's own, trained to split as the Mac does. Cards come out the same on about 39 sentences in 40.
+- Words are split by a splitter of the app's own, trained to split as the Mac does. It splits words the same way as the Mac on about 39 sentences in 40.
 - The model uses the graphics chip when it passes a quick test, and the processor otherwise.
 - A card's work starts when the pointer reaches the eye, or when you click it or press the shortcut, not as soon as you select. Text you select only to copy it doesn't start one. The model runs at low priority, so other programs come first while a card is made.
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
@@ -158,7 +158,7 @@ Your history stays in `~/Library/Application Support/LongyanReader/History` on a
 
 The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how many characters and meanings, whether a note showed, and how long it took. For the eye: how often it appeared, stayed and was clicked. Never the text, a window title or a time of day. It holds 30 days at most, is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
 
-It also remembers the names of apps where it had to copy to read your selection, so the eye can appear there. That list is cleared with history and isn't kept when history is off.
+On a Mac it also remembers the identifiers of apps where it had to copy to read your selection, so the eye can appear there. That list is cleared with history and isn't kept when history is off.
 
 The [privacy page](https://longyan.app/privacy.html) has the details.
 
