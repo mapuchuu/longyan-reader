@@ -484,7 +484,7 @@ package enum TextNormalizer {
     static func trim(_ range: Range<Int>, in passage: [Character]) -> Range<Int> {
         var lo = range.lowerBound, hi = range.upperBound
         // Digits stay: 2023年 or 100元 is what was meant. So does a unit or currency sign on a
-        // number: 下跌了1.5%, 30℃, ¥200.
+        // number: 下跌了1.5%, 30℃, ¥200, -5℃, +3.
         func keep(_ c: Character) -> Bool { isCJK(c) || c.isLetter || c.isNumber }
         while lo < hi, !keep(passage[lo]), !(signsBefore.contains(passage[lo]) && lo + 1 < hi && passage[lo + 1].isNumber) { lo += 1 }
         while hi > lo, !keep(passage[hi - 1]), !(signsAfter.contains(passage[hi - 1]) && hi - 2 >= lo && passage[hi - 2].isNumber) { hi -= 1 }
@@ -493,5 +493,5 @@ package enum TextNormalizer {
 
     /// Signs kept at the end of a selection after a digit, and at its start before one.
     private static let signsAfter: Set<Character> = ["%", "％", "‰", "℃", "℉", "°", "′", "″"]
-    private static let signsBefore: Set<Character> = ["¥", "￥", "$", "＄", "€", "£", "￡"]
+    private static let signsBefore: Set<Character> = ["¥", "￥", "$", "＄", "€", "£", "￡", "-", "−", "+", "±", "－", "＋"]
 }

@@ -56,6 +56,14 @@ package enum TextNormalizerCheck {
         expect("【€30和£20】", "€30和£20", "euro and pound signs stay")
         expect("【＄5】", "＄5", "a full-width dollar sign stays")
         expect("【%的人】", "的人", "a percent sign at the start goes")
+        expect("【-5℃】", "-5℃", "a minus sign before a number stays")
+        expect("【零下−5℃】", "零下−5℃", "a Unicode minus inside the selection stays")
+        expect("【−10】", "−10", "a Unicode minus before a number stays")
+        expect("【+5】", "+5", "a plus sign before a number stays")
+        expect("【±0.5】", "±0.5", "a plus-minus sign before a number stays")
+        expect("【－3】", "－3", "a full-width minus before a number stays")
+        expect("【- 5】", "5", "a minus sign apart from the number goes")
+        expect("【-你好】", "你好", "a dash before a word goes")
         expect("【价格$】", "价格", "a dollar sign at the end goes")
         expect("【。，！】", "", "a selection of punctuation is empty")
         expect("他跟着师【\n】父", "", passage: "他跟着师父", "a selection of only the break is empty")
@@ -237,6 +245,7 @@ package enum TextNormalizerCheck {
         }
         let ordinary: [Character] = Array("我们的经济发展很快跟着师父学了三年研究生命起源abcXYZ12，。！？“”《》()-")
         let removable: [Character] = ["\n", "\n", "\n", " ", " ", "\r\n", "\t", "\u{3000}"]
+        var signs = 0
         var wrongOld = 0, oldLost = 0, spaced = 0, wrongSource = 0, wrongLost = 0, wrongAlone = 0, wrongTwice = 0, trials = 0
         var firstFailure: String?
         for _ in 0..<4000 {
@@ -260,7 +269,10 @@ package enum TextNormalizerCheck {
                 // the end to 0. Those are counted apart; anything else is a difference.
                 let kept = Set(t.source)
                 let insideRemoved = [range.lowerBound, range.upperBound].contains { $0 > 0 && $0 < passage.count && !kept.contains($0 - 1) && !kept.contains($0) }
-                if old.passage == t.passage, insideRemoved { oldLost += 1 } else { wrongOld += 1; failed.append("old rules") }
+                // The trim now keeps a sign on a number (-5, +3): one character more at the start.
+                let signKept = old.passage == t.passage && old.range.upperBound == t.range.upperBound && t.range.lowerBound == old.range.lowerBound - 1
+                    && "-+".contains(t.passage[t.range.lowerBound]) && t.passage[old.range.lowerBound].isNumber
+                if old.passage == t.passage, insideRemoved { oldLost += 1 } else if signKept { signs += 1 } else { wrongOld += 1; failed.append("old rules") }
             }
             // Mapped back, every selected character is one the reader selected, unchanged.
             if !t.range.allSatisfy({ range.contains(t.source[$0]) && passage[t.source[$0]] == t.passage[$0] }) { wrongSource += 1; failed.append("source") }
@@ -278,7 +290,7 @@ package enum TextNormalizerCheck {
                 firstFailure = "\(failed.joined(separator: ", ")): \(String(passage).debugDescription) \(range) → \(String(t.passage).debugDescription) \(t.range), before \(old.range)"
             }
         }
-        check(wrongOld == 0, "the same passage and range as the rules had before, on \(trials - spaced) random texts (\(wrongOld) differ; \(oldLost) more where the old rules lost an end inside a removed break; \(spaced) texts with spaced characters left out)")
+        check(wrongOld == 0, "the same passage and range as the rules had before, on \(trials - spaced) random texts (\(wrongOld) differ; \(oldLost) more where the old rules lost an end inside a removed break; \(signs) where a sign on a number is kept; \(spaced) texts with spaced characters left out)")
         check(wrongSource == 0, "every selected character maps back to one the reader selected (\(wrongSource) wrong)")
         check(wrongLost == 0, "no selected character, letter or digit is lost (\(wrongLost) wrong)")
         check(wrongAlone == 0, "the selection reads the same as when cleaned on its own (\(wrongAlone) wrong)")
