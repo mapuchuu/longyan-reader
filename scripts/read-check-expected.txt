@@ -24,6 +24,12 @@
   ok    an empty selection
   ok    a block of 5,111 characters with no line break: 2,000 kept, the selection in the middle
   ok    the climb ends at a line break or past 2,000 characters, not at a sentence
+  ok    a word twice on the page: the second, by the words around it, over a line break
+  ok    a selection at the very start of its paragraph
+  ok    a selection at the very end of its paragraph
+  ok    the copy on the second of two pages
+  ok    the paragraph's words aren't in the PDF's text: not placed
+  ok    found once, but the characters beyond the context differ there (parallel lines): not placed
 == the eye policy: passed
   ok    no eye  Finder, a drag in a window: the focus is the window
   ok    no eye  System Settings: the focus is the sidebar's list
@@ -369,13 +375,28 @@ nothing selected
 == stand-in: Preview's PDF view (the range and the selected text; the pages say which holds it)
 selection: Longyan Reader — sample passages Highlight a word or a phrase, then click the eye button (or press Control-Option -L).1. 我们研究生命的起源。 (研究生命: 生命 "life", not 研究生 "graduate student")2. 他是研究生。 (研究生: graduate student)3. 他长得很高，这条路很长。 (长得 "to look" vs 长 "long")4. 他靠关系找到了工作。 (关系: connections / guanxi)5. 明朝实行【海禁】，闭关锁国。 (闭关锁国: closing the country)6. 有识之士都应该站出来说话。 (有识之士: idiom)7. 春节的时候大家都回家过年。 (过年: celebrate the New Year)8. 你这是什么意思？ (意思: meaning)Phrases (select a whole line, then click the eye): 明朝实行海禁，闭关锁国，导致中国错过了工业革命。快递员每天晚上都要上夜班分拣包裹。他靠关系找到了工作，这本书很有意思。
   2 of 545 characters, source pdf, context block, bounds none, app LongyanReader
-  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: page 0, 2 chars selected
-  steps: focused:noRange pdf:found | 19 calls | trigger eye
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: no paragraph says where the selection is (1 calls) | pdf: 2 copies, nothing says which: the first taken | pdf: page 0, 2 chars selected
+  steps: focused:noRange pdf:found | 20 calls | trigger eye
 == stand-in: the same element in an app that isn't Preview
 selection: 【海禁】
   2 of 2 characters, source selectedOnly, context none, bounds none, app LongyanReader
   notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | selected text only, no context
   steps: focused:noRange selectedOnly:found | 14 calls | trigger eye
+== stand-in: Preview's PDF view, a word twice in view: the copy its paragraph says
+selection: 生: graduate student)3. 他长得很高，这条路很长。 (长得 "to look" vs 长 "long")4. 他靠关系找到了工作。 (关系: connections / guanxi)5. 明朝实行海禁，闭关锁国。 (闭关锁国: closing the country)6. 有识之士都应该站出来说话。 (有识之士: idiom)7. 春节的时候大家都回家过年。 (过年: celebrate the New Year)8. 你这是什么意思？ (意思: meaning)Phrases (select a whole line, then click the eye): 明朝实行【海禁】，闭关锁国，导致中国错过了工业革命。快递员每天晚上都要上夜班分拣包裹。他靠关系找到了工作，这本书很有意思。
+  2 of 355 characters, source pdf, context block, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: copy 2 of 2, by the paragraph that has it | pdf: page 0, 2 chars selected
+  steps: focused:noRange pdf:found | 23 calls | trigger eye
+== stand-in: Preview's PDF view, the selection's page out of view and the only copy near it
+selection: 很⻓。 (⻓得 "to look" vs ⻓ "long")4. 他靠关系找到了⼯作。 (关系: connections / guanxi)5. 明朝实⾏海禁，闭关锁国。 (闭关锁国: closing the country)6. 有识之⼠都应该站出来说话。 (有识之⼠: idiom)7. 春节的时候⼤家都回家过年。 (过年: celebrate the New Year)8. 你这是什么意思？ (意思: meaning)Phrases (select a whole line, then click the eye): 明朝实⾏海禁，闭关锁国，导致中国错过了⼯业⾰命。快递员每天晚上都要上夜班【分拣包裹】。他靠关系找到了⼯作，这本书很有意思。
+  4 of 323 characters, source pdf, context block, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: selection not found on page 1 | pdf: page 0, not in view, the only copy within 3 pages (1 searched) | pdf: page 0, 4 chars selected
+  steps: focused:noRange pdf:found | 19 calls | trigger eye
+== stand-in: the same with two copies on that page: as before, the selected text alone
+selection: 【他靠关系】
+  4 of 4 characters, source selectedOnly, context none, bounds none, app LongyanReader
+  notes: focused AXGroup in LongyanReader | web: no text-marker selection | native: no text for range | pdf: selection not found on page 1 | pdf: not in view, and more than one copy near it | selected text only, no context
+  steps: focused:noRange pdf:notFound selectedOnly:found | 19 calls | trigger eye
 == stand-in: Preview's PDF view, an English word selected: the file isn't opened
 selection: 【Reader】
   6 of 6 characters, source selectedOnly, context none, bounds none, app LongyanReader

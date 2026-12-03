@@ -813,19 +813,25 @@ enum SelectionReader {
     }
 
     /// How far, in pages either side of the view, and how long `pageOutOfView` looks.
-    static let outOfViewPages = 10, outOfViewMs = 30, outOfViewMinimum = 4
+    static let outOfViewPages = 3, outOfViewMs = 60, outOfViewMinimum = 4
     /// The page out of view that holds `selected`, nearest the view first: only when the
     /// selection has `outOfViewMinimum` characters or more and is on the pages searched exactly
-    /// once. Stops at `outOfViewPages` either side or `outOfViewMs`, whichever comes first.
+    /// once. Looks `outOfViewPages` either side (a page's text takes several ms the first time it is
+    /// read, on the main thread); past `outOfViewMs` it gives up, since a page not reached may hold a copy.
     private static func pageOutOfView(_ selected: String, near indexes: [Int], in doc: PDFDocument)
         -> (index: Int, text: [Character], found: Range<Int>, searched: Int)? {
         guard selected.filter({ !$0.isWhitespace }).count >= outOfViewMinimum, let lowest = indexes.min(), let highest = indexes.max() else { return nil }
         let began = DispatchTime.now().uptimeNanoseconds
         var only: (index: Int, text: [Character], found: Range<Int>)?
         var searched = 0
-        search: for d in 1...outOfViewPages {
+        for d in 1...outOfViewPages {
             for i in [lowest - d, highest + d] where i >= 0 && i < doc.pageCount {
-                if DispatchTime.now().uptimeNanoseconds - began > UInt64(outOfViewMs) * 1_000_000 { break search }
+                // Out of time before every page was looked at: a copy may be on one not reached,
+                // so nothing found so far can be called the only one.
+                if DispatchTime.now().uptimeNanoseconds - began > UInt64(outOfViewMs) * 1_000_000 {
+                    note("pdf: not in view, and no time to look at every page near it (\(searched) searched)")
+                    return nil
+                }
                 guard let text = doc.page(at: i)?.string else { continue }
                 searched += 1
                 let joined = Array(Passages.joinLines(text))
@@ -871,7 +877,7 @@ enum SelectionReader {
         /// The paragraph's text and the selection in it, when `r` is a real range that is the
         /// selected text and begins and ends between characters.
         func held(_ e: AXUIElement, _ r: CFRange?) -> (paragraph: [Character], range: Range<Int>)? {
-            guard let r, r.length > 0, r.location >= 0, r.location != NSNotFound,
+            guard let r, r.length > 0, r.location >= 0, r.location != NSNotFound, allowed,
                   let text: String = attribute(e, kAXValueAttribute), r.location + r.length <= text.utf16.count else { return nil }
             let u = text.utf16
             guard let start = u.index(u.startIndex, offsetBy: r.location).samePosition(in: text),
