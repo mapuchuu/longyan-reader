@@ -1,34 +1,35 @@
 import Foundation
 
 /// The sentences core-check runs through `GrammarWords.entry` for surnames (Names.swift): the
-/// selected character or word, and the reading its fixed line gives (the surname's, or a given
-/// name's character), or - for an ordinary use, which must get no line. No model.
+/// selected character or word, and the surname reading its fixed line gives, or - for no line.
+/// Only 姓 before a surname or a title after it counts, so full names with no title (张伟说),
+/// 老王 and 小张 are expected to get no line: they behave as before. No model.
 enum NameCases {
-    static let all: [(String, String)] = first + reviewed + adversarial
+    static let all: [(String, String)] = first + reviewed + adversarial + narrow
 
-    /// The first set: titles, 老/小, 姓, full names, and the usual traps. 曾女士 and 查老师 are given
-    /// up: 曾 and 查 count as surnames only after 姓 (他曾教授过, 我要查医生的资料).
+    /// The first set: titles, 老/小, 姓, full names, and the usual traps. 曾女士 and 查老师 get no
+    /// line: 曾 and 查 count as surnames only after 姓 (他曾教授过, 我要查医生的资料).
     static let first: [(String, String)] = [
         ("【王】老师今天没来。", "Wang2"),
         ("请问【高】先生在吗？", "Gao1"),
         ("【李】医生让我多喝水。", "Li3"),
         ("这是【陈】教授的新书。", "Chen2"),
-        ("老【王】说他明天到。", "Wang2"),
-        ("小【张】，你过来一下。", "Zhang1"),
+        ("老【王】说他明天到。", "-"),
+        ("小【张】，你过来一下。", "-"),
         ("我姓【单】，不姓王。", "Shan4"),
         ("【单】老师教我们数学。", "Shan4"),
         ("【解】先生是我的邻居。", "Xie4"),
         ("【曾】女士打来电话。", "-"),
         ("【仇】经理明天出差。", "Qiu2"),
         ("【查】老师的课很有意思。", "-"),
-        ("昨天【张】伟请我吃饭。", "Zhang1"),
-        ("【王】小明和李华一起去了。", "Wang2"),
-        ("【刘】芳说她不来了。", "Liu2"),
-        ("我叫【黄】磊。", "Huang2"),
+        ("昨天【张】伟请我吃饭。", "-"),
+        ("【王】小明和李华一起去了。", "-"),
+        ("【刘】芳说她不来了。", "-"),
+        ("我叫【黄】磊。", "-"),
         ("她姓【周】，叫周丽。", "Zhou1"),
         ("【赵】阿姨做的饺子很好吃。", "Zhao4"),
         ("【朴】先生来自韩国。", "Piao2"),
-        ("我们都叫他小【高】。", "Gao1"),
+        ("我们都叫他小【高】。", "-"),
         ("【马】师傅修好了我的车。", "Ma3"),
         ("【金】老师是韩国人。", "Jin1"),
         ("我给了他一【张】纸。", "-"),
@@ -60,9 +61,8 @@ enum NameCases {
         ("【周】末我们去爬山。", "-"),
     ]
 
-    /// An independent reviewer's 147 sentences (2026-12-03). Given up as names on purpose, now
-    /// expected to get no line: 戴着戴玉的镯子 and 石刚说完 (玉 and 刚 are too often not names), 白静的脸
-    /// (a one-character given name before 的), 任老师 (任 counts only after 姓).
+    /// An independent reviewer's 147 sentences (2026-12-03). Its 24 false surnames get no line;
+    /// of its 25 real names, those with no 姓 or title (张伟说, 小李, 戴玉, 任老师 …) get none either.
     static let reviewed: [(String, String)] = [
         ("【黄】金是一种贵金属。", "-"),
         ("他是一个【高】明的医生。", "-"),
@@ -130,12 +130,12 @@ enum NameCases {
         ("【王】老師今天沒來。", "Wang2"),
         ("【劉】先生在嗎？", "Liu2"),
         ("【陳】醫生說沒事。", "Chen2"),
-        ("昨天【張】偉說他不來。", "Zhang1"),
+        ("昨天【張】偉說他不來。", "-"),
         ("“【王】老师，”他说。", "Wang2"),
         ("他说：“【李】先生来了。”", "Li3"),
-        ("我见到了【张】伟。", "Zhang1"),
+        ("我见到了【张】伟。", "-"),
         ("他的名字叫【王】", "-"),
-        ("请把这个交给小【李】", "Li3"),
+        ("请把这个交给小【李】", "-"),
         ("他叫【单】", "-"),
         ("【单】身是一种选择。", "-"),
         ("这是一【张】纸。", "-"),
@@ -165,14 +165,14 @@ enum NameCases {
         ("欧阳【修】是诗人。", "-"),
         ("【欧阳】老师来了。", "Ou1 yang2"),
         ("【司马】先生说。", "Si1 ma3"),
-        ("【上官】云说。", "Shang4 guan1"),
+        ("【上官】云说。", "-"),
         ("【公孙】先生。", "Gong1 sun1"),
         ("【钱】刚到账。", "-"),
         ("他的【钱】都花完了。", "-"),
-        ("小【张】，你过来。", "Zhang1"),
-        ("老【王】说他明天到。", "Wang2"),
-        ("我叫【黄】磊。", "Huang2"),
-        ("【刘】芳说她不来了。", "Liu2"),
+        ("小【张】，你过来。", "-"),
+        ("老【王】说他明天到。", "-"),
+        ("我叫【黄】磊。", "-"),
+        ("【刘】芳说她不来了。", "-"),
         ("【戴】眼镜的人是我哥。", "-"),
         ("他【戴】上帽子就走了。", "-"),
         ("【金】刚是什么？", "-"),
@@ -208,13 +208,13 @@ enum NameCases {
         ("【任】老师来了。", "-"),
         ("【仇】恨是可怕的。", "-"),
         ("【单】位是我的。", "-"),
-        ("【张】伟说", "Zhang1"),
+        ("【张】伟说", "-"),
         ("【王】", "-"),
-        ("小【高】", "Gao1"),
+        ("小【高】", "-"),
     ]
 
     /// Verbs and adverbs before titles, 老/小 as adjectives and in measure phrases, words three
-    /// characters long, given names after verbs, and the given-name rows.
+    /// characters long, and given names after verbs.
     static let adversarial: [(String, String)] = [
         ("他【任】经理三年了。", "-"),
         ("她【曾】经理过这家店。", "-"),
@@ -230,14 +230,14 @@ enum NameCases {
         ("这只小【黄】狗很可爱。", "-"),
         ("那个小【孙】子很调皮。", "-"),
         ("他养了一匹老【马】。", "-"),
-        ("老【马】说他不去了。", "Ma3"),
+        ("老【马】说他不去了。", "-"),
         ("一个小【王】冠。", "-"),
         ("有个小【李】子。", "-"),
         ("很小【张】的纸。", "-"),
         ("这么小【张】的照片。", "-"),
-        ("小【王】，快来！", "Wang2"),
-        ("你认识小【刘】吗？", "Liu2"),
-        ("我是小【陈】。", "Chen2"),
+        ("小【王】，快来！", "-"),
+        ("你认识小【刘】吗？", "-"),
+        ("我是小【陈】。", "-"),
         ("他老【陈】述同一件事。", "-"),
         ("这家的老【周】末不开门。", "-"),
         ("他把【钱】花光了。", "-"),
@@ -257,21 +257,32 @@ enum NameCases {
         ("他的【毛】笔丢了。", "-"),
         ("【陈】静的书。", "-"),
         ("【陈】静是老师。", "-"),
-        ("【金】英说她不来。", "Jin1"),
-        ("【马】丽和我是同学。", "Ma3"),
-        ("【孙】丽也来了。", "Sun1"),
-        ("【周】杰就是他。", "Zhou1"),
-        ("我叫【陈】静。", "Chen2"),
-        ("我叫【陈】静，你呢？", "Chen2"),
-        ("【王】小丽是我的朋友。", "Wang2"),
-        ("昨天张【伟】请我吃饭。", "wei3"),
-        ("王【小】明和李华一起去了。", "xiao3"),
-        ("刘【芳】说她不来了。", "fang1"),
-        ("我叫黄【磊】。", "lei3"),
-        ("上官【云】说。", "yun2"),
+        ("【金】英说她不来。", "-"),
+        ("【马】丽和我是同学。", "-"),
+        ("【孙】丽也来了。", "-"),
+        ("【周】杰就是他。", "-"),
+        ("我叫【陈】静。", "-"),
+        ("我叫【陈】静，你呢？", "-"),
+        ("【王】小丽是我的朋友。", "-"),
+        ("昨天张【伟】请我吃饭。", "-"),
+        ("王【小】明和李华一起去了。", "-"),
+        ("刘【芳】说她不来了。", "-"),
+        ("我叫黄【磊】。", "-"),
+        ("上官【云】说。", "-"), ("李【华】说他不来了。", "-"), ("马【丽】和我是同学。", "-"),
         ("一张【纸】。", "-"),
         ("他很【高】兴。", "-"),
         ("老王【说】他明天到。", "-"),
-        ("老【马】跑不动了。", "-"), ("小【陈】代我去开会。", "Chen2"), ("你这个老【王】八蛋。", "-"),
+        ("老【马】跑不动了。", "-"), ("小【陈】代我去开会。", "-"), ("你这个老【王】八蛋。", "-"),
+    ]
+
+    /// Words before a title that are not surnames, or surnames inside a word, and 姓 in words.
+    static let narrow: [(String, String)] = [
+        ("我想当【老】师。", "-"), ("他在公司做【经】理。", "-"), ("快去找【医】生。", "-"), ("我们请【教】授来讲课。", "-"),
+        ("她是个好老师，【高】个子。", "-"), ("新经理姓【方】。", "Fang1"),
+        ("对【方】经理不同意。", "-"), ("女【王】先生们好。", "-"), ("历【史】老师病了。", "-"), ("提【高】老师的待遇。", "-"),
+        ("最【高】老师也没办法。", "-"), ("这【张】医生的处方。", "-"), ("中【医】生意不好。", "-"),
+        ("老百【姓】王大爷说。", "-"), ("百姓【王】大爷说。", "-"), ("请问您贵姓【王】？", "-"),
+        ("他姓【什】么名什么？", "-"), ("我们同姓【李】。", "Li3"), ("填好姓名【王】小明。", "-"),
+        ("【毛】主席。", "Mao2"), ("【黄】经理今天不在。", "Huang2"), ("【白】大夫说没事。", "Bai2"),
     ]
 }

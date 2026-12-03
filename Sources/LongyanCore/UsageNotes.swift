@@ -12,6 +12,9 @@ package struct UsageNote: Codable {
     /// Parts of a gloss: when given, the note fits only a sense whose gloss contains one, so
     /// 会's "can / will" note never shows on "meeting".
     package let only: [String]?
+    /// "count": a note about counting (张's "Counts flat things"), shown only where the word counts
+    /// something: right after a number or 这/那/哪/每/某/上/下 (一张纸, 这张, 下次), not in 张伟 or 张开.
+    package let after: String?
 
     /// Whether the note is about this sense.
     package func fits(_ sense: Sense) -> Bool {
@@ -37,8 +40,9 @@ package enum UsageNotes {
     /// A sense note always wins: none shows beside one. While pending, a note shows only when it
     /// can't turn out wrong: the word has the note's reading alone, the note isn't limited to
     /// some senses, the word has no other note, and no candidate has a sense note that the pick
-    /// could bring in.
-    package static func note(_ word: String, sense: Sense?, senses: [Sense]) -> StoredNote? {
+    /// could bring in. `passage` and `index` (where the word starts) are the sentence, for notes
+    /// shown only after a number; with no passage those notes show as before.
+    package static func note(_ word: String, sense: Sense?, senses: [Sense], in passage: [Character]? = nil, at index: Int = 0) -> StoredNote? {
         guard let entries = byWord[word] ?? byWord[headword(word)] else { return nil }
         let entry: UsageNote
         if let sense {
@@ -50,7 +54,15 @@ package enum UsageNotes {
                   !senses.contains(where: { NotesStore.note(word, $0) != nil }) else { return nil }
             entry = only
         }
+        if entry.after == "count", let passage, !counts(passage, before: index) { return nil }
         return StoredNote(word: entry.word, pinyin: entry.pinyin, gloss: sense?.gloss ?? "", tag: StoredNote.usageTag, note: entry.note)
+    }
+
+    /// What makes a counting word count: a number or a demonstrative right before it.
+    static let countingContext = Set("0123456789０１２３４５６７８９〇零一二两兩三四五六七八九十百千万萬亿億几幾半多这這那哪每某上下")
+
+    static func counts(_ passage: [Character], before index: Int) -> Bool {
+        passage.indices.contains(index - 1) && countingContext.contains(passage[index - 1])
     }
 
     /// Notes are written under the simplified form; traditional text (兩) finds them through it.
@@ -62,7 +74,7 @@ package enum UsageNotes {
 
 /// The note a card shows for a word: the sense's own note, else a usage note.
 package enum CardNote {
-    package static func note(_ word: String, sense: Sense?, senses: [Sense]) -> StoredNote? {
-        sense.flatMap { NotesStore.note(word, $0) } ?? UsageNotes.note(word, sense: sense, senses: senses)
+    package static func note(_ word: String, sense: Sense?, senses: [Sense], in passage: [Character]? = nil, at index: Int = 0) -> StoredNote? {
+        sense.flatMap { NotesStore.note(word, $0) } ?? UsageNotes.note(word, sense: sense, senses: senses, in: passage, at: index)
     }
 }

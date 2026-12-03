@@ -35,7 +35,7 @@ package enum GrammarWords {
             // as subject, 小王得了奖, still reads liǎo.)
             let subject = passage.indices.contains(index - 2) ? passage[index - 2] : nil
             return subject.map { isCJK($0) && !"我你他她它们們".contains($0) } ?? false ? liao : le
-        default: return Names.line(word, in: passage, at: index)
+        default: return Names.surname(word, in: passage, at: index)
         }
     }
 }

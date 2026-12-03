@@ -414,7 +414,7 @@ package final class PhraseState {
         // Japanese or Cantonese text: the Mandarin usage of the same characters would mislead.
         guard selection.origin.kind.picksMeanings else { return nil }
         let only = list.count == 1 && grammarEntry(token) == nil
-        return UsageNotes.note(token.text, sense: picked || only ? sense : nil, senses: list)
+        return UsageNotes.note(token.text, sense: picked || only ? sense : nil, senses: list, in: selection.passage, at: token.range.lowerBound)
     }
 
     /// Whether opening the row shows anything the row doesn't: other meanings, a note, the

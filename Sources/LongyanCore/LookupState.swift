@@ -113,7 +113,8 @@ package extension LookupState {
     var shownNote: StoredNote? {
         // A surname: a note on the character's ordinary use would teach the wrong thing.
         if grammar?.isName == true, !userPicked { return nil }
-        let note = CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses)
+        let note = CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses,
+                                 in: context.passage, at: context.wordRange.lowerBound)
         // Japanese or Cantonese text: the Mandarin usage of the same characters would mislead.
         if note?.tag == StoredNote.usageTag, !textKind.picksMeanings { return nil }
         return note

@@ -213,7 +213,30 @@ struct Check {
             if !ok { nameFailures += 1; print("FAIL \(raw) -> \(entry?.summary ?? "-"), want \(want)") }
         }
         let names = nameCases.filter { $0.1 != "-" }.count
-        print("names: \(nameCases.count - nameFailures) ok, \(nameFailures) failed (\(names) names or given-name characters, \(nameCases.count - names) ordinary)")
+        print("names: \(nameCases.count - nameFailures) ok, \(nameFailures) failed (\(names) surnames, \(nameCases.count - names) ordinary)")
+
+        // Counting words' usage notes ("after": "count") show only right after a number or 这/那/每 …,
+        // with the note's own sense shown: 一张纸 yes, 张伟 and 张开 no.
+        let countCases: [(String, Bool)] = [
+            ("一【张】纸", true), ("两【张】票", true), ("这【张】照片", true), ("每【张】都要签字", true), ("3【张】图", true),
+            ("昨天【张】伟请我吃饭。", false), ("他【张】开嘴。", false), ("【张】经理来了。", false), ("一小【张】纸", false),
+            ("三【个】人", true), ("这【个】", true), ("他【个】子很高。", false), ("一【只】猫", true), ("【只】见他走来。", false),
+            ("一【条】鱼", true), ("【条】件很好。", false), ("几【位】？", true), ("【位】于北京。", false),
+            ("一【本】书", true), ("【本】来就是这样。", false), ("一【件】衣服", true), ("【件】数不多。", false),
+            ("下【次】再来", true), ("【次】日早上。", false), ("再说一【遍】", true), ("【遍】地都是。", false),
+            ("我去一【趟】银行。", true), ("【趟】过小河。", false),
+        ]
+        var countFailures = 0
+        for (raw, want) in countCases {
+            var chars: [Character] = [], lo = 0, hi = 0
+            for c in raw { if c == "【" { lo = chars.count } else if c == "】" { hi = chars.count } else { chars.append(c) } }
+            let word = String(chars[lo..<hi]), senses = dict.senses(for: word)
+            let note = UsageNotes.shared.first { $0.word == word && $0.after == "count" }
+            let sense = senses.first { s in note.map { $0.fits(s) } ?? false }
+            let shown = UsageNotes.note(word, sense: sense, senses: senses, in: chars, at: lo) != nil
+            if note == nil || shown != want { countFailures += 1; print("FAIL \(raw) -> \(shown ? "shown" : "none")") }
+        }
+        print("counting notes: \(countCases.count - countFailures) ok, \(countFailures) failed")
     }
 
     /// FNV-1a, a piece at a time.
