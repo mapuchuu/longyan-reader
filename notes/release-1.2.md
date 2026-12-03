@@ -2,7 +2,8 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 
 **New**
 
-- 86 very common words, such as 就, 才, 把 and 会, now have a short Usage note under the meaning, with an example.
+- 89 short Usage notes on very common words, such as 就, 才, 把 and 会: how the word is used, with examples, under the meaning. Notes for counting words such as 张 and 个 show only where something is being counted.
+- After 姓, a character is shown as a surname with the surname's reading: 他姓王, 我姓单 (Shàn).
 - Cards say when the text looks like Japanese or written Cantonese. A Japanese word's card shows the dictionary's meanings in order, without picking one as if the text were Chinese. A Cantonese card still picks a meaning and says the pinyin is Mandarin.
 - The menu's top line says what's wrong when something is: Accessibility off, the reading model not downloaded or still downloading, not enough memory for it. When all is well, the menu starts with how to look something up. The Dictionary and Reading model lines are gone.
 
@@ -22,6 +23,9 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 
 - A reading model that stops answering no longer leaves a card waiting: after 20 seconds with no answer (60 with Ollama) the card stops asking and says the model didn't answer.
 - Cards no longer show an error's raw text.
+- In Safari, the card opens the word that was selected when it is the first word of a list item or the last word on a line. Before, it could come with the bullet or lose its last character.
+- After switching to another meaning, the pinyin at the top of a card could show a syllable twice (还是 as "hái hái").
+- A long "Part of" line no longer runs off the card's edge.
 - The hint after ⌃⌥L with nothing selected no longer suggests pointing at a word, which doesn't work in web pages.
 
 **Privacy**

@@ -2,7 +2,8 @@ Longyan Reader 1.1 for Windows splits words better, does less work for long sele
 
 **New**
 
-- 86 very common words, such as 就, 才, 把 and 会, now have a short Usage note under the meaning, with an example.
+- 89 short Usage notes on very common words, such as 就, 才, 把 and 会: how the word is used, with examples, under the meaning. Notes for counting words such as 张 and 个 show only where something is being counted.
+- After 姓, a character is shown as a surname with the surname's reading: 他姓王, 我姓单 (Shàn).
 
 **Better**
 

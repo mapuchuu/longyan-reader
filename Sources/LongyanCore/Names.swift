@@ -39,7 +39,7 @@ package enum Names {
             let lo = max(0, lo), hi = min(p.count, hi)
             return lo < hi ? String(p[lo..<hi]) : ""
         }
-        guard text(i - 1, i) == "姓", !["百姓", "贵姓", "貴姓"].contains(text(i - 2, i)) else { return false }
+        guard text(i - 1, i) == "姓", !["百姓", "贵姓", "貴姓", "异姓", "異姓", "外姓"].contains(text(i - 2, i)) else { return false }
         if j < p.count, isCJK(p[j]), dict.contains(text(i, j + 1)) { return false }
         if word == "何", j == p.count || "名？?".contains(p[j]) { return false }
         return true

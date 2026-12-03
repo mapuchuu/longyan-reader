@@ -649,7 +649,9 @@ enum SelectionReader {
         // Only a selection is repaired, never a caret (its two ends are one marker): a caret at
         // the end of a wrapped line stays empty. One character ending there reads as empty too.
         let markers = range as! AXTextMarkerRange
-        if !ax.chromium, !CFEqual(AXTextMarkerRangeCopyStartMarker(markers), AXTextMarkerRangeCopyEndMarker(markers)),
+        // WebKit's faults, so WebKit only: Firefox answers the same marker calls by other rules.
+        let webKit = !ax.chromium && !(ax.appID ?? "").hasPrefix("org.mozilla")
+        if webKit, !CFEqual(AXTextMarkerRangeCopyStartMarker(markers), AXTextMarkerRangeCopyEndMarker(markers)),
            let whole = endAtLineWrap(e, markers),
            let longer: String = parameterized(e, "AXStringForTextMarkerRange", whole), longer.count > selected.count {
             range = whole
@@ -661,7 +663,7 @@ enum SelectionReader {
         }
         // The list marker WebKit put in front, if any: its length is added to the text before
         // the selection, which has none of it, so the copy is found where it is.
-        let marker = ax.chromium ? 0 : listMarker(e, range, selected)
+        let marker = webKit ? listMarker(e, range, selected) : 0
         selected.removeFirst(marker)
 
         // Context: the paragraph (else the line) containing the selection's start.

@@ -55,7 +55,9 @@ struct LookupView: View {
                 // A new reading replaces the old one whole. A content transition on this text,
                 // which is several coloured runs joined together, could leave one syllable drawn
                 // with another's letters (还是 shown as "hái hái").
-                pinyin.fixedSize().id(state.headerPinyin).transition(.opacity)
+                // In a ZStack, so the old reading fades out under the new one instead of sitting
+                // beside it and pushing the buttons along until its fade ends.
+                ZStack(alignment: .leading) { pinyin.fixedSize().id(state.headerPinyin).transition(.opacity) }
                 Spacer(minLength: Space.s * scale)
                 slot
             }
@@ -70,7 +72,7 @@ struct LookupView: View {
                         }
                     slot
                 }
-                pinyin.fixedSize(horizontal: false, vertical: true).id(state.headerPinyin).transition(.opacity)
+                ZStack(alignment: .topLeading) { pinyin.fixedSize(horizontal: false, vertical: true).id(state.headerPinyin).transition(.opacity) }
             }
         }
     }
@@ -109,7 +111,7 @@ struct LookupView: View {
                 }
                 .cardFont(TextSize.callout)
             }
-            .buttonStyle(CardRowStyle(bleed: Space.xs, vertical: Space.xxs))
+            .buttonStyle(CardRowStyle(bleed: Space.xs, vertical: Space.xxs, hug: true))
             .scriptTarget("partof", action: open)
             .fixedSize(horizontal: false, vertical: true)
             .help("Look up \(part.word)")
