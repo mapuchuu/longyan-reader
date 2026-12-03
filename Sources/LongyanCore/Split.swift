@@ -28,6 +28,7 @@ package struct Split: Sendable {
         case rejoin        // two lone characters that make a word
         case number        // a number cut from the time word it ran into: 十分|钟 → 十|分钟
         case mixed         // letters and digits that touch, or a word with them in it: 3D, U盘
+        case frame         // the 中 that closes 从…中: 从失败|中学|到 → 从失败|中|学到
     }
 
     package let passage: [Character]
