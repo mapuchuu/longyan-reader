@@ -202,3 +202,7 @@ switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
 
 # text cleaning
 checks 147 ok, 0 failed
+
+# names
+names: 414 ok, 0 failed (31 surnames, 383 ordinary)
+counting notes: 103 ok, 0 failed
