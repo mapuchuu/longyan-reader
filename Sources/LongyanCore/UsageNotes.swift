@@ -61,12 +61,15 @@ package enum UsageNotes {
         if let sense {
             guard NotesStore.note(word, sense) == nil, let fitting = entries.first(where: { $0.fits(sense) }) else { return nil }
             // 就 has two notes: after a time or amount (他六点就来了), and otherwise. Where the first's
-            // context holds, it is the only one that may show; where it doesn't, it never shows.
+            // context holds, it is the only one that may show; where it doesn't, it never shows, and near a
+            // number or time (`nearTime`) neither does the other.
             let timed = entries.filter { $0.after == "time" && $0.pinyin == fitting.pinyin }
             if !timed.isEmpty, passage.map({ followsTime($0, at: index) }) == true {
                 guard let t = timed.first(where: { $0.fits(sense) }) else { return nil }
                 entry = t
             } else {
+                // Near a number or a time but not right after one (三个人就, 差一点就): neither note is sure.
+                if !timed.isEmpty, passage.map({ nearTime($0, at: index) }) == true { return nil }
                 guard let plain = entries.first(where: { $0.fits(sense) && $0.after != "time" }) else { return nil }
                 entry = plain
             }
@@ -104,37 +107,69 @@ package enum UsageNotes {
     /// Units that close a time or an amount, longest first: 六点, 十分钟, 两个小时, 三天, 十块钱.
     static let timeUnits = ["点钟", "點鐘", "分钟", "分鐘", "小时", "小時", "星期", "公里", "点", "點", "分", "秒", "天", "日", "号", "號",
                             "周", "週", "月", "年", "岁", "歲", "块", "塊", "元", "毛", "个", "個", "次", "遍", "米", "里", "斤", "页", "頁"]
-    /// Time words: 今天就走, 现在就去. Not 马上 or 立刻, after which 就 is "right away", not "already".
-    static let timeWords = ["今天", "明天", "昨天", "早上", "上午", "中午", "下午", "晚上", "刚才", "剛才", "现在", "現在",
-                            "一会儿", "一會兒", "一会", "一會"]
+    /// What may close a time after its unit: 两点半, 十点多, 三点一刻, 八点整, 五块多.
+    static let timeEnds = ["一刻", "半", "多", "整"]
+    /// Time words: 今天就走, 现在就去, 星期一就. Not 马上 or 立刻, after which 就 is "right away",
+    /// not "already".
+    static let timeWords: [String] = ["今天", "明天", "昨天", "前天", "后天", "後天", "今晚", "今早", "今年", "去年", "明年",
+                                      "早上", "上午", "中午", "下午", "晚上", "刚才", "剛才", "现在", "現在", "周末", "週末",
+                                      "一会儿", "一會兒", "一会", "一會"]
+        + ["星期", "礼拜", "禮拜", "周", "週"].flatMap { day in "一二三四五六日天".map { day + String($0) } }
+    /// Ends a clause: nothing before one of these counts as near 就.
+    static let clauseEnds = Set("，。！？；：、,.!?;:\n")
+    /// After 一, these make it a number (一点, 一会儿, 一下, 一个月, 一眼); any other character
+    /// after 一 is a verb, as in 一看就懂 and 一到家就睡.
+    static let afterOne = Set("0123456789〇零一二两兩三四五六七八九十百千万萬几幾半点點会會下些个個次遍眼口声聲步天年月日周週号號分秒刻块塊元毛米里斤页頁小星公")
 
     /// Whether the word at `index` comes straight after a time or an amount, with nothing between:
-    /// a number (digits or Chinese, with 两/几/半, then optionally 多/来/余), optionally 个, then a
-    /// unit from `timeUnits` (with 钱 allowed after 块/元/毛, and spaces allowed between the
-    /// number and the unit): 六点, 6 点, 十多分钟, 两个小时, 一个半小时, 十块钱, 三天; or a word
-    /// from `timeWords`. Not 这个, 那天 or 马上, and not 一点 after 早 晚 快 慢 多 少 好 大 小 有
-    /// (早一点就好了, 快一点就行: there 一点 is "a bit", not one o'clock).
+    /// a number (digits or Chinese, with 两/几/半, then optionally 多/来/余), optionally 个 (or 个半,
+    /// 个多), then a unit from `timeUnits`, then optionally 半/多/整/一刻 or (after 块/元/毛/多) 钱,
+    /// with spaces allowed between the number and the unit: 六点, 6 点, 两点半, 十点多, 三点一刻,
+    /// 十多分钟, 两个多小时, 一个半小时, 十块钱, 五块多; or a word from `timeWords` (今晚, 去年, 星期一).
+    /// Not 这个, 那天 or 马上; not 一点 after 差 早 晚 快 慢 多 少 好 大 小 有 (差一点就, 早一点就好了:
+    /// there 一点 is "a bit"), nor 一点 opening its clause (一点就通); not when 一到 comes right before the time (一到五点就下班, "as soon as").
     package static func followsTime(_ passage: [Character], at index: Int) -> Bool {
         guard index > 0, index <= passage.count else { return false }
-        let before = String(passage[..<index])
-        if timeWords.contains(where: { before.hasSuffix($0) }) { return true }
-        var k = index
         func at(_ i: Int) -> Character? { passage.indices.contains(i) ? passage[i] : nil }
-        if let c = at(k - 1), c == "钱" || c == "錢", let u = at(k - 2), "块塊元毛".contains(u) { k -= 1 }
-        guard let unit = timeUnits.first(where: { u in k >= u.count && String(passage[(k - u.count)..<k]) == u }) else { return false }
+        func ends(_ k: Int, with s: String) -> Bool { k >= s.count && String(passage[(k - s.count)..<k]) == s }
+        func afterYiDao(_ k: Int) -> Bool { ends(k, with: "一到") }
+        if let w = timeWords.first(where: { ends(index, with: $0) }) { return !afterYiDao(index - w.count) }
+        var k = index
+        if let c = at(k - 1), c == "钱" || c == "錢", let u = at(k - 2), "块塊元毛多".contains(u) { k -= 1 }
+        if let e = timeEnds.first(where: { ends(k, with: $0) }), timeUnits.contains(where: { ends(k - e.count, with: $0) }) { k -= e.count }
+        guard let unit = timeUnits.first(where: { ends(k, with: $0) }) else { return false }
         k -= unit.count
         let dian = unit == "点" || unit == "點"
-        // 一个半小时: 半 after 个 belongs to the number; 两个小时: 个 between number and unit.
-        if unit != "个" && unit != "個", let c = at(k - 1), c == "个" || c == "個" || (c == "半" && (at(k - 2) == "个" || at(k - 2) == "個")) {
-            k -= c == "半" ? 2 : 1
+        if unit != "个" && unit != "個" {
+            // 两个小时, 一个半小时, 三个多月: 个 (with 半 or 多) between the number and the unit.
+            if let c = at(k - 1), "半多".contains(c), let g = at(k - 2), g == "个" || g == "個" { k -= 2 }
+            else if let c = at(k - 1), c == "个" || c == "個" { k -= 1 }
         }
         while at(k - 1) == " " { k -= 1 }
         while let c = at(k - 1), timeNumberTails.contains(c) { k -= 1 }
         guard let c = at(k - 1), timeNumerals.contains(c) else { return false }
-        // 一点 right after a describing word is "a bit" (早一点, 快一点), not one o'clock. Only 一点:
-        // 今晚八点就 is still a time.
-        if dian, c == "一", let d = at(k - 2), "早晚快慢多少好大小有".contains(d) { return false }
-        return true
+        // 一点 after a describing word, or opening its clause (一点就通), may be "a bit": not sure enough.
+        if dian, c == "一", at(k - 2).map({ "差早晚快慢多少好大小有".contains($0) || clauseEnds.contains($0) }) ?? true { return false }
+        var start = k - 1
+        while let d = at(start - 1), timeNumerals.contains(d) { start -= 1 }
+        return !afterYiDao(start)
+    }
+
+    /// Broader than `followsTime`, used only to hold back 就's other note: a number or a time word
+    /// in the six characters before the word, within its clause (三个人就够了, 差一点就迟到了, 看一眼就走).
+    /// An 一 followed by a verb doesn't count (一看就懂, 一到家就睡: "as soon as"); 一 counts as a
+    /// number when the next character is in `afterOne` (一点, 一会儿, 一下, 一眼).
+    package static func nearTime(_ passage: [Character], at index: Int) -> Bool {
+        guard index > 0, index <= passage.count else { return false }
+        var lo = index
+        while lo > 0, index - lo < 6, !clauseEnds.contains(passage[lo - 1]) { lo -= 1 }
+        let window = String(passage[lo..<index])
+        if timeWords.contains(where: { window.contains($0) }) { return true }
+        for i in lo..<index where timeNumerals.contains(passage[i]) {
+            if passage[i] == "一", i + 1 < passage.count, !afterOne.contains(passage[i + 1]) { continue }
+            return true
+        }
+        return false
     }
 
     /// Notes are written under the simplified form; traditional text (兩) finds them through it.

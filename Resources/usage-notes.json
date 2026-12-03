@@ -334,7 +334,7 @@
   {
     "word": "本来",
     "pinyin": "ben3 lai2",
-    "only": ["original", "at first"],
+    "only": ["original", "at first", "of course"],
     "note": "How things stood before they changed: 我本来想去, \"I was going to go\" (and then didn't). 本来就 means it was always so: 本来就是我的, \"it was mine all along\"."
   },
   {
@@ -466,7 +466,7 @@
   {
     "word": "怎么",
     "pinyin": "zen3 me5",
-    "only": ["how?", "why?"],
+    "only": ["how?", "what?", "why?"],
     "note": "How: 怎么去？ \"How do I get there?\" 这个字怎么读？ With a negative or a surprise, it turns into \"how come\": 你怎么没来？ 怎么了？ is \"what's wrong?\""
   },
   {
