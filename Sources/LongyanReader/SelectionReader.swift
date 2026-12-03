@@ -298,7 +298,7 @@ enum SelectionReader {
     // MARK: Retry
 
     /// Presses, keys and scrolls since login, from the system's own counters (no event tap).
-    private static func inputCount() -> UInt32 {
+    static func inputCount() -> UInt32 {
         [CGEventType.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]
             .reduce(0) { $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1) }
     }

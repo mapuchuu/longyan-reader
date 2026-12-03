@@ -74,10 +74,12 @@ final class SelectionChip {
         let upPoint = NSEvent.mouseLocation
         let dragged = hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) > 4
         guard dragged || clickCount >= 2 else { return }   // a plain click never selects text
-        // Give the app a moment to update its selection.
+        // Give the app a moment to update its selection. A press, key or scroll in that time,
+        // or during the read, makes it stale (Windows: `mine != generation`).
+        let inputAtUp = SelectionReader.inputCount()
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(120))
-            guard let self else { return }
+            guard let self, SelectionReader.inputCount() == inputAtUp else { return }
             // Without Accessibility every selection looks unreadable: no chip, rather than one
             // that can only fail (the menu's top line and ⌃⌥L say what's missing).
             guard AXIsProcessTrusted() else { return }
@@ -86,6 +88,7 @@ final class SelectionChip {
             let cgPoint = CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)
             let read = await SelectionReader.readRetrying(ReadQuery(trigger: .eye, point: cgPoint))
             guard !read.superseded else { return }   // a press, key or scroll came before the second pass
+            guard SelectionReader.inputCount() == inputAtUp else { return }
             if let s = read.selection {
                 guard LookupPlan.worth(s) == nil else { return }
                 // A position far from where the mouse let go isn't where the selection is.
