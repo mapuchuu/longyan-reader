@@ -16,7 +16,7 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 - Clicking a word opens the same word the phrase card lists. Before, the two could split a sentence differently.
 - Words are split right more often: 十|分钟, 这|时候, 我|等一下, 小|姑娘, and words with letters in them such as U盘 and B站.
 - Text with invisible characters, spaces between the characters (some PDFs), or pinyin written after each character or word is read as plain Chinese. Names written in pinyin, such as Lǐ Míng, stay.
-- Listen says a character the way the card reads it when it has more than one reading (得 as děi, 长 as zhǎng).
+- Listen says a word the way the card reads it when a character has more than one reading (得 as děi, 长 as zhǎng), in a sentence too.
 - The eye no longer appears for a drag that selects no text, such as files in Finder. The app no longer sends ⌘C to games, virtual machines or Screen Sharing, where it isn't copy.
 
 **Fixed**

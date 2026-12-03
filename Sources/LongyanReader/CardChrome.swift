@@ -878,7 +878,7 @@ struct CardActions: View {
                 let playing = speaker.speaking != nil && speaker.speaking == plan.text
                 FooterButton(help: playing ? "Stop" : speaker.help(for: plan), cardHovered: cardHovered,
                              tint: playing ? Color.accentColor : nil, target: "listen",
-                             action: { let now = speech(); if !now.text.isEmpty { speaker.toggle(now.text, pinyin: now.pinyin) } }) {
+                             action: { let now = speech(); if !now.text.isEmpty { speaker.toggle(now.text, pinyin: now.pinyin, pieces: now.pieces) } }) {
                     Image(systemName: "speaker.wave.2")
                         .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, isActive: playing)
                 }

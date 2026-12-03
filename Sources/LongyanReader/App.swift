@@ -919,7 +919,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.follow(prep)
         Trace.opened(state, prep)
         popup.show(PhraseView(state: state), kind: .phrase, near: anchor, copyText: { [weak state] in state?.copyText ?? "" },
-                   speech: { [weak state] in SpeechPlan(text: state?.selection.text ?? "", help: "Listen") },
+                   speech: { [weak state] in state?.speech ?? SpeechPlan(text: "", help: "") },
                    anki: { [weak state] in state?.ankiNote })
         let started = Date()
         let readyAtClick = prep.done

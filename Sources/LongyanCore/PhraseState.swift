@@ -15,6 +15,8 @@ package final class PhraseState {
     /// Each row's fixed line (`GrammarWords.entry`), worked out once: rows ask for it on every render,
     /// and for 的 and 了 it reads the dictionary and the split.
     private let grammarEntries: [Int: GrammarWord]
+    /// Words with a character of more than one everyday reading: the ones a voice can misread (`speech`).
+    private let manyReadings: Set<Int>
     /// Rows line up with the translation once it's whole: aligning on every streamed word
     /// re-read the whole translation per word and could flip a row's meaning mid-stream.
     package var translation: String? { didSet { if !streaming { alignToTranslation() } } }
@@ -111,6 +113,7 @@ package final class PhraseState {
             entries[t.id] = entry
         }
         grammarEntries = entries
+        manyReadings = Set(tokens.filter { t in t.text.contains { Reading.many(dict.senses(for: String($0))) } }.map(\.id))
     }
 
     /// Takes the senses chosen up front; the reader's own picks stay.
@@ -537,6 +540,44 @@ package let particleWords: Set<String> = ["的", "了", "和", "是", "在", "�
 package extension PhraseState {
     /// What Copy puts on the clipboard: the highlighted text.
     var copyText: String { selection.text }
+
+    /// What Listen says: the highlighted text. With it, the text in pieces (`SpeechPlan.pieces`):
+    /// each word a voice can misread carries its row's reading (他长得很高: 长得 as zhang3 de5;
+    /// the voice alone says cháng), once that reading is settled: the word has one reading, or
+    /// a fixed line, or a pick. A voice makes the same tone changes for pinyin as for characters
+    /// (你 hao3 is said like 你好), except after 一 and 不, so a word after those carries none.
+    /// None on text that isn't Mandarin: the rows' readings are guesses there.
+    var speech: SpeechPlan {
+        let passage = selection.passage, range = selection.range
+        guard selection.origin.kind.picksMeanings else { return SpeechPlan(text: selection.text, help: "Listen") }
+        var pieces: [SpeechPiece] = [], at = range.lowerBound
+        func plain(_ text: String) {
+            guard !text.isEmpty else { return }
+            if let last = pieces.last, last.pinyin == nil { pieces[pieces.count - 1] = SpeechPiece(text: last.text + text, pinyin: nil) }
+            else { pieces.append(SpeechPiece(text: text, pinyin: nil)) }
+        }
+        for t in tokens where t.range.lowerBound >= at && t.range.upperBound <= range.upperBound {
+            plain(String(passage[at..<t.range.lowerBound]))
+            at = t.range.upperBound
+            let before = t.range.lowerBound > 0 ? passage[t.range.lowerBound - 1] : " "
+            if manyReadings.contains(t.id), before != "一", before != "不", let said = spoken(t) {
+                pieces.append(SpeechPiece(text: t.text, pinyin: said))
+            } else {
+                plain(t.text)
+            }
+        }
+        plain(String(passage[at..<range.upperBound]))
+        return SpeechPlan(text: selection.text, help: "Listen", pieces: pieces.contains { $0.pinyin != nil } ? pieces : [])
+    }
+
+    /// The row's reading as a voice is given it, when the row's reading is settled.
+    private func spoken(_ token: PhraseToken) -> String? {
+        let list = senses[token.id] ?? []
+        let one = list.dropFirst().allSatisfy { Reading.same($0.pinyin, list[0].pinyin, neutralMatchesAny: false) }
+        guard !list.isEmpty, one || grammar(token) != nil || choices[token.id] != nil else { return nil }
+        let reading = pinyin(token)
+        return token.text.count == 1 ? Reading.spoken(reading) : Reading.spoken(reading, word: token.text)
+    }
 
     /// What Add to Anki adds: the phrase and its translation, once the translation is whole.
     /// The phrase and its translation; the meaning is empty while it's still coming, and

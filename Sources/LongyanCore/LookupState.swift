@@ -149,9 +149,18 @@ package struct SpeechPlan: Equatable {
     package let pinyin: String?
     /// The tooltip when `pinyin` is what is said.
     package let pinyinHelp: String?
-    package init(text: String, help: String, pinyin: String? = nil, pinyinHelp: String? = nil) {
-        self.text = text; self.help = help; self.pinyin = pinyin; self.pinyinHelp = pinyinHelp
+    /// For a phrase: `text` in pieces, each word a voice can misread with its row's reading as
+    /// numbered pinyin ("zhang3 de5"). The speaker says the pinyin only for the pieces its voice
+    /// reads another way. Empty when no word has one.
+    package let pieces: [SpeechPiece]
+    package init(text: String, help: String, pinyin: String? = nil, pinyinHelp: String? = nil, pieces: [SpeechPiece] = []) {
+        self.text = text; self.help = help; self.pinyin = pinyin; self.pinyinHelp = pinyinHelp; self.pieces = pieces
     }
+}
+
+package struct SpeechPiece: Equatable {
+    package let text: String
+    package let pinyin: String?
 }
 
 package enum Reading {

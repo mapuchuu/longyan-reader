@@ -113,6 +113,8 @@ enum EdgeHarness {
                 }
                 if state.tokens.count > ModelPolicy.current.rowLimit { out["hidden"] = "\(state.tokens.count - ModelPolicy.current.rowLimit) more words not shown" }
                 out["speech"] = selection.text
+                let pieces = state.speech.pieces.compactMap { p in p.pinyin.map { "\(p.text) \($0)" } }
+                if !pieces.isEmpty { out["speechPieces"] = pieces }
                 out["copy"] = state.copyText
                 if let a = state.ankiNote { out["anki"] = ["Chinese": a.chinese, "Pinyin": a.pinyin, "Meaning": a.meaning, "Sentence": a.sentence] } else { out["anki"] = NSNull() }
             }

@@ -45,19 +45,20 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         plan.pinyin != nil && readsPinyin != false ? plan.pinyinHelp ?? plan.help : plan.help
     }
 
-    /// Reads `text`, or stops if it's the text already being read. With `pinyin` (one numbered
-    /// syllable) the voice says that instead, if it passes the check.
-    func toggle(_ text: String, pinyin: String? = nil) {
+    /// Reads `text`, or stops if it's the text already being read. With `pinyin` (numbered
+    /// syllables) the voice says that instead; with `pieces`, see `corrected`, if it passes the check.
+    func toggle(_ text: String, pinyin: String? = nil, pieces: [SpeechPiece] = []) {
         if speaking == text { stop(); return }
         stop()
         guard let voice else { return }
         speaking = text
-        assert(pinyin == nil || Reading.spoken(pinyin!) == pinyin, "Listen given pinyin a voice can't read: \(pinyin!)")
         Task {
             // Only a real verdict is kept: after a timeout this press reads in context and the next one checks again.
-            if pinyin != nil, readsPinyin == nil { readsPinyin = await Self.readsPinyin(voice) }
+            if pinyin != nil || !pieces.isEmpty, readsPinyin == nil { readsPinyin = await Self.readsPinyin(voice) }
+            var said = readsPinyin == true ? pinyin ?? text : text
+            if readsPinyin == true, pinyin == nil, !pieces.isEmpty { said = await Self.corrected(pieces, voice) }
             guard speaking == text else { return }   // stopped, or another word, while checking
-            let utterance = AVSpeechUtterance(string: readsPinyin == true ? pinyin ?? text : text)
+            let utterance = AVSpeechUtterance(string: said)
             utterance.voice = voice
             utterance.volume = volume
             // A touch slower than conversation: these are words someone is learning.
@@ -96,6 +97,29 @@ final class Speaker: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             guard b > 0, abs(a - b) <= b / 50 else { return false }
         }
         return true
+    }
+
+    /// A phrase as the voice should be given it: each piece's pinyin in place of its characters
+    /// where the voice reads the characters another way here, found by rendering the phrase to
+    /// memory with and without it (never played; about 10 ms a rendering, 60 for a long
+    /// sentence) and comparing lengths: the same reading gives the same length to the sample.
+    /// Words not reached in 0.4 s stay as written.
+    private static func corrected(_ pieces: [SpeechPiece], _ voice: AVSpeechSynthesisVoice) async -> String {
+        let checker = AVSpeechSynthesizer()
+        let plain = pieces.map(\.text).joined()
+        let base = await samples(plain, voice, checker)
+        guard base > 0 else { return plain }
+        var use: Set<Int> = []
+        let started = Date()
+        func text(_ chosen: Set<Int>) -> String {
+            pieces.enumerated().map { i, p in chosen.contains(i) ? " \(p.pinyin ?? p.text) " : p.text }.joined().trimmingCharacters(in: .whitespaces)
+        }
+        for (i, p) in pieces.enumerated() where p.pinyin != nil {
+            guard Date().timeIntervalSince(started) < 0.4 else { break }
+            let n = await samples(text([i]), voice, checker)
+            if n > 0, n != base { use.insert(i) }
+        }
+        return use.isEmpty ? plain : text(use)
     }
 
     private static func samples(_ text: String, _ voice: AVSpeechSynthesisVoice, _ synth: AVSpeechSynthesizer) async -> Int {
