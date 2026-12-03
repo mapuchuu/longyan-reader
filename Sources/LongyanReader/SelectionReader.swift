@@ -645,8 +645,17 @@ enum SelectionReader {
             note("web: no text-marker selection")
             return .next(.noSelection)
         }
-        if !ax.chromium, let whole = endAtLineWrap(e, range as! AXTextMarkerRange) { range = whole }
-        guard var selected: String = parameterized(e, "AXStringForTextMarkerRange", range), !selected.isEmpty else {
+        var selected: String = parameterized(e, "AXStringForTextMarkerRange", range) ?? ""
+        // Only a selection is repaired, never a caret (its two ends are one marker): a caret at
+        // the end of a wrapped line stays empty. One character ending there reads as empty too.
+        let markers = range as! AXTextMarkerRange
+        if !ax.chromium, !CFEqual(AXTextMarkerRangeCopyStartMarker(markers), AXTextMarkerRangeCopyEndMarker(markers)),
+           let whole = endAtLineWrap(e, markers),
+           let longer: String = parameterized(e, "AXStringForTextMarkerRange", whole), longer.count > selected.count {
+            range = whole
+            selected = longer
+        }
+        guard !selected.isEmpty else {
             note("web: empty selection")
             return .next(.emptySelection)   // also when the marker range's text can't be read
         }
@@ -697,23 +706,29 @@ enum SelectionReader {
     }
 
     /// WebKit gives a selection that ends where a line wraps one character short (公元 at the
-    /// end of a line reads as 公), however it was made: its end marker sits at the end of the
-    /// upper line, and WebKit counts that from the character before. Such an end is not the
-    /// marker WebKit makes for its own index, and that index is one before the end of its line;
-    /// then the whole selection ends at the next marker. Two calls a read, four more to repair.
+    /// end of a line reads as 公), however it was made, on a page, in a text area or in an
+    /// editable element: its end marker sits at the end of the upper line, and WebKit counts
+    /// that from the character before. Stepping back a character and forward again gives
+    /// WebKit's own marker for where it counts the end; at such an end that marker differs from
+    /// the selection's, and only one character is left on its line. Then the whole selection
+    /// ends at the next marker. Asks no index: a text area's markers have none on the page.
+    /// Two calls a read, four more to repair.
     static func endAtLineWrap(_ page: AXUIElement, _ range: AXTextMarkerRange) -> CFTypeRef? {
         let end = AXTextMarkerRangeCopyEndMarker(range)
-        guard let index: Int = parameterized(page, "AXIndexForTextMarker", end),
-              let own: CFTypeRef = parameterized(page, "AXTextMarkerForIndex", NSNumber(value: index)),
-              CFGetTypeID(own) == AXTextMarkerGetTypeID(), !CFEqual(own, end),
-              let line: CFTypeRef = parameterized(page, "AXLineTextMarkerRangeForTextMarker", own),
+        func marker(_ name: String, _ from: CFTypeRef) -> AXTextMarker? {
+            guard let m: CFTypeRef = parameterized(page, name, from), CFGetTypeID(m) == AXTextMarkerGetTypeID() else { return nil }
+            return (m as! AXTextMarker)
+        }
+        guard let before = marker("AXPreviousTextMarkerForTextMarker", end),
+              let counted = marker("AXNextTextMarkerForTextMarker", before), !CFEqual(counted, end),
+              let line: CFTypeRef = parameterized(page, "AXLineTextMarkerRangeForTextMarker", counted),
               CFGetTypeID(line) == AXTextMarkerRangeGetTypeID(),
-              let lineEnd: Int = parameterized(page, "AXIndexForTextMarker", AXTextMarkerRangeCopyEndMarker(line as! AXTextMarkerRange)),
-              lineEnd == index + 1,
-              let next: CFTypeRef = parameterized(page, "AXNextTextMarkerForTextMarker", end),
-              CFGetTypeID(next) == AXTextMarkerGetTypeID() else { return nil }
+              let rest: String = parameterized(page, "AXStringForTextMarkerRange",
+                                               AXTextMarkerRangeCreate(kCFAllocatorDefault, counted, AXTextMarkerRangeCopyEndMarker(line as! AXTextMarkerRange))),
+              rest.count == 1, !rest.contains(where: \.isNewline),
+              let next = marker("AXNextTextMarkerForTextMarker", end) else { return nil }
         note("web: end at a line wrap, one more character")
-        return AXTextMarkerRangeCreate(kCFAllocatorDefault, AXTextMarkerRangeCopyStartMarker(range), next as! AXTextMarker)
+        return AXTextMarkerRangeCreate(kCFAllocatorDefault, AXTextMarkerRangeCopyStartMarker(range), next)
     }
 
     /// WebKit's text for a selection that starts a list item begins with the item's marker
@@ -721,9 +736,10 @@ enum SelectionReader {
     /// count. How many leading characters to drop: the difference, when they look like a
     /// marker; else none. One call a read.
     static func listMarker(_ page: AXUIElement, _ range: CFTypeRef, _ selected: String) -> Int {
-        guard let length: Int = parameterized(page, "AXLengthForTextMarkerRange", range), length > 0, length < selected.count else { return 0 }
-        let extra = selected.count - length
-        guard isListMarker(selected.prefix(extra)) else { return 0 }
+        // WebKit's length is in UTF-16 units; a marker is all single-unit characters.
+        guard let length: Int = parameterized(page, "AXLengthForTextMarkerRange", range), length > 0, length < selected.utf16.count else { return 0 }
+        let extra = selected.utf16.count - length
+        guard extra < selected.count, isListMarker(selected.prefix(extra)), selected.prefix(extra).utf16.count == extra else { return 0 }
         note("web: list marker dropped")
         return extra
     }

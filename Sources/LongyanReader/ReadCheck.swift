@@ -217,6 +217,8 @@ enum ReadCheck {
             // WebKit counts a selection that ends where a line wraps one character short.
             ("web: the last word of a line", "var s=getSelection();var t=document.getElementById('e').firstChild;s.collapse(t,0);s.modify('extend','forward','lineboundary');"
                 + "var k=s.focusOffset;s.removeAllRanges();var r=document.createRange();r.setStart(t,k-2);r.setEnd(t,k);s.addRange(r)"),
+            // The same line's end with nothing selected: a caret there stays nothing.
+            ("web: the caret at the end of a line", "var s=getSelection();var t=document.getElementById('e').firstChild;s.collapse(t,0);s.modify('move','forward','lineboundary')"),
         ]
         if let area = await find("AXWebArea") {
             for (label, script) in cases {
