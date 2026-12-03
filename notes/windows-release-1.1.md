@@ -18,6 +18,7 @@ Longyan Reader 1.1 for Windows splits words better, does less work for long sele
 
 - A reading model that stops answering no longer leaves a card waiting: after two minutes with no answer the card stops asking and says the model didn't answer.
 - Cards no longer show an error's raw text.
+- A long "Part of" line no longer runs into its arrow, and its "…" shows on a dark card.
 - 的 and 了 inside a word are read as that word reads them: 了解 (liǎo), 目的 (dì), 的确 (dí). Before, the card showed de or le.
 - 得 is no longer read as the particle de where it can't be one, on word cards and phrase cards: 我还得等, 我得走了, 老师得去开会 (děi).
 - 明天见, 再见 and similar words have their "see you" meaning back.
