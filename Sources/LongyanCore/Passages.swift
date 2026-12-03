@@ -54,6 +54,51 @@ package enum Passages {
         return nil
     }
 
+    /// How many times `needle` is in `hay`, ignoring whitespace on both sides (as `find`).
+    package static func copies(_ needle: String, in hay: [Character]) -> Int {
+        let n = Array(needle.filter { !$0.isWhitespace })
+        let h = hay.filter { !$0.isWhitespace }
+        guard !n.isEmpty, h.count >= n.count else { return 0 }
+        var count = 0
+        for i in 0...(h.count - n.count) where h[i] == n[0] && Array(h[i..<(i + n.count)]) == n { count += 1 }
+        return count
+    }
+
+    /// The copy of a selection that sits at `range` in `source` (another text that holds it,
+    /// such as the paragraph under the mouse), found in one of `hays` (the pages it may be on):
+    /// the stretch of `source` around it is widened, a few characters each side at a time,
+    /// until the hays together have it exactly once (whitespace ignored, as `find`). Returns
+    /// which hay and the selection's range in it; nil when even all of `source` is there more
+    /// than once, or not at all (the texts differ around it).
+    package static func locate(_ range: Range<Int>, of source: [Character], in hays: [[Character]]) -> (hay: Int, range: Range<Int>)? {
+        guard !range.isEmpty, range.lowerBound >= 0, range.upperBound <= source.count else { return nil }
+        // Each hay's non-whitespace characters, and where they are in it.
+        let kept: [[Int]] = hays.map { hay in hay.indices.filter { !hay[$0].isWhitespace } }
+        let squashed: [[Character]] = zip(hays, kept).map { hay, k in k.map { hay[$0] } }
+        let selected = source[range].filter { !$0.isWhitespace }.count
+        guard selected > 0 else { return nil }
+        var widen = 0
+        while true {
+            let lo = max(0, range.lowerBound - widen), hi = min(source.count, range.upperBound + widen)
+            let n = Array(source[lo..<hi].filter { !$0.isWhitespace })
+            let before = source[lo..<range.lowerBound].filter { !$0.isWhitespace }.count
+            var at: [(hay: Int, start: Int)] = []
+            search: for (k, h) in squashed.enumerated() where h.count >= n.count {
+                for i in 0...(h.count - n.count) where h[i] == n[0] && h[i..<(i + n.count)].elementsEqual(n) {
+                    at.append((k, i))
+                    if at.count > 1 { break search }
+                }
+            }
+            if at.isEmpty { return nil }
+            if at.count == 1 {
+                let k = at[0].hay, s = at[0].start + before
+                return (k, kept[k][s]..<(kept[k][s + selected - 1] + 1))
+            }
+            if lo == 0, hi == source.count { return nil }
+            widen += 4
+        }
+    }
+
     // MARK: The block that holds the sentence
 
     /// How far a reader climbs from a text node looking for its block, and how much of a

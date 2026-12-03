@@ -90,6 +90,11 @@ enum ReadCheck {
         let pdfEnglish = FakeHost(frame: NSRect(x: 150, y: 432, width: 40, height: 6))
         pdfEnglish.top = Fake.pdfView(in: window, selected: "Reader", identifier: "pdf-en")
         content.addSubview(pdfEnglish)
+        // 海禁 is twice in the file; the selection is the second, in the paragraph that says so.
+        let pdfTwice = FakeHost(frame: NSRect(x: 300, y: 432, width: 40, height: 6))
+        pdfTwice.top = Fake.pdfView(in: window, selected: "海禁", identifier: "pdf-twice",
+                                    paragraphs: [("5. 明朝实行海禁，闭关锁国。", nil), ("明朝实行海禁，闭关锁国，导致中国错过了工业革命。", NSRange(location: 4, length: 2))])
+        content.addSubview(pdfTwice)
         let pdfNothing = FakeHost(frame: NSRect(x: 250, y: 432, width: 40, height: 6))
         pdfNothing.top = Fake.pdfView(in: window, selected: nil, identifier: "pdf-none")
         content.addSubview(pdfNothing)
@@ -269,6 +274,9 @@ enum ReadCheck {
             await read("stand-in: Preview's PDF view (the range and the selected text; the pages say which holds it)", from: e, appID: "com.apple.Preview")
             await read("stand-in: the same element in an app that isn't Preview", from: e)
         } else { out.append("== stand-in: no PDF view") }
+        if let e = await find(kAXGroupRole, identifier: "pdf-twice") {
+            await read("stand-in: Preview's PDF view, a word twice in view: the copy its paragraph says", from: e, appID: "com.apple.Preview")
+        } else { out.append("== stand-in: no PDF view with paragraphs") }
         if let e = await find(kAXGroupRole, identifier: "pdf-en") {
             await read("stand-in: Preview's PDF view, an English word selected: the file isn't opened", from: e, appID: "com.apple.Preview")
         } else { out.append("== stand-in: no English PDF view") }
@@ -604,11 +612,20 @@ private final class Fake: NSObject {
     /// window (whose document is the file), and its pages, each saying what is selected on it
     /// and which page it is.
     /// With `selected` nil, nothing is selected and the view says nothing about a selection
-    /// at all (as Preview does), its pages nothing either.
-    static func pdfView(in window: NSWindow, selected: String?, identifier: String) -> Fake {
+    /// at all (as Preview does), its pages nothing either. `paragraphs` are the page's text
+    /// elements, each with its text and, for the one that holds the selection, where it is
+    /// (the others say not found, as Preview's do).
+    static func pdfView(in window: NSWindow, selected: String?, identifier: String,
+                        paragraphs: [(text: String, range: NSRange?)] = []) -> Fake {
         let view = Fake(role: kAXGroupRole)
         let page = Fake(role: kAXGroupRole, parent: view, values: ["AXPageIndex": { 0 }])
         view.children = [page]
+        page.children = paragraphs.map { p in
+            Fake(role: kAXStaticTextRole, parent: page, values: [
+                kAXValueAttribute: { p.text }, kAXSelectedTextAttribute: { selected },
+                kAXSelectedTextRangeAttribute: { NSValue(range: p.range ?? NSRange(location: NSNotFound, length: 0)) },
+            ])
+        }
         view.values = [
             "AXIdentifier": { identifier },
             kAXWindowAttribute: { [weak window] in window }, kAXVisibleChildrenAttribute: { [weak view] in view?.children },
