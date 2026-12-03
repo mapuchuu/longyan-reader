@@ -207,8 +207,9 @@ package enum TextNormalizer {
     // MARK: Invisible characters
 
     /// Characters that draw nothing and split a word for everything that reads the text: the
-    /// zero-width space and non-joiner, the word joiner, the byte-order mark, the soft hyphen.
-    private static let invisible: Set<UInt32> = [0x200B, 0x200C, 0x2060, 0xFEFF, 0x00AD]
+    /// zero-width space and non-joiner, the word joiner, the byte-order mark, the soft hyphen,
+    /// and the object replacement character Chromium puts where an inline element (an icon) was.
+    private static let invisible: Set<UInt32> = [0x200B, 0x200C, 0x2060, 0xFEFF, 0x00AD, 0xFFFC]
     private static let joiner: UInt32 = 0x200D
 
     /// They go wherever they stand alone. A zero-width joiner or non-joiner belongs to the

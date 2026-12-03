@@ -641,14 +641,28 @@ enum SelectionReader {
             if markerRange == nil { element = attribute(e, kAXParentAttribute) }
             depth += 1
         }
-        guard let e = element, let range = markerRange, CFGetTypeID(range) == AXTextMarkerRangeGetTypeID() else {
+        guard let e = element, var range = markerRange, CFGetTypeID(range) == AXTextMarkerRangeGetTypeID() else {
             note("web: no text-marker selection")
             return .next(.noSelection)
         }
-        guard let selected: String = parameterized(e, "AXStringForTextMarkerRange", range), !selected.isEmpty else {
+        var selected: String = parameterized(e, "AXStringForTextMarkerRange", range) ?? ""
+        // Only a selection is repaired, never a caret (its two ends are one marker): a caret at
+        // the end of a wrapped line stays empty. One character ending there reads as empty too.
+        let markers = range as! AXTextMarkerRange
+        if !ax.chromium, !CFEqual(AXTextMarkerRangeCopyStartMarker(markers), AXTextMarkerRangeCopyEndMarker(markers)),
+           let whole = endAtLineWrap(e, markers),
+           let longer: String = parameterized(e, "AXStringForTextMarkerRange", whole), longer.count > selected.count {
+            range = whole
+            selected = longer
+        }
+        guard !selected.isEmpty else {
             note("web: empty selection")
             return .next(.emptySelection)   // also when the marker range's text can't be read
         }
+        // The list marker WebKit put in front, if any: its length is added to the text before
+        // the selection, which has none of it, so the copy is found where it is.
+        let marker = ax.chromium ? 0 : listMarker(e, range, selected)
+        selected.removeFirst(marker)
 
         // Context: the paragraph (else the line) containing the selection's start.
         var passageText = selected
@@ -663,7 +677,7 @@ enum SelectionReader {
             let paragraphStart = AXTextMarkerRangeCopyStartMarker(around as! AXTextMarkerRange)
             let before = AXTextMarkerRangeCreate(kCFAllocatorDefault, paragraphStart, start)
             let prefix: String? = parameterized(e, "AXStringForTextMarkerRange", before)
-            if let found = Passages.placed(selected, in: Array(text), before: prefix?.count) {
+            if let found = Passages.placed(selected, in: Array(text), before: prefix.map { $0.count + marker }) {
                 passageText = text
                 lo = found
                 context = .block
@@ -689,6 +703,56 @@ enum SelectionReader {
         note("web: \(selected.count) chars selected, context \(passage.count)")
         return .found(Selection(passage: passage, range: lo..<(lo + selected.count), bounds: bounds,
                                 origin: ReadOrigin(source: source, context: context, app: ax.app?.localizedName)))
+    }
+
+    /// WebKit gives a selection that ends where a line wraps one character short (公元 at the
+    /// end of a line reads as 公), however it was made, on a page, in a text area or in an
+    /// editable element: its end marker sits at the end of the upper line, and WebKit counts
+    /// that from the character before. Stepping back a character and forward again gives
+    /// WebKit's own marker for where it counts the end; at such an end that marker differs from
+    /// the selection's, and only one character is left on its line. Then the whole selection
+    /// ends at the next marker. Asks no index: a text area's markers have none on the page.
+    /// Two calls a read, four more to repair.
+    static func endAtLineWrap(_ page: AXUIElement, _ range: AXTextMarkerRange) -> CFTypeRef? {
+        let end = AXTextMarkerRangeCopyEndMarker(range)
+        func marker(_ name: String, _ from: CFTypeRef) -> AXTextMarker? {
+            guard let m: CFTypeRef = parameterized(page, name, from), CFGetTypeID(m) == AXTextMarkerGetTypeID() else { return nil }
+            return (m as! AXTextMarker)
+        }
+        guard let before = marker("AXPreviousTextMarkerForTextMarker", end),
+              let counted = marker("AXNextTextMarkerForTextMarker", before), !CFEqual(counted, end),
+              let line: CFTypeRef = parameterized(page, "AXLineTextMarkerRangeForTextMarker", counted),
+              CFGetTypeID(line) == AXTextMarkerRangeGetTypeID(),
+              let rest: String = parameterized(page, "AXStringForTextMarkerRange",
+                                               AXTextMarkerRangeCreate(kCFAllocatorDefault, counted, AXTextMarkerRangeCopyEndMarker(line as! AXTextMarkerRange))),
+              rest.count == 1, !rest.contains(where: \.isNewline),
+              let next = marker("AXNextTextMarkerForTextMarker", end) else { return nil }
+        note("web: end at a line wrap, one more character")
+        return AXTextMarkerRangeCreate(kCFAllocatorDefault, AXTextMarkerRangeCopyStartMarker(range), next)
+    }
+
+    /// WebKit's text for a selection that starts a list item begins with the item's marker
+    /// ("• ", "1. "), which the page does not hold as text and WebKit's own length does not
+    /// count. How many leading characters to drop: the difference, when they look like a
+    /// marker; else none. One call a read.
+    static func listMarker(_ page: AXUIElement, _ range: CFTypeRef, _ selected: String) -> Int {
+        // WebKit's length is in UTF-16 units; a marker is all single-unit characters.
+        guard let length: Int = parameterized(page, "AXLengthForTextMarkerRange", range), length > 0, length < selected.utf16.count else { return 0 }
+        let extra = selected.utf16.count - length
+        guard extra < selected.count, isListMarker(selected.prefix(extra)), selected.prefix(extra).utf16.count == extra else { return 0 }
+        note("web: list marker dropped")
+        return extra
+    }
+
+    /// "• ", "◦ ", "1. ", "a. ", "一、", "(3) ": a bullet, or a short number or letter with its
+    /// stop, ending in a space or the stop.
+    static func isListMarker(_ s: Substring) -> Bool {
+        let body = s.trimmingCharacters(in: .whitespaces)
+        guard let last = body.last, body.count <= 8, s.last.map({ $0.isWhitespace || "、.)）".contains($0) }) == true else { return false }
+        if body.count == 1 { return "•◦▪▫■□●○‣⁃∙·-–—*◆◇➢➤✓✔".contains(last) }
+        guard ".、)）:".contains(last) else { return false }
+        let numeral = body.dropLast().drop { $0 == "(" || $0 == "（" }
+        return !numeral.isEmpty && numeral.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || "一二三四五六七八九十百千零〇".contains($0) }
     }
 
     /// The Chromium climb (report 07 §2.1). Chromium's "paragraph" at a marker never leaves
