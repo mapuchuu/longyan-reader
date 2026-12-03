@@ -242,8 +242,7 @@ package enum SenseChooser {
                                alone: Bool = false, tokens: [PhraseToken]? = nil) -> Settled {
         guard let first = senses.first else { return .noSenses }
         if let grammar = GrammarWords.entry(word, in: passage, at: range.lowerBound) { return .grammar(grammar) }
-        // One meaning the model would be offered (洨, 明天见: the rest are rare): nothing to ask.
-        if senses.forModel.count == 1 { return .only(SenseChoice(senseNumber: 1, meaningHere: headlineGloss(first))) }
+        if senses.count == 1 { return .only(SenseChoice(senseNumber: 1, meaningHere: headlineGloss(first))) }
         // With no sentence a pick would be a guess shown as an answer; a cue has nothing to read either.
         if alone { return .alone }
         // 的 / 了 inside a word that reads them otherwise (目的 dì, 打的 dī): that reading's meaning
