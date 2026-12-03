@@ -13,7 +13,7 @@ package struct UsageNote: Codable {
     /// 会's "can / will" note never shows on "meeting".
     package let only: [String]?
     /// "count": a note about counting (张's "Counts flat things"), shown only where the word counts
-    /// something: right after a number or 这/那/哪/每/某/上/下 (一张纸, 这张, 下次), not in 张伟 or 张开.
+    /// something (`UsageNotes.counts`): 一张纸, 这张, 下次, 100 个, 一条条, 一小张; not 张伟 or 张开.
     package let after: String?
 
     /// Whether the note is about this sense.
@@ -40,8 +40,9 @@ package enum UsageNotes {
     /// A sense note always wins: none shows beside one. While pending, a note shows only when it
     /// can't turn out wrong: the word has the note's reading alone, the note isn't limited to
     /// some senses, the word has no other note, and no candidate has a sense note that the pick
-    /// could bring in. `passage` and `index` (where the word starts) are the sentence, for notes
-    /// shown only after a number; with no passage those notes show as before.
+    /// could bring in. `passage` and `index` (where the word starts) are the sentence, for the notes
+    /// shown only where the word counts; with no passage, or nothing before the word in it (the
+    /// selection came with no text around it), those notes don't show.
     package static func note(_ word: String, sense: Sense?, senses: [Sense], in passage: [Character]? = nil, at index: Int = 0) -> StoredNote? {
         guard let entries = byWord[word] ?? byWord[headword(word)] else { return nil }
         let entry: UsageNote
@@ -54,15 +55,25 @@ package enum UsageNotes {
                   !senses.contains(where: { NotesStore.note(word, $0) != nil }) else { return nil }
             entry = only
         }
-        if entry.after == "count", let passage, !counts(passage, before: index) { return nil }
+        if entry.after == "count", !(passage.map { counts($0, word: word, at: index) } ?? false) { return nil }
         return StoredNote(word: entry.word, pinyin: entry.pinyin, gloss: sense?.gloss ?? "", tag: StoredNote.usageTag, note: entry.note)
     }
 
-    /// What makes a counting word count: a number or a demonstrative right before it.
-    static let countingContext = Set("0123456789０１２３４５６７８９〇零一二两兩三四五六七八九十百千万萬亿億几幾半多这這那哪每某上下")
+    /// Numbers, and words that end a number or an amount (十来, 十余, 无数, 整).
+    static let numbers = Set("0123456789０１２３４５６７８９〇零一二两兩三四五六七八九十百千万萬亿億几幾半多整来來余餘数數")
+    /// Words that point at what is counted: 这张, 哪件, 每次, 上次, 下次.
+    static let pointers = Set("这這那哪每某上下")
 
-    static func counts(_ passage: [Character], before index: Int) -> Bool {
-        passage.indices.contains(index - 1) && countingContext.contains(passage[index - 1])
+    /// Whether `word` at `index` counts something: right after a number or a pointer (三个, 这张,
+    /// 十来个, 无数次, 第三次), after 多少/这么/那么/若干, after a number and a space (100 个), after a
+    /// number and 小 or 大 (一小张, 一大本), or after itself in a repeat (一条条, 一次次).
+    package static func counts(_ passage: [Character], word: String, at index: Int) -> Bool {
+        func at(_ k: Int) -> Character? { passage.indices.contains(k) ? passage[k] : nil }
+        guard let before = at(index - 1) else { return false }
+        if numbers.contains(before) || pointers.contains(before) { return true }
+        if let two = at(index - 2), ["多少", "这么", "那么", "若干", "這麼", "那麼"].contains(String([two, before])) { return true }
+        if before == " " || "小大".contains(before), let two = at(index - 2), numbers.contains(two) { return true }
+        return word.count == 1 && String(before) == word && at(index - 2).map { numbers.contains($0) || pointers.contains($0) } == true
     }
 
     /// Notes are written under the simplified form; traditional text (兩) finds them through it.
