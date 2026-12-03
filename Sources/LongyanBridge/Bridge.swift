@@ -616,7 +616,7 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
         let pending = state.pending(token)
         var row: [String: Any] = [
             "token": token.id, "text": token.text,
-            "pinyin": syllables(senses[safe: shownSense ?? 0]?.pinyin ?? ""),
+            "pinyin": syllables(state.pinyin(token)),
             "gloss": state.gloss(token), "pending": pending, "guess": state.isGuess(token),
             "dim": particleWords.contains(token.text),
             "opens": state.canOpen(token), "open": state.expanded == token.id,

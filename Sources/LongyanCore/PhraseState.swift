@@ -377,6 +377,13 @@ package final class PhraseState {
         return (senses[token.id] ?? []).isEmpty ? nil : everyday[token.id] ?? 0
     }
 
+    /// The reading the row shows: its fixed line's (a surname's 单 is Shàn, a reading no sense
+    /// has), else the shown sense's.
+    package func pinyin(_ token: PhraseToken) -> String {
+        if let grammar = grammar(token) { return grammar.reading }
+        return (senses[token.id] ?? [])[safe: shownSense(token) ?? 0]?.pinyin ?? ""
+    }
+
     /// The model's wording for this word in this passage, when it adds something to the gloss.
     package func meaningHere(_ token: PhraseToken) -> String? {
         guard let c = choices[token.id], !userPicked.contains(token.id), !c.viaTranslation else { return nil }
@@ -396,6 +403,7 @@ package final class PhraseState {
     /// the reader's) or the word's only meaning. A guess in dictionary order, the translation's
     /// sense, a fixed line (的) or a row the model is re-asked about counts as nothing chosen.
     package func note(_ token: PhraseToken) -> StoredNote? {
+        if grammar(token)?.isName == true { return nil }   // a surname: the ordinary use's note would mislead
         let list = senses[token.id] ?? []
         let sense = shownSense(token).flatMap { list[safe: $0] }
         if let n = NotesStore.note(token.text, sense) { return n }

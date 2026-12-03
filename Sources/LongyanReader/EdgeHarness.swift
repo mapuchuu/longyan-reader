@@ -100,7 +100,7 @@ enum EdgeHarness {
                 out["nTokens"] = state.tokens.count
                 out["rows"] = state.tokens.prefix(ModelPolicy.current.rowLimit).map { t -> String in
                     let senses = state.senses[t.id] ?? []
-                    let py = Pinyin.marked(senses[safe: state.shownSense(t) ?? 0]?.pinyin ?? "")
+                    let py = Pinyin.marked(state.pinyin(t))
                     var flags = ""
                     if state.isGuess(t) { flags += " GUESS" }
                     if senses.isEmpty { flags += " NOENTRY" }

@@ -77,7 +77,7 @@ struct PhraseView: View {
 
     private func row(_ token: PhraseToken, number: Int) -> some View {
         let senses = state.senses[token.id] ?? []
-        let syllables = Pinyin.syllables(senses[safe: state.shownSense(token) ?? 0]?.pinyin ?? "")
+        let syllables = Pinyin.syllables(state.pinyin(token))
         let isOpen = state.expanded == token.id
         let dim = particleWords.contains(token.text)
         let pending = state.pending(token)

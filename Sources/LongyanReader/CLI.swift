@@ -1147,7 +1147,7 @@ enum CLI {
                 let preview = senses.preview(chosen: shown)
                 let collapsed = senses.indices.filter { (listed?.contains(senses[$0]) ?? preview.contains($0)) || (listed != nil && state.grammar(t) == nil && $0 == shown) }
                 return ["text": t.text, "start": t.range.lowerBound,
-                        "syl": syl(senses[safe: shown ?? 0]?.pinyin ?? ""),
+                        "syl": syl(state.pinyin(t)),
                         "gloss": state.gloss(t), "dim": particleWords.contains(t.text), "guess": state.isGuess(t),
                         "failure": state.failures[t.id] ?? NSNull(),
                         "viaTranslation": state.choices[t.id]?.viaTranslation ?? false,

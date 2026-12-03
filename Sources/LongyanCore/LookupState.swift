@@ -111,6 +111,8 @@ package extension LookupState {
     /// The note the card shows: the chosen sense's note, else a usage note (none while nothing is chosen
     /// unless it can't turn out wrong).
     var shownNote: StoredNote? {
+        // A surname: a note on the character's ordinary use would teach the wrong thing.
+        if grammar?.isName == true, !userPicked { return nil }
         let note = CardNote.note(context.word, sense: chosenIndex.flatMap { senses[safe: $0] }, senses: senses)
         // Japanese or Cantonese text: the Mandarin usage of the same characters would mislead.
         if note?.tag == StoredNote.usageTag, !textKind.picksMeanings { return nil }
@@ -165,6 +167,8 @@ package extension LookupState {
         var readings: [String] = []
         for s in common where !readings.contains(where: { Reading.same($0, s.pinyin) }) { readings.append(s.pinyin) }
         let here = headerPinyin
+        // A surname read unlike any sense (单 Shàn) counts as another reading.
+        if grammar?.isName == true, !here.isEmpty, !readings.contains(where: { Reading.same($0, here) }) { readings.append(here) }
         if readings.count <= 1 || here.isEmpty || Reading.same(here, common.first?.pinyin ?? here) {
             return SpeechPlan(text: word, help: "Listen to “\(word)”")
         }

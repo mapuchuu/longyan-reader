@@ -1,14 +1,19 @@
 import Foundation
 
 /// Words that are grammar rather than vocabulary, too common and too hard to label for picking
-/// a dictionary sense to help. They get one fixed line, with no model call.
+/// a dictionary sense to help. They get one fixed line, with no model call. So does a surname
+/// where the sentence shows it is one (`Names`).
 package struct GrammarWord {
     package let reading: String     // the dictionary's pinyin: "de5"
     package let summary: String
+    /// A surname here (`Names`): the card shows no note, and lists a few ordinary meanings.
+    package var isName = false
 
-    /// The senses worth listing: this reading's, without pronunciation notes.
+    /// The senses worth listing: this reading's, without pronunciation notes. A surname's
+    /// reading has no senses (the dictionary's are left out), so its list is the usual preview.
     package func listed(_ senses: [Sense]) -> [Sense] {
-        senses.filter { $0.pinyin == reading && !$0.gloss.hasPrefix("also pr.") }
+        if isName { return senses.preview(chosen: nil, limit: 3).map { senses[$0] } }
+        return senses.filter { $0.pinyin == reading && !$0.gloss.hasPrefix("also pr.") }
     }
 }
 
@@ -30,7 +35,7 @@ package enum GrammarWords {
             // as subject, 小王得了奖, still reads liǎo.)
             let subject = passage.indices.contains(index - 2) ? passage[index - 2] : nil
             return subject.map { isCJK($0) && !"我你他她它们們".contains($0) } ?? false ? liao : le
-        default: return nil
+        default: return Names.surname(word, in: passage, at: index)
         }
     }
 }
