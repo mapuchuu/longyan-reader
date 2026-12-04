@@ -114,6 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Accessibility calls wait up to about 6 s by default for an app that doesn't answer, and
         // they run on the main thread: the default for every element, not just each app's own.
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.5)
+        UserDefaults.standard.removeObject(forKey: SelectionChip.copyAppsKey)   // a list an earlier 1.2 build kept; no longer used
         // Saved card widths now mean a zoom level; sizes saved by the box-resizing
         // version would open cards shrunk, so start those fresh once.
         let defaults = UserDefaults.standard
@@ -674,7 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func selectHistory(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let keep = Log.Keep(rawValue: raw) else { return }
         Log.keep = keep
-        if keep == .off { chip.forgetCopyApps() }   // off means nothing kept, the list of apps that need copying too
+        if keep == .off { chip.forgetCopyApps() }   // off means nothing kept (a list an earlier build saved too)
         HistoryWindow.shared.reloadIfOpen()
     }
     @objc private func showHistory() {
@@ -685,8 +686,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func clearHistory() {
         let alert = NSAlert()
         alert.messageText = "Clear lookup history?"
-        alert.informativeText = "The history file moves to the Trash, where you can still restore it. The count of lookups is deleted."
-        alert.addButton(withTitle: "Move to Trash")
+        let hasHistory = FileManager.default.fileExists(atPath: Log.file.path)
+        alert.informativeText = hasHistory ? "The history file moves to the Trash, where you can still restore it. The count of lookups is deleted."
+            : "There is no history file. The count of lookups is deleted."
+        alert.addButton(withTitle: hasHistory ? "Move to Trash" : "Clear")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate()
         guard alert.runModal() == .alertFirstButtonReturn else { return }

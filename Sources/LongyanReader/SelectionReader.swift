@@ -366,10 +366,9 @@ enum SelectionReader {
     // MARK: The eye over a selection no source could read
 
     /// Whether the eye is worth showing for a read that found no text and no "nothing
-    /// selected": `EyePolicy.offer` decides, from the focused element's role and the roles at
-    /// `point` (where the mouse let go, CG space). Never where a click on it could only be
-    /// refused (`copyAllowed`). The roles at the point are asked only when the focus hasn't
-    /// settled it, and not of an app that didn't answer the read.
+    /// selected": `EyePolicy.offer` decides, from the focused element's role alone. Never
+    /// where a click on it could only be refused (`copyAllowed`). `point` and
+    /// `gaveChineseByCopy` are no longer read.
     static func offersEye(_ read: ReadReport, at point: CGPoint?, in app: NSRunningApplication?, gaveChineseByCopy: Bool) -> Bool {
         guard !EyePolicy.ruledOut(byFocus: read.focusedRole), copyAllowed(in: app) else { return false }
         // The roles at the point are no longer asked: the focus alone decides (`EyePolicy.offer`).

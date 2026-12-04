@@ -2,7 +2,7 @@ import Foundation
 
 /// What to do about a selection no reader could read: whether to offer the eye for it, and
 /// whether the copy fallback may send ⌘C. Decided here from what the platform's reader found
-/// (the focused element's role, the roles at the point, the app), so it is one rule with a test
+/// (the focused element's role, the app; the roles at the point only in the check's records), so it is one rule with a test
 /// on recorded roles (EyePolicyCheck.swift, at the top of the read check).
 ///
 /// The roles are the Mac's Accessibility names. The Windows app still has its own list

@@ -62,7 +62,7 @@ package enum EyePolicyCheck {
         eye(true, focused: nil, pointed: [], copied: true, "the same app, no focused element and nothing at the point")
 
         // Apps known to give text only by copying (report 07; review 23, finding 3): the eye
-        // from the first selection, with nothing learned and history off. Others still learn.
+        // from the first selection, as every app without a ruled-out focus now is.
         let anki = EyePolicy.givesTextByCopying("net.ankiweb.anki", learned: [])
         eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, copied: anki, "Anki, before copying ever gave Chinese there (a known copy-only app)")
         say(!EyePolicy.givesTextByCopying("com.example.reader", learned: []) && EyePolicy.givesTextByCopying("com.example.reader", learned: ["com.example.reader"])

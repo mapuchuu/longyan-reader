@@ -17,10 +17,10 @@ final class SelectionChip {
         set { UserDefaults.standard.set(newValue, forKey: "chipHiddenApps") }
     }
 
-    /// Apps (bundle identifiers) that have given Chinese text when copied from. In an app that
-    /// won't say what is selected and shows no text to Accessibility, that is the one sign
-    /// that a selection there may be text (`EyePolicy.offer`). Identifiers only, the newest 40.
-    /// Kept between launches only while lookup history is on; Clear History removes it.
+    /// Apps (bundle identifiers) that had given Chinese text when copied from: an earlier 1.2
+    /// build kept them as a sign that a selection there may be text. The eye no longer needs
+    /// one (`EyePolicy.offer`), so nothing is added, and a list that build saved is removed
+    /// at launch (`forgetCopyApps`).
     private var copyAppsNow: [String] = []
     private(set) var copyApps: [String] {
         get { Log.keep == .off ? copyAppsNow : UserDefaults.standard.stringArray(forKey: Self.copyAppsKey) ?? copyAppsNow }
@@ -104,8 +104,7 @@ final class SelectionChip {
                 // Nothing is loaded for one that is shown (`CardWork.eyeShown` with no
                 // selection).
                 let app = NSWorkspace.shared.frontmostApplication
-                let copied = EyePolicy.givesTextByCopying(app?.bundleIdentifier, learned: self.copyApps)
-                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: copied) else { return }
+                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: false) else { return }
                 self.show(at: upPoint, selectionBounds: nil, read: read)
             }
         }
