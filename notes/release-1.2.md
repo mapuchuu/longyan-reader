@@ -21,7 +21,6 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 - Listen says a word the way the card reads it when a character has more than one reading (得 as děi, 长 as zhǎng), in most sentences too.
 - A word that came without its sentence shows its meanings in dictionary order, with no line under them.
 - The eye no longer appears for a drag that selects no text, such as files in Finder. The app no longer sends ⌘C to most games, virtual machines or Screen Sharing, where it isn't copy.
-- In an app that doesn't share what's selected, the eye now appears only where the app shows text under the pointer. If it doesn't appear, press ⌃⌥L: once that has worked in an app, the eye appears there.
 - The setup steps also fit macOS 27: if Longyan Reader isn't in the list, click + and choose it.
 
 **Fixed**
