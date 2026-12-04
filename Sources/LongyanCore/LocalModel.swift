@@ -539,24 +539,27 @@ package enum LocalModel {
         let banning = !(body["banned"] as? [String] ?? []).isEmpty
         let out = try await stream(body) { partial(tidied(banning ? clipped($0, cut: false) : $0.trimmingCharacters(in: .whitespacesAndNewlines), source: text, final: false)) }
         let t = tidied(banning ? clipped(out, cut: ended.isSet, outside: outsideWords) : out.trimmingCharacters(in: .whitespacesAndNewlines), source: text, final: true)
-        guard !t.isEmpty else { throw NSError(domain: "LongyanReader", code: 6, userInfo: [NSLocalizedDescriptionKey: "empty translation"]) }
         // Kept from a word it wanted, the model now and then just stops: 这是他承认与被怀疑是
         // 中国间谍的女子有婚外情后 came back as "this was his", its "first" being the next
-        // clause's 首次. A reply that short for its selection (fewer than one English word to
-        // three characters, of eight or more) is no translation: the selection is translated
-        // again on its own. Measured on 141 replies written around kept-out words: whole ones
-        // have 0.5 to 0.8 words a character, and none of eight characters or more was under a third.
-        if banning, stoppedShort(t, for: text) { return try await translate(text, partial: partial) }
+        // clause's 首次 (or it says nothing at all). A reply that short for its selection
+        // (fewer than one English word to four characters, of eight or more) is no
+        // translation: the selection is translated again on its own. Measured on 141 replies
+        // written around kept-out words: whole ones have 0.5 to 0.8 words a character, and the
+        // shortest right one of eight characters or more had 3 words for 10 (so not a third:
+        // that one, done again without its sentence, came out wrong). Only where words are
+        // kept out: the built-in model.
+        if banning, backend == .embedded, stoppedShort(t, for: text) { return try await translate(text, partial: partial) }
+        guard !t.isEmpty else { throw NSError(domain: "LongyanReader", code: 6, userInfo: [NSLocalizedDescriptionKey: "empty translation"]) }
         // With context it now and then answers in Chinese (胜任或轻视这份工作); alone it doesn't.
         if context != nil, t.contains(where: isCJK) { return try await translate(text, partial: partial) }
         return t
     }
 
-    /// Whether `english` is too short to be a translation of `text`: under one word to three
+    /// Whether `english` is too short to be a translation of `text`: under one word to four
     /// Chinese characters, for a selection of eight or more.
     static func stoppedShort(_ english: String, for text: String) -> Bool {
         let characters = text.filter(isCJK).count
-        return characters >= 8 && english.split(whereSeparator: \.isWhitespace).count * 3 < characters
+        return characters >= 8 && english.split(whereSeparator: \.isWhitespace).count * 4 < characters
     }
 
     /// A reply written around kept-out words, tidied: its first line only (blocked from its
