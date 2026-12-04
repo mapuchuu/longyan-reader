@@ -404,6 +404,15 @@ package enum Trace {
     /// The model was asked something. Called from the model's own thread.
     nonisolated package static func modelCall() { callLock.withLock { _modelCalls += 1 } }
 
+    /// Whether there is anything Clear History would delete here: a count in memory or
+    /// either file. (So the menu item works with no history file: eye counts build up
+    /// from selections alone.)
+    package static var hasAny: Bool {
+        if pending != nil || !counts.isEmpty { return true }
+        guard let directory else { return false }
+        return [fileName, countsName].contains { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+    }
+
     /// Deletes both files, with Clear History.
     package static func clear() {
         pending = nil

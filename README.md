@@ -146,19 +146,17 @@ Some things differ from the Mac:
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
 - In apps that don't share the selection, the app copies it with Ctrl+C and puts your clipboard back. It doesn't do this in terminals, where Ctrl+C would stop what's running.
 
-Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up, and the count of lookups described under [Privacy](#privacy) in its `Trace` folder. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it.
+Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up, and the count of lookups described under [Privacy](#privacy) in its `Trace` folder. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser: GitHub sees those details when the page opens, and nothing is posted until you submit it.
 
 To uninstall, find Longyan Reader in Settings > Apps > Installed apps (Apps & features on Windows 10) and choose **Uninstall**. It removes your history, settings and the reading model with the app.
 
 ## Privacy
 
-Nothing you look up is ever sent anywhere. The app goes online for three things only: downloading the reading model when you ask (a plain file from hf-mirror.com, or huggingface.co if that fails, checked against its SHA-256), checking GitHub for updates once you've agreed to it (nothing about your computer is sent), and Report a Problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it. Add to Anki talks only to Anki on your own computer.
+Nothing you look up is ever sent anywhere. The app goes online for three things only: downloading the reading model when you ask (a plain file from hf-mirror.com, or huggingface.co if that fails, checked against its SHA-256), checking GitHub for updates once you've agreed to it (nothing about your computer is sent), and Report a Problem, which opens a pre-filled GitHub issue in your browser: GitHub sees those details when the page opens, and nothing is posted until you submit it. Add to Anki talks only to Anki on your own computer.
 
 Your history stays in `~/Library/Application Support/LongyanReader/History` on a Mac, or `%LOCALAPPDATA%\LongyanReader` on Windows, unless you export it. Keep 30 days, turn it off, or clear it under **Keep History** in the menu (in Lookup history on Windows).
 
-The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how many characters and meanings, whether a note showed, and how long it took. For the eye: how often it appeared, stayed and was clicked. Never the text, a window title or a time of day. It holds 30 days at most, is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
-
-On a Mac it also remembers the identifiers of apps where it had to copy to read your selection, so the eye can appear there. That list is cleared with history and isn't kept when history is off.
+The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how the card was made and what it showed (kinds and counts, never words), and how long each step took. For the eye: how often it appeared, stayed, was clicked or went unused. Never the text, a window title or a time of day. Lines older than 30 days are removed when the app starts. It is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
 
 The [privacy page](https://longyan.app/privacy.html) has the details.
 

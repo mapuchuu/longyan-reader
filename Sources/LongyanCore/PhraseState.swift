@@ -340,6 +340,10 @@ package final class PhraseState {
         "还", "就", "也", "都", "又", "才", "总", "只", "可", "非", "更", "却", "真", "再", "必", "准", "该", "先", "便",
         "必须", "一定", "总是", "还是", "肯定", "应该", "也许", "恐怕", "大概", "终究", "迟早", "早晚", "最好", "势必",
         "这", "那", "这个", "那个", "这些", "那些", "大家", "咱", "咱们", "您", "谁", "自己", "人家", "别人",
+        // time words and everyday subjects: a noun's part of speech can't be read off its gloss
+        // (头疼 is listed as a noun, and 头疼得厉害 is the particle), so these are listed
+        "今天", "明天", "后天", "现在", "今晚", "以后", "回头", "马上", "老师", "学生", "孩子", "妈妈", "爸爸", "医生", "公司", "事情", "孩子们", "学校", "政府",
+        "現在", "以後", "回頭", "馬上", "老師", "學生", "媽媽", "醫生", "孩子們", "學校",
         "還", "總", "卻", "必須", "總是", "還是", "應該", "終究", "遲早", "勢必", "這", "這個", "那個", "這些", "咱們", "別人",
     ]
 
@@ -354,8 +358,9 @@ package final class PhraseState {
 
     /// What the words around 得 say about the particle de ("links a verb to how it is done"). True
     /// when a verb or describing word comes before it and a description after (跑得很快); false
-    /// when they rule it out: a pronoun, adverb or subject before it (我得走了, 就得当即验货), or
-    /// neither a verb before nor a description after (明天得早起); nil when they disagree. Parts of
+    /// only when the word before it is one that rules it out: a pronoun, adverb or listed
+    /// subject (我得走了, 就得当即验货, 老师得去开会: `deiBefore`); nil otherwise: a gloss doesn't always show a verb (病得起不来床: 病 is listed
+    /// as "illness"), and a selection that starts at 得 has no word before it. Parts of
     /// speech come from the glosses (`PartOfSpeech.resolved`), the same on the Mac and Windows.
     /// The phrase rule settles de only on true; a model's de is turned into děi only on false.
     nonisolated static func deEvidence(before: String?, after: String?) -> Bool? {
@@ -366,7 +371,8 @@ package final class PhraseState {
         }
         let acts = before.map { [.verb, .adjective].contains(part($0)) } ?? false
         let describes = after.map { describingAfterDe.contains($0) || part($0) == .adjective } ?? false
-        return acts && describes ? true : !acts && !describes ? false : nil
+        if acts && describes { return true }
+        return nil
     }
 
     /// The words right before and after the token at `i`, when they touch it.
