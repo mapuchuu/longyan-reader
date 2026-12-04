@@ -10,9 +10,7 @@ struct LookupView: View {
     /// Read so the card redraws when the tone colours change.
     @Environment(\.toneRevision) private var toneRevision
 
-    private var note: StoredNote? {
-        state.choice.flatMap { NotesStore.note(state.context.word, state.senses[safe: $0.senseNumber - 1]) }
-    }
+    private var note: StoredNote? { state.shownNote }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.m * scale) {
@@ -54,7 +52,12 @@ struct LookupView: View {
         return ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: Space.s * scale) {
                 headword.fixedSize()
-                pinyin.fixedSize().contentTransition(.opacity)
+                // A new reading replaces the old one whole. A content transition on this text,
+                // which is several coloured runs joined together, could leave one syllable drawn
+                // with another's letters (还是 shown as "hái hái").
+                // In a ZStack, so the old reading fades out under the new one instead of sitting
+                // beside it and pushing the buttons along until its fade ends.
+                ZStack(alignment: .leading) { pinyin.fixedSize().id(state.headerPinyin).transition(.opacity) }
                 Spacer(minLength: Space.s * scale)
                 slot
             }
@@ -69,7 +72,7 @@ struct LookupView: View {
                         }
                     slot
                 }
-                pinyin.fixedSize(horizontal: false, vertical: true).contentTransition(.opacity)
+                ZStack(alignment: .topLeading) { pinyin.fixedSize(horizontal: false, vertical: true).id(state.headerPinyin).transition(.opacity) }
             }
         }
     }
@@ -95,19 +98,22 @@ struct LookupView: View {
             let open = { state.openPartOf() }
             Button(action: open) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs * scale) {
-                    Text("Part of").foregroundStyle(.secondary)
-                    Text(part.word).cardFont(TextSize.body, .medium)
-                    Text(Pinyin.marked(part.pinyin)).foregroundStyle(.secondary)
+                    // Only the meaning gives way when the line is wider than the card: it ends
+                    // in an ellipsis and the chevron stays inside. (The row used to take its
+                    // full width and ran off the card's edge.)
+                    Text("Part of").foregroundStyle(.secondary).fixedSize()
+                    Text(part.word).cardFont(TextSize.body, .medium).fixedSize()
+                    Text(Pinyin.marked(part.pinyin)).foregroundStyle(.secondary).fixedSize()
                     if let meaning = part.meaning {
-                        Text(meaning).lineLimit(1).transition(.opacity)
+                        Text(meaning).lineLimit(1).truncationMode(.tail).transition(.opacity)
                     }
-                    Image(systemName: "chevron.forward").cardFont(TextSize.footnote, .semibold).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.forward").cardFont(TextSize.footnote, .semibold).foregroundStyle(.tertiary).fixedSize()
                 }
                 .cardFont(TextSize.callout)
             }
-            .buttonStyle(CardRowStyle(bleed: Space.xs, vertical: Space.xxs))
+            .buttonStyle(CardRowStyle(bleed: Space.xs, vertical: Space.xxs, hug: true))
             .scriptTarget("partof", action: open)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help("Look up \(part.word)")
         }
     }
@@ -130,13 +136,16 @@ struct LookupView: View {
             HStack(spacing: Space.s * scale) { ProgressView().controlSize(.mini); Text("Reading the sentence…") }
                 .cardFont(TextSize.callout).foregroundStyle(.secondary)
                 .transition(.opacity)
+        case .dictionaryOnly(let why) where why.isEmpty:
+            EmptyView()   // a word that came alone: its meanings, nothing chosen, no line
         case .dictionaryOnly(let why):
             Text(why == Self.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
         case .failed(let why):
-            Text("Dictionary order · couldn't tell which meaning fits here").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
-                .help(why)
+            Text("Dictionary order · \(why)").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
         case .chosen:
-            if state.choice?.viaTranslation == true {
+            if let line = state.kindLine {
+                Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary)
+            } else if state.choice?.viaTranslation == true {
                 Text("Picked to match the translation").cardFont(TextSize.subheadline).foregroundStyle(.secondary)
             }
         }
@@ -327,7 +336,7 @@ final class PopupController {
             monitors = []
             panel = nil; hosting = nil; layout = nil; self.kind = nil
         } else {
-            close()
+            takeDown()   // replaced: the new card's work is the app's to sort out, not a close
         }
         wasMoved = false
         revealPending = false
@@ -736,8 +745,18 @@ final class PopupController {
     /// Kept for callers that changed content: the card follows its own size now.
     func reposition() { applySize(animated: true) }
 
+    /// Told when a word or phrase card closes: Esc, a click or scroll elsewhere, its close
+    /// button. Not when the next card replaces it, nor when a hint closes.
+    var onClose: (() -> Void)?
+
     /// Fades the card out, then removes it.
     func close() {
+        let card = kind
+        takeDown()
+        if let card, card != .hint { onClose?() }
+    }
+
+    private func takeDown() {
         if kind != nil && kind != .hint { Speaker.shared.stop() }
         monitors.forEach(NSEvent.removeMonitor)
         monitors = []

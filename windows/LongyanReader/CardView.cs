@@ -143,7 +143,10 @@ sealed class CardView
     {
         var syllables = c["pinyin"]?.AsArray() ?? new JsonArray();
         var word = (string?)c["word"] ?? "";
-        var slot = AddButtons((string?)c["copy"] ?? word, (string?)c["speech"] ?? word);
+        // What Listen says and its tooltip are the core's (the Mac card's SpeechPlan): a word
+        // with two readings is said in the word or clause it is in. A saved card has none.
+        var speech = c["speech"] as JsonObject;
+        var slot = AddButtons((string?)c["copy"] ?? word, (string?)speech?["text"] ?? word, (string?)speech?["help"]);
 
         // The top group, 4 apart: header, meaning, Part of, Back to, status.
         var top = new StackPanel();
@@ -232,16 +235,25 @@ sealed class CardView
 
     FrameworkElement PartOf(JsonObject part)
     {
-        var line = Lines(new TextBlock { FontSize = Theme.Latin(12), FontFamily = Theme.Text, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis }, 13);
+        // The TextBlock's own colour is the ellipsis's: the meaning's, which is what gives way
+        // when the line is too long (as on the Mac). Unset, it was black, and lost in dark.
+        var line = Lines(new TextBlock { FontSize = Theme.Latin(12), FontFamily = Theme.Text, Foreground = Theme.Primary, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis }, 13);
         line.Inlines.Add(new Run("Part of ") { Foreground = Theme.Secondary });
         line.Inlines.Add(new Run((string?)part["word"]) { FontWeight = Theme.ChineseWeight(FontWeights.Medium), FontSize = 13 * Theme.ChineseScale, Foreground = Theme.Primary, FontFamily = Theme.Chinese });
         line.Inlines.Add(new Run(" " + (string?)part["pinyin"]) { Foreground = Theme.Secondary });
         if ((string?)part["meaning"] is string m) line.Inlines.Add(new Run(" " + m) { Foreground = Theme.Primary });
-        // On the line's baseline, as the Mac's sits, 4 after the text.
-        var chevron = OnBaseline(Icons.ChevronForward, Theme.Tertiary, ChevronBaseline);
-        chevron.Margin = new Thickness(4, 0, 0, 0);
-        line.Inlines.Add(new InlineUIContainer(chevron) { BaselineAlignment = BaselineAlignment.Baseline });
-        var row = RowButton(line, bleed: 4, vertical: 2, () => actions.OpenPartOf(), hug: true);
+        // The chevron has its own place after the text, 4 apart as the Mac's HStack spaces it,
+        // on the line's baseline as the phrase rows' chevrons sit. Outside the TextBlock, so
+        // the text trims before it and never under it. Docked right, with the text filling what
+        // is left: a short line hugs (the row sizes to both), a long one trims.
+        var chevron = Icons.ChevronForward.Shape(Theme.Tertiary);
+        chevron.VerticalAlignment = VerticalAlignment.Top;
+        chevron.Margin = new Thickness(4, Baseline(Theme.Text, 13, FontWeights.Normal) - ChevronBaseline, 0, 0);
+        DockPanel.SetDock(chevron, Dock.Right);
+        var content = new DockPanel { LastChildFill = true };
+        content.Children.Add(chevron);
+        content.Children.Add(line);
+        var row = RowButton(content, bleed: 4, vertical: 2, () => actions.OpenPartOf(), hug: true);
         Targets["partof"] = row;
         row.ToolTip = $"Look up {part["word"]}";
         row.Margin = new Thickness(0, 4, 0, 0);
@@ -253,7 +265,8 @@ sealed class CardView
     void Phrase(JsonObject c)
     {
         var text = (string?)c["text"] ?? "";
-        var slot = AddButtons((string?)c["copy"] ?? text, text);
+        var speech = c["speech"] as JsonObject;
+        var slot = AddButtons((string?)c["copy"] ?? text, (string?)speech?["text"] ?? text, (string?)speech?["help"]);
         var top = new StackPanel();
         var source = Lines(new TextBlock
         {
@@ -281,6 +294,8 @@ sealed class CardView
             busy.Margin = new Thickness(0, 9 - SlotBelow, 0, -2);
             top.Children.Add(Keyed("translating", busy));
         }
+        // Text that is not Mandarin says so here (the core's TextKind.phraseLine).
+        if ((string?)c["status"] is string kindLine) top.Children.Add(Keyed("status:" + kindLine, Label(kindLine, 11, Theme.Secondary, top: 4)));
         content.Children.Add(Track("phraseTop", top));
 
         var rows = c["rows"]?.AsArray() ?? new JsonArray();
@@ -522,15 +537,17 @@ sealed class CardView
 
     FrameworkElement Note(JsonObject note, double top)
     {
-        var lost = (string?)note["title"] == "Lost in translation";
+        var titleText = (string?)note["title"];
+        var lost = titleText == "Lost in translation";
+        var usage = titleText == "Usage";
         var box = new Border { Background = Theme.NoteFill, CornerRadius = new CornerRadius(10), Padding = new Thickness(12, 10, 12, 9.5), Margin = new Thickness(0, top, 0, 0) };
         var stack = new StackPanel();
         var title = new StackPanel { Orientation = Orientation.Horizontal };
-        var icon = (lost ? Icons.Translate : Icons.Globe).Shape(lost ? Theme.NoteLost : Theme.NoteCulture);
+        var icon = usage ? Icons.Bubble.Shape(Theme.NoteUsage) : (lost ? Icons.Translate : Icons.Globe).Shape(lost ? Theme.NoteLost : Theme.NoteCulture);
         icon.VerticalAlignment = VerticalAlignment.Center;
         icon.Margin = new Thickness(0, 0, 5, 0);   // the spec's 4, and the symbol's own side bearing
         title.Children.Add(icon);
-        // As tall as the Mac's row: its translate symbol is 15 tall, the globe fits the label's 14.
+        // As tall as the Mac's row: its translate symbol is 15 tall, the globe and the usage bubble fit the label's 14.
         title.Height = lost ? 15 : LineHeight(11);
         var label = Label((string?)note["title"] ?? "", 11, Theme.Secondary, FontWeights.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;
@@ -594,16 +611,6 @@ sealed class CardView
     /// Where a symbol's baseline sits in its box, from the top: what the Mac lines up with the
     /// text's when a row aligns by baseline.
     const double ChevronBaseline = 8.8, BubbleBaseline = 10.3;
-
-    /// `icon` on a text line's baseline: a box as tall as the icon's baseline, which an
-    /// InlineUIContainer stands on the baseline, with the icon hanging below it as far as it reaches.
-    static FrameworkElement OnBaseline(Icon icon, Brush brush, double baseline)
-    {
-        var shape = icon.Shape(brush);
-        var box = new Canvas { Width = icon.Width, Height = baseline, ClipToBounds = false };
-        box.Children.Add(shape);
-        return box;
-    }
 
     /// A full-width row that highlights like a macOS list row: 0.05 under the pointer, 0.09
     /// pressed, radius 6, reaching `bleed` past the text on both sides.
@@ -813,12 +820,13 @@ sealed class CardView
     readonly List<Symbol> symbols = new();
 
     /// The Listen, Copy, Anki and Pin buttons; returns the width their slot takes on the first line.
-    double AddButtons(string copy, string speech)
+    /// `speech` is what Listen says; `listenHelp` its tooltip, when the core gave one.
+    double AddButtons(string copy, string speech, string? listenHelp = null)
     {
         symbols.Clear();
         var n = 0;
         // Listen is always there, as on the Mac; with no Chinese voice installed it says how to add one.
-        buttons.Children.Add(ListenButton(speech)); n++;
+        buttons.Children.Add(ListenButton(speech, listenHelp)); n++;
         buttons.Children.Add(CopyButton(copy)); n++;
         if (AnkiState != null) { buttons.Children.Add(AnkiButton(copy)); n++; }
         var pin = actions.Pinned ? new Symbol(Icons.PinFill, ((SolidColorBrush)Theme.Accent).Color, true, dy: 1) : new Symbol(Icons.Pin, Rest, false, dy: 1);
@@ -872,7 +880,7 @@ sealed class CardView
     string copied = "";
 
     /// Listen: in the accent while the words are being said, when a click stops them.
-    FrameworkElement ListenButton(string speech)
+    FrameworkElement ListenButton(string speech, string? listenHelp)
     {
         var symbol = new Symbol(Icons.Speaker, Rest, false);
         if (!actions.CanListen)
@@ -888,7 +896,7 @@ sealed class CardView
             });
             return none;
         }
-        var help = $"Listen to “{speech}”";
+        var help = listenHelp ?? $"Listen to “{speech}”";
         var button = ActionButton("listen", symbol, help, _ => actions.Listen(speech));
         void Update()
         {

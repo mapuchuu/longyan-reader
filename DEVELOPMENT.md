@@ -22,6 +22,18 @@ The package has two targets.
 - `Sources/LongyanCore` is everything that decides what a card says: the dictionary, the segmenter, glosses, notes and cues, the model prompts and their fallbacks, Anki, and the cards' state (`LookupState`, `PhraseState`, `PhrasePrep`). It's plain Swift and Foundation, so an app on another platform can build the same logic. Its declarations are `package`, visible to the app but not an API.
 - `Sources/LongyanReader` is the Mac app: reading the selection through Accessibility, the eye, the cards' SwiftUI views, the menu, windows, updates and the CLI.
 
+Each decision that both apps make lives in one place in the core, so the Mac and Windows can't drift apart:
+
+- `LookupPlan.make` (`LookupPlan.swift`): what a selection opens, a word card, a phrase card or a hint and why. Every trigger goes through it: the eye, the shortcut, Services, and the Windows app through the bridge.
+- `TextNormalizer.normalize` (`TextNormalizer.swift`): cleans the text once, inside `LookupPlan.make`: invisible characters, line breaks inside a sentence, spaced-out characters, pinyin written after or above each character, citation marks. It also says what the text is (`TextKind`: Mandarin, Japanese, Cantonese, mixed, no Chinese), which the card's line reads.
+- `Segmenter.split` and `Split` (`Segmenter.swift`, `Split.swift`): one split of the text around the selection. A phrase card's rows, a selection widened to whole words, and the word a click opens (`Split.target(at:)`) all read the same split. The splitter's word lists are data, in `Resources/splitter-rules.tsv`.
+- `CardWork` (`CardWork.swift`): the work started before a click. The apps say what happened (the eye appeared, the pointer reached it, it went; a card opened or closed); it decides what to load, start, hand to the card and stop.
+- `ModelPolicy` and `MachineProfile` (`ModelPolicy.swift`): every number that depends on the machine, in one table: when work starts, how long a card waits, threads, saved states, when the model is let go. The profile is `gpuRoomy` (a Mac with 16 GB or more), `gpuTight` (less), `cpu` (every PC for now) or `other` (Ollama). The Windows app reads a line with `ly_policy(name)`.
+- `AppStatus` and `StatusCenter` (`AppStatus.swift`): what the app can and can't do right now, and the one sentence to say about it. The Mac menu's top line, the welcome window, the cards' "Dictionary order · …" lines, and the Windows tray and windows all take their words from here.
+- `EyePolicy` (`EyePolicy.swift`): whether to offer the eye for a selection no reader could read, and whether ⌘C may be sent (not in games, virtual machines or remote desktops). It also holds the fixed list of apps known to give text only by copying.
+- `Trace` (`Trace.swift`, `TraceSummary.swift`): the local count of lookups described in the README's Privacy section. Its line type has no string field, so it can't hold text.
+- The reader chain (`SelectionReader.swift` on the Mac): an ordered list of sources (the focused element, Preview's PDF view, the selected text alone; with the shortcut, the word under the pointer and a spreadsheet cell), each recording why it passed (`ReadOrigin`, `ReadStep`, `ReadMiss` in `Reading.swift`). `readRetrying` makes one more pass a quarter of a second later when the first was too early. Each pass has a budget of 40 Accessibility calls and 150 ms. The Windows reader (`SelectionReader.cs`) fills the same `ReadOrigin`.
+
 The few things the core needs from the system come through `Platform` (`Platform.swift`): a Chinese word splitter, an English part-of-speech tagger, a fallback sense picker and a translator. On the Mac, `AppleServices.swift` fills them with NLTokenizer, NLTagger, Apple's on-device model and the Translation framework, at the start of `Main`. The cards' state classes use Observation (`@Observable`), which SwiftUI reads directly.
 
 `scripts/parity.py` checks that a change to the core, or another platform's build, gives the same results. It runs about 940 sentences through the segmenter, every one-character click, every two to five character selection, every word's senses and every dictionary definition's card wording and part of speech, and writes them to a folder. Run it before and after, then compare the folders, or pass `--against` the earlier folder:
@@ -36,15 +48,17 @@ It takes about four minutes and doesn't use the model. `scripts/evals.sh` covers
 
 ## How a lookup works
 
-1. **Trigger.** When you finish a selection (a drag or a double-click) the eye button appears near the pointer. It goes away on the next click, key press or scroll, or after 6 seconds. ⌃⌥L does the same from the keyboard, and with nothing selected it looks up the word under the pointer.
-2. **Reading the selection.** The app asks the frontmost app for the selected text and the paragraph around it through the Accessibility API. Native text views report a character range, web views (Safari, Chrome) a text-marker range, and Chrome and Electron apps have their accessibility tree switched on the first time. If an app won't report its selection, the app sends ⌘C, reads the clipboard and puts the old clipboard back. That route has no surrounding context.
-3. **Word or phrase.** A single dictionary word gets the word card; anything longer gets the phrase card.
+1. **Trigger.** When you finish a selection (a drag or a double-click) the eye button appears near the pointer. It goes away on the next click, key press or scroll, or after 6 seconds. ⌃⌥L does the same from the keyboard. With nothing selected it looks up the word under the pointer where the app gives a position's text (native text views such as TextEdit, and a cell in Numbers); no web page does. **Look Up in Longyan** in the Services menu (`LookupService.swift`, registered in the Info.plist that `scripts/build-app.sh` writes) hands over only the selected text; the sentence around it is read with Accessibility when the selection there is the same text.
+2. **Reading the selection.** The app asks the frontmost app for the selected text and the paragraph around it through the Accessibility API, down the reader chain above. Native text views report a character range, web views (Safari, Chrome) a text-marker range, and Chrome and Electron apps have their accessibility tree switched on the first time. In Chromium the reader climbs from the text node to the block that holds the sentence. If an app won't report its selection, the app sends ⌘C, reads the clipboard and puts the old clipboard back. That route has no surrounding context. When nothing could be read, `EyePolicy` decides whether the eye is still offered: a drag over files in Finder gets none.
+3. **Word or phrase.** `LookupPlan.make` decides: a single dictionary word gets the word card; anything longer gets the phrase card; text with no Chinese, or over 400 characters, gets a hint.
    - The word card shows the [CC-CEDICT](https://cc-cedict.org/) sense the model picked for this sentence, plus any note. The model only ever picks from the dictionary's list. It never writes definitions.
    - The phrase card opens straight away and fills in from the top: the translation as it's generated, then each word's meaning as the model picks it.
 
-Work starts when the eye appears, while you move to click it, so the card is often ready when it opens. All the words in a phrase are picked in one streamed request, since the model answers one request at a time and per-word calls would queue up. The translation starts in about 0.15 s and a sentence's words are done in 1 to 2 s.
+On a Mac, work starts when the eye appears, while you move to click it, so the card is often ready when it opens. If the eye goes without a click, the work stops half a second later; closing a card stops its work too, unless it's pinned. On a PC (the `cpu` profile) the model starts loading with the eye, but a card's work starts only when the pointer reaches the eye, or on a click or the shortcut, and the model's threads run below normal priority. A selection nothing could read loads nothing. A word with one meaning, or one settled by a rule, never asks the model.
 
-Words are split by the system tokenizer plus dictionary rules: neighbouring single characters that form a dictionary word are joined (slang the tokenizer doesn't know, like 躺平, 摸鱼, 破防), and a degree adverb glued to the next word is split off (真心|疼 → 真|心疼).
+A phrase's words are picked in streamed requests of up to eight words, since the model answers one request at a time and per-word calls would queue up. Only the words in the rows the card shows (24) are asked about. `PhrasePrep.extend(to:)` asks for the next ones, but no card calls it yet. The translation starts in about 0.15 s and a sentence's words are done in 1 to 2 s (on an M5 Pro). A card that hears nothing from the model for `cardTimeout` (20 s on a Mac, 120 s on a PC) stops asking and says the model didn't answer.
+
+Words are split by the system tokenizer plus dictionary rules: neighbouring single characters that form a dictionary word are joined (slang the tokenizer doesn't know, like 躺平, 摸鱼, 破防), and a degree adverb glued to the next word is split off (真心|疼 → 真|心疼). The lists those rules read are in `Resources/splitter-rules.tsv` (十|分钟, 两|个|人). A token the dictionary lacks is split into its commonest words (这|时候, 小|姑娘). A line stays in the rules only if it raises a row of `scripts/evals.sh --split` on one tokenizer and lowers none on either.
 
 的 and 了 skip sense picking and show one fixed line (`GrammarWords.swift`). 了 reads liǎo after 不, or after 得 following a verb (受得了); after a pronoun 得 is the verb (他得了感冒), so 了 reads le.
 
@@ -68,10 +82,10 @@ Without the file the app uses [Ollama](https://ollama.com) if it's running, and 
 
 Some details:
 
-- The context is 2,048 tokens. The model is unloaded after five idle minutes.
-- The weights are mapped from disk, not copied, so the app's own memory footprint with the model loaded is about 0.6 GB. macOS can drop the mapped pages under memory pressure and read them back later. When macOS warns that memory is low, the saved states below are dropped; when it's critical, the model is unloaded too. `--pressure FILE` checks this: it translates FILE's 【】 lines, runs the handler's work for a warning and then critical, and translates again after each. With `wait` (and `LONGYAN_IDLE_UNLOAD=0`, so the idle unload doesn't look like pressure) it waits for real notices instead, from `sudo memory_pressure -S -l warn` or `-l critical`.
+- The context is 2,048 tokens. The model is let go after `idleUnload` seconds counted from the last thing a reader asked for (work started before a click doesn't count): 5 minutes on a Mac with 16 GB or more, 2 on one with less, 15 on a PC with 16 GB or more and 5 on one with less.
+- The weights are mapped from disk, not copied, so the app's own memory footprint with the model loaded is about 0.6 GB. macOS can drop the mapped pages under memory pressure and read them back later. When macOS warns that memory is low, the saved states below are dropped, and the model too if nothing has used it for 20 s; when it's critical, the model is unloaded at once. For a minute after pressure took the model, only a card the reader asks for loads it again. `--pressure FILE` checks this: it translates FILE's 【】 lines, runs the policy's cases (a warning just after use, after 20 s unused, an eye and a card in the hold-off, critical) and says ok or FAILED for each, comparing the answers after each. With the table's own times it takes about three minutes; `LONGYAN_PRESSURE_IDLE` and `LONGYAN_PRESSURE_HOLDOFF` shorten them, and `LONGYAN_IDLE_UNLOAD` of 2 to 10 seconds runs the idle clock's cases instead. With `wait` (and `LONGYAN_IDLE_UNLOAD=0`, so the idle unload doesn't look like pressure) it waits for real notices instead, from `sudo memory_pressure -S -l warn` or `-l critical`. None of this has been tried on a real 8 GB Mac.
 - Only the last token's next-word odds are read, so the context keeps room for one (`n_outputs_max`). The default sized llama.cpp's work buffer for every token of a batch: 507 MB instead of 79.
-- Qwen 3.5 is a hybrid model, and its recurrent state can't be cut back to a shared prefix. So the state at the end of each of the last two prompts is saved (58 to 81 MB each), and a repeated prompt, such as a card prepared and then opened, skips re-reading it. The state after each kind of prompt's fixed start (instructions and examples) is saved too, so a new passage reads only its own turn. Saved states live in their own pages: in Swift arrays, the freed ones stayed with the process and the footprint grew past 1 GB. `LONGYAN_LLAMA_LOG=1` shows llama.cpp's own log.
+- Qwen 3.5 is a hybrid model, and its recurrent state can't be cut back to a shared prefix. So on a Mac with 16 GB or more the state at the end of each of the last two prompts is saved (58 to 81 MB each), and a repeated prompt, such as a card prepared and then opened, skips re-reading it; tight Macs and PCs save none (`keptPrompts`). The state after each kind of prompt's fixed start is kept too (`PrefixStore.swift`): a pick's instructions, a translation's, and a translation's with its worked examples. A prompt starts from the longest kept start it begins with, so a new passage reads only its own turn. `--prefix-check` tests those rules with no model. Saved states live in their own pages: in Swift arrays, the freed ones stayed with the process and the footprint grew past 1 GB. `LONGYAN_LLAMA_LOG=1` shows llama.cpp's own log.
 - The model can only write the tokens in `Resources/output-tokens.txt` (67,535 of 248,320: everything in CC-CEDICT's English definitions, single-token English words, ASCII and control tokens; `scripts/make-output-tokens.py` makes it). Our llama.cpp patch adds `llama_model_set_output_tokens`, which copies only those rows of the output table to the GPU. The full table is shared with the input side and loads on the CPU side, so only the rows the prompt looks up are read. On the t3 set, resident memory went from 3,115 to 2,830 MB and each written token from 15.7 to 13.4 ms. The footprint rose from 544 to 684 MB, since the GPU copy of the kept rows counts there and the mapped file doesn't. Timing also moves: the kept logits are read back at once, so the wait for the prompt's last token counts as prompt time (about 11 ms more) instead of answer time. Picks read only digits and replies are English, so nothing else is needed. On the t3 set 12 of 570 translations changed, judged blind: on the test split one got better and one turned wrong (81% right either way), and dev was unchanged. Real reading was the same (P 132/136, T 49/52). `LONGYAN_TRIM=0` keeps the whole table.
 - Picks aren't generated as text. The answer up to each number (`{\n  "w01": `, or `等=` on a phrase's line) is added to the prompt and the number is read from the model's probabilities for the next token. That's one pass per word instead of one per token, with identical results in about half the time: a single word takes about 0.13 s, a phrase 0.21 s. `LONGYAN_PICK=generate` generates them instead, for comparison.
 - On real reading, even picks with under 50% confidence were mostly right (9 of 11), so no pick is held back for low confidence.
@@ -104,7 +118,7 @@ The binary has a command-line mode for testing without the hotkey:
 
 ```bash
 B=".build/release/LongyanReader"
-$B --status                                         # dictionary and model availability
+$B --status [all]                                   # dictionary, model, machine profile and policy table, status
 $B --lookup "他长得很高。" 长                        # segment, list senses, pick one
 $B --phrase "快递员每天晚上都要上夜班分拣包裹。"       # the phrase card's pipeline
 $B --segment-file sentences.txt                     # word split for each line
@@ -117,6 +131,46 @@ $B --render-onboarding offer out.png                # draw a state of the welcom
 
 `LONGYAN_APPEARANCE=light|dark` sets the appearance of renders, and `LONGYAN_RENDER_CLEAR=1` drops the backdrop (used for the website's images).
 
+More modes, each described in a comment where it's handled in `CLI.swift`:
+
+| Mode | What it does |
+|---|---|
+| `--menu`, `--render-menu OUT.png` | The menu bar menu's lines, as text or a picture. |
+| `--bench FILE` | Runs a file of lookups (`kind<TAB>text` with the selection in 【】) and records each model request: tokens read, reused and written, and two hashes, `#prompts` and `#answers`. Tokens, calls and hashes carry over between machines; milliseconds don't (`Bench.swift`). |
+| `--bench-cancel FILE [ms]` | `--bench`, with every second item cancelled mid-read first. `#prompts` and `#answers` must equal `--bench`'s. |
+| `--card-work FILE` | A script of eyes, hovers, clicks and closes against `CardWork`, counting the model requests asked, answered and stopped (`CardWorkCheck.swift`). |
+| `--pressure FILE [wait]` | Memory pressure and the idle clock, above. |
+| `--edge FILE [ms]` | The lookup path from `LookupPlan.make` on, for a file of selections, printing what each card would hold (`EdgeHarness.swift`). |
+| `--read-app BUNDLE-ID [eye\|hotkey] [x,y] [--show-text]` | The real reader on a running app's selection, then the plan. Lengths only unless `--show-text`; never sends ⌘C. Needs Accessibility for the terminal (`ReadApp.swift`). |
+| `--read-check` | The readers' test against this process's own off-screen window; `scripts/read-check.sh` runs it. |
+| `--normalize-check` | The text cleaning's fixed cases. |
+| `--clean-file FILE…` | The cleaning on every line of the files: which rules changed which lines, and what kind of text each line is called. |
+| `--trace-check` | The trace's test: the line type can't hold a string, and real Chinese lookups into a temporary folder write no text. |
+| `--trace-summary [FOLDER]` | The trace as totals. Reads the files and prints; sends and changes nothing. |
+
+Switches read from the environment:
+
+- `LONGYAN_PROFILE=gpuRoomy|gpuTight|cpu|other` runs as that kind of machine, for the policy table. `--status` says which is detected.
+- `LONGYAN_STATUS=<state>` shows that status whatever is true, on the menu, the windows and the cards' lines (`--status all` lists the states; `downloading:0.42` and `unreadable-app:WeChat` take a detail).
+- `LONGYAN_FAULT=hang|fail|ok,…` makes the model hang or fail, one item per request, the last for every request after. Used with `--card-work` to check what a card does with a stuck model.
+- `LONGYAN_BREAKER=tagger|runs|chars` swaps the tokenizer under the splitter's rules in the command-line modes: `tagger` is the Windows app's.
+- `LONGYAN_SPLITTER_RULES=FILE` reads another copy of `splitter-rules.tsv`, to score a line added or taken out.
+- `LONGYAN_TRACE_DIR=FOLDER` writes the trace there instead of Application Support. Set it for any test that reaches the trace.
+- One line of the policy table, for a test run (`ModelPolicy.overridden`): `LONGYAN_PRIME=1|0`, `LONGYAN_PREFIX_MIN`, `LONGYAN_KEPT_PROMPTS`, `LONGYAN_THREADS`, `LONGYAN_THREADS_BATCH`, `LONGYAN_LOW_PRIORITY=1|0`, `LONGYAN_IDLE_UNLOAD` (0: never), `LONGYAN_CARD_TIMEOUT`, `LONGYAN_PRESSURE_IDLE`, `LONGYAN_PRESSURE_HOLDOFF`, `LONGYAN_FIRST_PICK`.
+
+### Checks before a merge
+
+- `swift build -c release` and `scripts/build-app.sh`, which must print 0 unmatched.
+- `swift run longyan-core-check` must match `scripts/core-check-expected.txt`. It runs the core with no system services and is what `core.yml` runs on Windows and Linux. Its "what a pick reads" block is the gate for changes that mustn't alter what the model reads: `prompt lines … hash` covers every sense line a pick could be sent (definitions, their order, rare senses, pinyin, note hints, examples), `fixed prompt text … hash` the instructions, the answer's layout, the translation's worked examples and the chat template, and `pick data` the hand-written files a pick reads. They don't cover the passage taken from the page, how words are grouped into requests, rules that settle a sense with no request, or the model file: run the same `--bench` before and after for those. The check also prints the policy table for each kind of machine, so a changed number shows.
+- `scripts/bridge-check.sh` runs the lookups in `scripts/bridge-check.txt` through the bridge's C interface, as the Windows app makes them, and must match `scripts/bridge-check-expected.txt`. The Windows build runs the same file from C#.
+- `scripts/evals.sh --split` runs only the splitter rows: phrase rows and clicks on `notes/splitter-corpus`, on Apple's tokenizer and on the Windows app's, how many sentences the two split the same, and how many clicks open the row the phrase card shows. No model, about a minute.
+- `scripts/read-check.sh` runs `--read-check` and compares with `scripts/read-check-expected.txt`. The terminal needs Accessibility.
+- `--trace-check` and `--normalize-check` must pass.
+- `scripts/edge-check.sh [names]` runs `--edge` on `notes/edge-inputs/*.jsonl` and diffs with the saved outputs in `notes/edge-inputs/before/`. It calls the model, so it's a diff to read, not a gate.
+- `scripts/evals.sh` in full when the model's side changes. Its timings are this Mac's, so don't run it while something else uses the GPU.
+
+Never regenerate an expected file to make a check pass without reading what moved.
+
 `scripts/evals.sh` runs every test and compares scores and timings with `scripts/eval-baseline.tsv`. It exits with 1 on fewer right answers, more wrong notes, or anything more than 15% slower. `--update` saves a new baseline.
 
 `notes/phrase-eval.tsv` has labelled sentences, half for tuning (D) and half held out (H): `--eval-phrase notes/phrase-eval.tsv H` scores the current picker. `notes/note-pick-eval.tsv` tests noted senses in pairs: a casual use that should land on the noted sense, and a plain use that shouldn't.
@@ -125,7 +179,7 @@ $B --render-onboarding offer out.png                # draw a state of the welcom
 
 A scripted simulation drives the real cards through the same code paths as clicks and checks the results: the tint and surface before and after picking another meaning in every style and mode, early picks not being overwritten by the model, hint timers not closing the next card, picking and switching in phrase rows, live style switching, and fast repeated lookups leaving one card. It needs a `--dev` build opened with `open`, not run from a shell: started from a shell, macOS holds the shell's app responsible and the drag checks' mouse events don't arrive. Post the notification `simulate`; the report goes to `~/Library/Logs/LongyanReader/simulation.txt`, and your settings are restored afterwards.
 
-Each lookup appends a few hundred bytes to `~/Library/Application Support/LongyanReader/History/lookups.jsonl` (in `~/Library/Logs/LongyanReader/` before 1.0; the app moves it at launch). Misses record why the selection couldn't be read.
+Each lookup appends a few hundred bytes to `~/Library/Application Support/LongyanReader/History/lookups.jsonl` (in `~/Library/Logs/LongyanReader/` before 1.0; the app moves it at launch). Misses record why the selection couldn't be read. The trace writes beside it, in `Trace/`, while history is on; the simulation pauses it.
 
 ## Notes
 
@@ -166,7 +220,7 @@ defaults write com.mapuchuu.longyanreader SUFeedURL http://127.0.0.1:8743/appcas
 defaults write com.mapuchuu.longyanreader SULastCheckTime -date "2025-01-01 00:00:00 +0000"
 ```
 
-Unzip the previous release somewhere, open it, and use Check for Updates (or set `SUAutomaticallyUpdate` and quit it). Afterwards the copy should be the new version, have no quarantine flag (`xattr`), keep its designated requirement (`codesign -dr -`), and still say "Accessibility: on" in the menu. Then `defaults delete com.mapuchuu.longyanreader SUFeedURL` and import the saved defaults.
+Unzip the previous release somewhere, open it, and use Check for Updates (or set `SUAutomaticallyUpdate` and quit it). Afterwards the copy should be the new version, have no quarantine flag (`xattr`), keep its designated requirement (`codesign -dr -`), and still have Accessibility (the menu's top line says so when it is off). Then `defaults delete com.mapuchuu.longyanreader SUFeedURL` and import the saved defaults.
 
 Tested from 0.1 (build 97) to 1.0 (build 128) on 2026-11-18: the update installed on quit, nothing quarantined, same requirement. A forged EdDSA signature was refused. An ad-hoc signed update with a good EdDSA signature was installed, which is why the release scripts refuse to sign ad-hoc.
 
@@ -185,6 +239,10 @@ Releases up to 0.1 were signed with a self-signed certificate (`longyan-codesign
 Sparkle's tools (2.10.1) are in the same folder. `release.sh` signs the feed with `sparkle-private-key.txt` when it's there, so it doesn't wait on a keychain prompt.
 
 The binary's developer commands (`--notes-submit` and the other notes jobs) call the Anthropic API with a key from the environment or the `longyan-anthropic` keychain item. They only run from a terminal; the app itself never goes online except for the model download and update checks. (It also talks to Ollama and AnkiConnect, but only on this Mac.)
+
+### Windows builds
+
+`windows.yml` builds the Windows app on pushes to `shared-core` and to branches named `win/**` that change a file it uses, on `windows-v*` tags, and when it's run by hand. A change to the core or the C# on any other branch isn't compiled for Windows, so push it to a `win/` branch, or run the workflow on it, before merging C# you couldn't build here.
 
 ### Windows updates
 

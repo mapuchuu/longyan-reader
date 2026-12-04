@@ -23,8 +23,8 @@ namespace Longyan;
 static class Chip
 {
     /// Called with the selection when it could be read, or null when the app doesn't say
-    /// (then the click falls back to copying).
-    public static Func<Selected?, Task>? Clicked;
+    /// (then the click falls back to copying), and the steps of the read that showed the eye.
+    public static Func<Selected?, string, Task>? Clicked;
 
     static ChipWindow? shown;
     static long lag;          // from the button coming up to considering the eye (ms), for the log
@@ -146,7 +146,7 @@ static class Chip
     {
         static void Skip(string why) => Core.Log($"{{\"event\":\"eye-skip\",\"why\":\"{why}\"}}");
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var probed = await SelectionReader.ProbeAsync();
+        var probed = await SelectionReader.ProbeAsync(at: new Point(up.X, up.Y));
         if (mine != generation) { Skip("a press, key or scroll came while reading"); return; }
         // A position far from where the mouse let go isn't where the selection is.
         // Nor is an empty one (the Mac's SelectionReader.checked).
@@ -159,17 +159,18 @@ static class Chip
             var had = first.Bounds is Rect fb ? $"[{fb.X:0.#},{fb.Y:0.#},{fb.Width:0.#},{fb.Height:0.#}]" : "null";
             await Precise.Until(System.Diagnostics.Stopwatch.GetTimestamp(), 40);
             if (mine != generation) return;
-            var again = await SelectionReader.ProbeAsync();
+            var again = await SelectionReader.ProbeAsync(at: new Point(up.X, up.Y));
             if (mine != generation) { Skip("a press, key or scroll came while reading"); return; }
             var near = again is { Found: SelectionReader.Found.Selection, Selection: Selected second } && Near(second);
             Core.Log($"{{\"event\":\"eye-reread\",\"had\":{had},\"near\":{(near ? "true" : "false")}}}");
-            if (near) probed = again;
+            // The second read's text, with both reads' steps and time.
+            if (near && again.Selection is Selected reread) probed = again with { Selection = reread with { Tries = 2, Steps = first.Steps + " " + reread.Steps, ReadMs = first.ReadMs + reread.ReadMs } };
         }
         if (Core.Logging) Core.Log($"{{\"event\":\"eye-probe\",\"found\":\"{probed.Found}\",\"why\":\"{probed.Why ?? probed.Role?.ProgrammaticName ?? ""}\",\"ms\":{clock.ElapsedMilliseconds},\"dragged\":{(dragged ? "true" : "false")},\"clicks\":{clicks}}}");
         switch (probed.Found)
         {
             case SelectionReader.Found.Selection when probed.Selection is Selected selection:
-                if (!SelectionReader.HasChinese(selection) || SelectionReader.Length(selection) > 400) { Skip($"not Chinese or too long ({SelectionReader.Length(selection)} characters)"); return; }
+                if (SelectionReader.Worth(selection) != 1) { Skip($"not Chinese or too long ({SelectionReader.Length(selection)} characters)"); return; }
                 // Not in a terminal, even though it says what's selected: a drag there is a copy.
                 if (ForegroundApp.IsTerminal(probed.Process)) { Skip("terminal"); return; }
                 Show(up, Near(selection) ? selection : selection with { Bounds = null }, app, at);
@@ -182,19 +183,20 @@ static class Chip
                 // administrator), as the Mac skips lists, rows, buttons and windows.
                 if (clicks < 2 || !app.MayBeText || !MayBeText(probed.Role)) return;
                 if (probed.Area is Rect area && !area.Contains(new Point(up.X, up.Y))) return;
-                Show(up, null, app, at);
+                Show(up, null, app, at, probed.Steps);
                 break;
         }
     }
 
-    static void Show(InputWatch.POINT up, Selected? selection, ForegroundApp app, long at = 0)
+    static void Show(InputWatch.POINT up, Selected? selection, ForegroundApp app, long at = 0, string tried = "")
     {
         var steps = System.Diagnostics.Stopwatch.StartNew();
         Hide();
-        Bridge.ly_warm_up();
+        Bridge.ly_trace_on(History.IsOn ? 1 : 0); Bridge.ly_count(Bridge.Utf8(selection != null ? "eyeShown" : "eyeShownUnreadable"));
         var warmMs = steps.ElapsedMilliseconds;
         var w = Take(app);
         w.Selection = selection;
+        w.Steps = tried;
         var buildMs = steps.ElapsedMilliseconds - warmMs;
         // One line: where its highlight ends and its text's ink is, as drawn (see Drawn).
         var drawnClock = System.Diagnostics.Stopwatch.StartNew();
@@ -209,26 +211,33 @@ static class Chip
         // Positions only, in device pixels (UiCheck checks them): never the text.
         var bounds = selection?.Bounds is Rect b ? $"[{b.X:0.#},{b.Y:0.#},{b.Width:0.#},{b.Height:0.#}]" : "null";
         Core.Log($"{{\"event\":\"eye\",\"readable\":{(selection != null ? "true" : "false")},\"up\":[{up.X},{up.Y}],\"bounds\":{bounds},\"window\":[{left},{top},{size}],\"settle\":[{w.SettlePx.X:0.###},{w.SettlePx.Y:0.###}],\"scale\":{ScaleAt(up):0.##},\"oneLine\":{((selection?.OneLine ?? false) ? "true" : "false")},\"drawn\":[{drawn.Right?.ToString("0.#") ?? "null"},{drawn.InkMid?.ToString("0.#") ?? "null"}],\"ms\":{(at == 0 ? -1 : (long)System.Diagnostics.Stopwatch.GetElapsedTime(at).TotalMilliseconds)},\"drawnMs\":{drawnMs},\"warmMs\":{warmMs},\"buildMs\":{buildMs},\"placeMs\":{placeMs},\"lag\":{lag},\"waited\":{waited}}}");
-        // The card's work starts once the eye has stayed a moment (or on hover): most selections
-        // are made to copy, and the model's work costs battery.
-        DispatcherTimer? soon = null;
-        soon = new DispatcherTimer(TimeSpan.FromSeconds(0.3), DispatcherPriority.Normal, (_, _) => { soon!.Stop(); Prepare(w); }, Dispatcher.CurrentDispatcher);
+        // The core is told at once, for a selection that was read. It loads the model and starts
+        // the card's work when its policy says: once the eye has stayed a moment, or at the pointer
+        // (most selections are made to copy, and the model's work costs battery).
+        Prepare(w);
     }
 
-    /// Starts the card's work for the eye's selection, once.
+    /// Tells the core the eye is up for this selection, once.
     internal static void Prepare(ChipWindow w)
     {
         if (shown != w || w.Prepared || w.Selection is not Selected s) return;
         w.Prepared = true;
-        Core.Shared.Prepare(s.Passage, s.Start, s.End);
+        Core.Shared.Prepare(s.Passage, s.Start, s.End, s.Origin);
     }
 
-    /// Gone without a click: the work started for it stops too.
+    /// The pointer reached the eye: the core starts the card's work now if it was still waiting.
+    internal static void Hovered(ChipWindow w)
+    {
+        if (shown == w && w.Prepared) Core.Shared.EyeHovered();
+    }
+
+    /// Gone without a click: the core stops the work started for it, half a second later.
     public static void Hide()
     {
         var w = shown;
         shown = null;
         if (w == null) return;
+        Bridge.ly_trace_on(History.IsOn ? 1 : 0); Bridge.ly_count(Bridge.Utf8("eyeHidden"));
         if (w.Prepared) Core.Shared.CancelPrepare();
         w.Leave();
     }
@@ -239,12 +248,13 @@ static class Chip
         shown = null;
         w.Leave();
         Core.Log("{\"event\":\"eye-click\"}");
-        Open(w.Selection);
+        Bridge.ly_trace_on(History.IsOn ? 1 : 0); Bridge.ly_count(Bridge.Utf8("eyeClicked"));
+        Open(w.Selection, w.Steps);
     }
 
-    static async void Open(Selected? selection)
+    static async void Open(Selected? selection, string steps)
     {
-        try { if (Clicked != null) await Clicked(selection); }
+        try { if (Clicked != null) await Clicked(selection, steps); }
         catch (Exception e) { Core.Log($"{{\"event\":\"eye-click-error\",\"type\":\"{e.GetType().Name}\"}}"); }
     }
 
@@ -287,12 +297,14 @@ sealed class ChipWindow : Window
     const double MarkInkX = 0.061, MarkInkY = -0.12;
 
     public Selected? Selection;
+    /// For a selection the app wouldn't say: the steps of the read that found nothing.
+    public string Steps = "";
     /// What it was built with (see Look).
     public readonly string Built = Look();
     public static string Look() => $"{Theme.Dark} {Shortcut.Registered} {Shortcut.Name}";
     /// The app the selection is in (its menu's "Hide the eye in …").
     public string process, path;
-    /// Whether the card's work was started for this eye (see Chip.Prepare).
+    /// Whether the core was told of this eye (see Chip.Prepare).
     public bool Prepared;
     readonly ScaleTransform scale = new(0.6, 0.6, Target / 2, Target / 2);
     readonly Rectangle mark;
@@ -332,7 +344,7 @@ sealed class ChipWindow : Window
         // Not snapped to pixels inside: the circle and the mark keep the same centre at 125%, 150%, 175%.
         Content = new Grid { Children = { button }, RenderTransform = settle, UseLayoutRounding = false };
 
-        hit.MouseEnter += (_, _) => { Hover(true); Chip.Prepare(this); };
+        hit.MouseEnter += (_, _) => { Hover(true); Chip.Hovered(this); };
         hit.MouseLeave += (_, _) => Hover(false);
         hit.MouseLeftButtonDown += (_, e) => { pressed = true; hit.CaptureMouse(); Bounce(); e.Handled = true; };
         hit.MouseLeftButtonUp += (_, e) =>

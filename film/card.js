@@ -682,7 +682,7 @@
   function nuance(note) {
     const lost = note.tag === "lost_in_translation";
     const el = h("div", "lc-note");
-    el.innerHTML = `<div class="lc-note-head"><span class="${lost ? "lost" : "culture"}">${lost ? SYM.translate : SYM.globe}</span>${lost ? "Lost in translation" : "Cultural context"}</div><div class="lc-note-text">${esc(note.text)}</div>`;
+    el.innerHTML = `<div class="lc-note-head"><span class="${lost ? "lost" : "culture"}">${lost ? SYM.translate : SYM.globe}</span>${lost ? "Lost in translation" : note.tag === "usage" ? "Usage" : "Cultural context"}</div><div class="lc-note-text">${esc(note.text)}</div>`;
     return el;
   }
 

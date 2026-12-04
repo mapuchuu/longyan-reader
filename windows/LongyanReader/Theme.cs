@@ -35,6 +35,7 @@ static class Theme
 
     public static Brush NoteLost => Solid(Dark ? 0xE6A3C2 : 0xB05C80);
     public static Brush NoteCulture => Solid(Dark ? 0x94C7C2 : 0x458280);
+    public static Brush NoteUsage => Solid(Dark ? 0xADBFE6 : 0x5C73A8);
 
     /// The Mac renders' backdrop (underPageBackgroundColor), for the gallery.
     public static Brush Backdrop => Solid(Dark ? 0x282828 : 0x969696);

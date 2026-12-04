@@ -2,14 +2,6 @@ import AppKit
 import ApplicationServices
 import LongyanCore
 
-/// Text around a screen point, and which character the point is on.
-/// Used when ⌃⌥L is pressed with nothing selected.
-struct CapturedText {
-    let passage: [Character]
-    let index: Int
-    let appName: String?
-}
-
 /// Screen points here use the global CoreGraphics space: origin at the top-left
 /// of the primary display, y growing downward (what Accessibility expects).
 enum TextCapture {
@@ -17,27 +9,40 @@ enum TextCapture {
     static var trace: [String] = []
     private static func note(_ s: String) { trace.append(s) }
 
-    static func at(_ point: CGPoint) -> CapturedText? {
+    /// Text around a screen point, with an empty range at the character the point is on.
+    /// Used when ⌃⌥L is pressed with nothing selected. (The dev probe's way in; the chain
+    /// asks `word(at:)`.)
+    static func at(_ point: CGPoint) -> Selection? {
         trace = []
-        return accessibility(at: point)
+        if case .found(let s) = word(at: point) { return s }
+        return nil
+    }
+
+    /// The dev probe's way in to `cellSelection(at:)`.
+    static func cell(at point: CGPoint) -> (text: String, frame: CGRect, appName: String?)? {
+        guard case .found(let s) = cellSelection(at: point) else { return nil }
+        return (s.text, s.bounds ?? .zero, s.origin.app)
     }
 
     /// A spreadsheet cell under the point (Numbers), which gives its text but not where each
     /// character is: the whole cell is looked up instead of one word.
-    static func cell(at point: CGPoint) -> (text: String, frame: CGRect, appName: String?)? {
-        guard AXIsProcessTrusted() else { return nil }
+    static func cellSelection(at point: CGPoint) -> ReadOutcome {
+        guard AXIsProcessTrusted() else { return .next(.notTrusted) }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.4)
         var elementRef: AXUIElement?
+        AXSession.count()
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &elementRef) == .success,
-              let element = elementRef else { return nil }
+              let element = elementRef else { return .next(.noElement) }
         var role: CFTypeRef?, frameRef: CFTypeRef?
+        AXSession.count()
         AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-        guard (role as? String) == kAXCellRole else { return nil }
+        guard (role as? String) == kAXCellRole else { return .next(.notText) }
         // Numbers puts a cell's text in its title.
         var text: String?
         for attr in [kAXValueAttribute, kAXTitleAttribute] where text == nil {
             var v: CFTypeRef?
+            AXSession.count()
             AXUIElementCopyAttributeValue(element, attr as CFString, &v)
             if let s = v as? String, s.contains(where: isCJK) { text = s }
         }
@@ -45,26 +50,32 @@ enum TextCapture {
         if let t = text, let r = t.range(of: #", [A-Za-z ]*(header|footer) cell$"#, options: [.regularExpression, .caseInsensitive]) {
             text = String(t[..<r.lowerBound])
         }
-        guard let text else { return nil }
+        guard let text else { return .next(.notText) }
         var frame = CGRect.zero
+        AXSession.count()
         if AXUIElementCopyAttributeValue(element, "AXFrame" as CFString, &frameRef) == .success, let frameRef,
            CFGetTypeID(frameRef) == AXValueGetTypeID() { AXValueGetValue(frameRef as! AXValue, .cgRect, &frame) }
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         note("ax: whole cell")
-        return (text, frame, NSRunningApplication(processIdentifier: pid)?.localizedName)
+        let passage = Array(text)
+        return .found(Selection(passage: passage, range: 0..<passage.count, bounds: frame.width > 0 ? frame : nil,
+                                origin: ReadOrigin(trigger: .pointer, source: .cell, context: .block,
+                                                   app: NSRunningApplication(processIdentifier: pid)?.localizedName)))
     }
 
     // MARK: Accessibility: exact text when the app exposes it.
 
-    static func accessibility(at point: CGPoint) -> CapturedText? {
-        guard AXIsProcessTrusted() else { note("ax: not trusted"); return nil }
+    static func word(at point: CGPoint) -> ReadOutcome {
+        guard AXIsProcessTrusted() else { note("ax: not trusted"); return .next(.notTrusted) }
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.4)
         var elementRef: AXUIElement?
+        AXSession.count()
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &elementRef) == .success,
-              let element = elementRef else { note("ax: no element at point"); return nil }
+              let element = elementRef else { note("ax: no element at point"); return .next(.noElement) }
         var roleRef: CFTypeRef?
+        AXSession.count()
         AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef)
         note("ax: element \((roleRef as? String) ?? "?")")
 
@@ -76,7 +87,7 @@ enum TextCapture {
             hit = r
         } else if let index = indexByBounds(at: point, in: element) {
             hit = CFRange(location: index, length: 1)
-        } else { note("ax: element has no range-for-position"); return nil }
+        } else { note("ax: element has no range-for-position"); return .next(.noRange) }
 
         // The hit must actually be under the cursor; apps return the nearest
         // character even when the point is past the end of a line.
@@ -87,43 +98,46 @@ enum TextCapture {
             if AXValueGetValue(boundsValue as! AXValue, .cgRect, &rect),
                rect.width > 0, !rect.insetBy(dx: -3, dy: -3).contains(point) {
                 note("ax: hit character \(hit.location) is not under the cursor")
-                return nil
+                return .next(.notNear)
             }
         }
 
         var total = 0
         var countRef: CFTypeRef?
+        AXSession.count()
         if AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &countRef) == .success,
            let n = countRef as? Int { total = n }
-        guard hit.location < Int.max / 4 else { note("ax: invalid hit location"); return nil }   // kCFNotFound
+        guard hit.location < Int.max / 4 else { note("ax: invalid hit location"); return .next(.noRange) }   // kCFNotFound
         let start = max(0, hit.location - 400)
         let end = total > 0 ? min(total, hit.location + 400) : hit.location + 400
         var window = CFRange(location: start, length: end - start)
         guard let windowValue = AXValueCreate(.cfRange, &window),
               let textRef = parameterized(element, kAXStringForRangeParameterizedAttribute, windowValue),
-              let text = textRef as? String else { note("ax: no string for range"); return nil }
+              let text = textRef as? String else { note("ax: no string for range"); return .next(.noRange) }
 
         // AX offsets are UTF-16; convert to a Character index.
         let utf16Offset = hit.location - start
         guard utf16Offset >= 0, utf16Offset < text.utf16.count,
-              let stringIndex = String.Index(utf16Offset: utf16Offset, in: text).samePosition(in: text) else { return nil }
+              let stringIndex = String.Index(utf16Offset: utf16Offset, in: text).samePosition(in: text) else { return .next(.rangeOutside) }
         let passage = Array(text)
         let index = text.distance(from: text.startIndex, to: stringIndex)
         guard passage.indices.contains(index), isCJK(passage[index]) else {
             note("ax: character at point is not Chinese")
-            return nil
+            return .next(.notText)
         }
 
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         let app = NSRunningApplication(processIdentifier: pid)?.localizedName
-        return CapturedText(passage: passage, index: index, appName: app)
+        return .found(Selection(passage: passage, range: index..<index, bounds: nil,
+                                origin: ReadOrigin(trigger: .pointer, source: .pointer, context: .block, app: app)))
     }
 
     /// Pages has no range-for-position, but it does give each line's range and each range's
     /// bounds: find the visible line under the point, then the character in it.
     private static func indexByBounds(at point: CGPoint, in element: AXUIElement) -> Int? {
         var visibleRef: CFTypeRef?
+        AXSession.count()
         guard AXUIElementCopyAttributeValue(element, kAXVisibleCharacterRangeAttribute as CFString, &visibleRef) == .success,
               let visibleRef, let visible = cfRange(visibleRef), visible.length > 0, visible.location >= 0,
               visible.location < Int.max / 4, visible.length < 100_000 else { return nil }
@@ -161,6 +175,7 @@ enum TextCapture {
 
     private static func parameterized(_ element: AXUIElement, _ attribute: String, _ param: CFTypeRef) -> CFTypeRef? {
         var out: CFTypeRef?
+        AXSession.count()
         guard AXUIElementCopyParameterizedAttributeValue(element, attribute as CFString, param, &out) == .success else { return nil }
         return out
     }

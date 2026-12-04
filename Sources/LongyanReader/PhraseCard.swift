@@ -13,7 +13,7 @@ struct PhraseView: View {
     /// Read so the card redraws when the tone colours change.
     @Environment(\.toneRevision) private var toneRevision
     @State private var column: CGFloat = 0
-    private let maxRows = 24
+    private let maxRows = ModelPolicy.current.rowLimit
 
     /// Gap between the word column and the meaning column.
     private var gutter: CGFloat { Space.m * scale }
@@ -33,6 +33,9 @@ struct PhraseView: View {
                     ActionSlot(centerAboveBaseline: 5 * scale)
                 }
                 translation
+                if let line = state.kindLine {
+                    Text(line).cardFont(TextSize.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
             }
             // Nothing to list (a selection of only punctuation): no empty Words section.
             if !state.tokens.isEmpty {
@@ -74,7 +77,7 @@ struct PhraseView: View {
 
     private func row(_ token: PhraseToken, number: Int) -> some View {
         let senses = state.senses[token.id] ?? []
-        let syllables = Pinyin.syllables(senses[safe: state.shownSense(token) ?? 0]?.pinyin ?? "")
+        let syllables = Pinyin.syllables(state.pinyin(token))
         let isOpen = state.expanded == token.id
         let dim = particleWords.contains(token.text)
         let pending = state.pending(token)

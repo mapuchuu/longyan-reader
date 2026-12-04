@@ -3,15 +3,23 @@ import ApplicationServices
 import LongyanCore
 import SwiftUI
 
-/// First-run window, in two steps. First Accessibility: why the app needs it, a button to the
-/// right Settings pane, and a check every second that notices once the switch is on. Then the
-/// reading model: offered once, downloaded here with its progress, or found already installed.
+/// The app's one window about itself. At first run, two steps. First Accessibility: why the
+/// app needs it, a button to the right Settings pane, and a check every second that notices
+/// once the switch is on. Then the reading model: offered once, downloaded here with its
+/// progress, or found already installed. Later it is how the app says it is running (opened
+/// again from Finder or the Dock) and that Accessibility is off (the reader selected text and
+/// no eye could come).
 @MainActor
 final class Onboarding {
+    /// Why the window is up, which sets its title and first lines.
+    enum Purpose { case welcome, running, access }
+
     static let shared = Onboarding()
     private var window: NSWindow?
     private var timer: Timer?
     private var closeObserver: NSObjectProtocol?
+    /// Opens Lookup History, from the "running" window. Set by the app.
+    var openHistory: () -> Void = {}
 
     func showIfNeeded() {
         if !AXIsProcessTrusted() { show(); return }
@@ -20,20 +28,36 @@ final class Onboarding {
         Task { if await !LocalModel.isAvailable() { show() } }
     }
 
-    func show() {
+    private var saidAccessIsOff = false
+    private var lastClosed: Date?
+
+    /// The reader selected something and no eye can come, because Accessibility is off: say
+    /// so, once per launch. Not while the window is up, and not in the ten minutes after
+    /// they closed it (they have just read it and chosen Later).
+    func selectionWithoutAccess() {
+        guard !saidAccessIsOff, window == nil, lastClosed.map({ Date().timeIntervalSince($0) > 600 }) ?? true else { return }
+        saidAccessIsOff = true
+        show(.access)
+    }
+
+    func show(_ purpose: Purpose = .welcome) {
         if let window { window.makeKeyAndOrderFront(nil); NSApp.activate(); return }
-        let model = OnboardingModel()
+        StatusFeed.refresh()
+        let model = OnboardingModel(purpose: purpose)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 10),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = "Welcome to Longyan Reader"
+        w.title = purpose == .welcome ? "Welcome to Longyan Reader" : "Longyan Reader"
         w.isReleasedWhenClosed = false
-        w.contentView = NSHostingView(rootView: OnboardingView(model: model) { [weak self] in self?.close() })
+        w.contentView = NSHostingView(rootView: OnboardingView(model: model, history: { [weak self] in self?.close(); self?.openHistory() }) { [weak self] in self?.close() })
         w.center()
         window = w
         w.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
             Task { @MainActor in
+                // The status first: the window's lines are its sentences.
+                StatusFeed.refresh()
+                if model.status != StatusCenter.shared.current { model.status = StatusCenter.shared.current }
                 guard AXIsProcessTrusted(), !model.trusted else { return }
                 model.trusted = true
             }
@@ -42,6 +66,7 @@ final class Onboarding {
         closeObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 model.commitOpenAtLogin(); self?.timer?.invalidate(); self?.timer = nil; self?.window = nil
+                self?.lastClosed = Date()
                 if let o = self?.closeObserver { NotificationCenter.default.removeObserver(o); self?.closeObserver = nil }
             }
         }
@@ -71,6 +96,9 @@ final class Onboarding {
 @MainActor
 final class OnboardingModel: ObservableObject {
     @Published var trusted = AXIsProcessTrusted()
+    /// The app's status, for the lines that are its sentences; kept current while the window is up.
+    @Published var status = StatusCenter.shared.current
+    let purpose: Onboarding.Purpose
     @Published var download = ModelDownloader.shared.state
     /// Whether Qwen is already here, as the model file or in Ollama; nil while Ollama is asked.
     @Published var modelFound: Bool?
@@ -94,10 +122,11 @@ final class OnboardingModel: ObservableObject {
 
     /// A fixed state, for drawing the window with --render-onboarding.
     init(trusted: Bool, download: ModelDownloader.State, found: Bool?, ollama: Bool = false,
-         spaceProblem: String? = nil, timeLeft: String? = nil) {
+         spaceProblem: String? = nil, timeLeft: String? = nil, purpose: Onboarding.Purpose = .welcome, status: AppStatus? = nil) {
         self.trusted = trusted; self.download = download; modelFound = found; foundInOllama = ollama
-        self.spaceProblem = spaceProblem; self.timeLeft = timeLeft
+        self.spaceProblem = spaceProblem; self.timeLeft = timeLeft; self.purpose = purpose
         rendering = true; openAtLogin = true
+        if let status { self.status = status }
     }
 
     /// Ticked the first time the reader gets past Accessibility; after that it's theirs to change.
@@ -109,7 +138,8 @@ final class OnboardingModel: ObservableObject {
         openAtLogin = true
     }
 
-    init() {
+    init(purpose: Onboarding.Purpose = .welcome) {
+        self.purpose = purpose
         ModelDownloader.shared.observe { [weak self] in
             guard let self else { return }
             download = ModelDownloader.shared.state
@@ -155,26 +185,67 @@ final class OnboardingModel: ObservableObject {
 
 struct OnboardingView: View {
     @ObservedObject var model: OnboardingModel
+    var history: () -> Void = {}
     let done: () -> Void
+
+    private static let howTo = "Highlight Chinese text anywhere, then click the eye or press\u{00A0}⌃⌥L."
+    /// The reason, in the status's own sentence, whatever else the status has to say.
+    private static let accessIsOff = AppStatus(reading: .noAccessibility).sentence ?? ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Highlight Chinese text anywhere, then click the eye or press\u{00A0}⌃⌥L.")
-                .font(.headline)
-                .fixedSize(horizontal: false, vertical: true)
-            if model.trusted {
+            if model.purpose == .running {
+                running
+            } else {
+                // Shown because a selection got no eye: the reason comes first.
+                Text(model.purpose == .access && !model.trusted ? Self.accessIsOff : Self.howTo)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if !model.trusted {
+                accessStep
+            } else if model.purpose != .running {
                 Label("Accessibility is on.", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
                 Divider()
                 ModelStep(model: model, done: done)
             } else {
-                accessStep
+                HStack {
+                    Button("Quit") { NSApp.terminate(nil) }
+                    Spacer()
+                    Button("Lookup History", action: history)
+                    Button("Done", action: done).keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(20)
         .frame(width: 460)
         .animation(.easeInOut(duration: 0.2), value: model.trusted)
         .animation(.easeInOut(duration: 0.2), value: model.modelFound)
+    }
+
+    /// Opened again while it runs: that it is running, where its menu is, how to use it, and
+    /// whatever the status has to say.
+    @ViewBuilder private var running: some View {
+        Text("Longyan Reader is running.").font(.headline)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let mark = Icons.mark(size: 16) {
+                Image(nsImage: mark).renderingMode(.template).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+            }
+            Text("Its menu is this icon in the menu bar, at the top of the screen.")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if model.trusted {
+            Text(Self.howTo).fixedSize(horizontal: false, vertical: true)
+            if let sentence = model.status.sentence, model.status.headline != .noAccessibility {
+                Label(sentence, systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            Label(Self.accessIsOff, systemImage: "exclamationmark.triangle")
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     @ViewBuilder private var accessStep: some View {
@@ -184,7 +255,7 @@ struct OnboardingView: View {
             Label("Move Longyan Reader to your Applications folder first.", systemImage: "folder")
                 .foregroundStyle(.secondary)
         }
-        Text("Turn on Longyan Reader in Privacy & Security › Accessibility.")
+        Text("Click Open System Settings. If Longyan Reader isn't in the list, click + and choose it from Applications. Then switch it on. If it's already on, switch it off and on again.")
             .fixedSize(horizontal: false, vertical: true)
             .foregroundStyle(.secondary)
         HStack {

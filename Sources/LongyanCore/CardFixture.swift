@@ -74,7 +74,7 @@ package enum CardFixture {
         guard let text = json["text"] as? String, !text.isEmpty else { return nil }
         var warnings: [String] = []
         let passage = Array(text)
-        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .accessibility, appName: nil)
+        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .focused, appName: nil)
         let state = PhraseState(selection: selection, dict: dict)
         if let t = json["translation"] as? String { state.translation = t }
         else if let e = json["translationError"] as? String { state.translationError = e.components(separatedBy: "No translation · ").last ?? e }

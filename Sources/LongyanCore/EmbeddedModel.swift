@@ -49,42 +49,168 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// The tokens now in the context, so a request that starts the same way (the system
     /// prompt, the worked examples) only reads what's new.
     private var cached: [llama_token] = []
-    /// A saved state, in pages of its own that go straight back to the system when it's dropped.
-    /// (In Swift arrays, freed 58 MB blocks stayed with the process: 4 kept states grew to ~700 MB.)
-    private final class Snapshot {
-        let tokens: [llama_token]
-        let count: Int
-        let bytes: UnsafeMutableRawPointer
-        init?(tokens: [llama_token], count: Int) {
-            #if os(Windows)
-            guard let p = VirtualAlloc(nil, SIZE_T(count), DWORD(MEM_COMMIT | MEM_RESERVE), DWORD(PAGE_READWRITE)) else { return nil }
-            #else
-            guard let p = mmap(nil, count, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0), p != MAP_FAILED else { return nil }
-            #endif
-            self.tokens = tokens; self.count = count; bytes = p
-        }
-        #if os(Windows)
-        deinit { VirtualFree(bytes, 0, DWORD(MEM_RELEASE)) }
-        #else
-        deinit { munmap(bytes, count) }
-        #endif
-    }
+    /// A saved state of the model (PrefixStore.swift).
+    private typealias Snapshot = SavedState
     private var snapshots: [Snapshot] = []
     /// Each is 58–81 MB (Qwen 3.5 4B's recurrent state is ~53 MB, plus ~0.03 MB a prompt token).
     /// In every test, each reuse was of the latest one; two cover a card's pick and translation.
-    private static let maxSnapshots = 2
+    /// Where the policy keeps none (`keptPrompts` 0), none is saved.
+    private static var maxSnapshots: Int { ModelPolicy.current.keptPrompts }
     /// The states after each kind of prompt's fixed start (a pick's, a translation's).
-    private var prefixes: [Snapshot] = []
-    private static let maxPrefixes = 2
+    private var prefixes = PrefixStore()
+    private static var maxPrefixes: Int { ModelPolicy.current.keptPrefixes }
     static let contextSize: UInt32 = 2048
-    /// Like Ollama, the model (about 3 GB) is let go after five idle minutes; the next lookup,
-    /// or selecting Chinese text (warmUp), loads it again in about a second.
+
+    // MARK: Measuring (--bench). Nothing here changes a request or its answer.
+
+    /// One request to the model, as `--bench` counts it. Kept only while `recordCalls(true)`:
+    /// the app never turns it on.
+    package struct Call: Sendable {
+        /// `json` is a written reply held to a grammar; the too-long kinds never reached the model.
+        package enum Kind: String, Sendable { case pick, write, json, pickTooLong = "pick-too-long", writeTooLong = "write-too-long" }
+        /// What the prompt read started from: nothing, a kept fixed start (a prefix hit), or
+        /// the kept state of this whole prompt (seen before).
+        package enum Reuse: String, Sendable { case none, prefix, whole }
+        package let kind: Kind
+        /// The whole prompt, and the part of it the model had to read this time.
+        package let promptTokens: Int, newTokens: Int
+        /// Tokens written; for a pick, the numbers picked.
+        package let outTokens: Int
+        package let reuse: Reuse
+        /// Reading the prompt (tokenizing, restoring, decoding, saving states), then answering;
+        /// `saveMs` is the part of `promptMs` spent copying states out.
+        package let promptMs: Double, outMs: Double, saveMs: Double
+    }
+    private static let recording = StopFlag()
+    private static let callLock = NSLock()
+    private static var calls: [Call] = []
+    package static func recordCalls(_ on: Bool) { if on { recording.set() } else { recording.clear() } }
+    /// The calls recorded since the last take, oldest first.
+    package static func takeCalls() -> [Call] { callLock.withLock { let c = calls; calls = []; return c } }
+    private static func note(_ call: @autoclosure () -> Call) {
+        guard recording.isSet else { return }
+        let c = call()
+        callLock.withLock { calls.append(c) }
+    }
+    /// How the requests asked of the model ended, since the process began: for the checks that
+    /// count work (--card-work). `skipped` were cancelled before the model read anything,
+    /// `stopped` part way.
+    /// `prepared` of those asked were started before a click (`JobLevel.prepared`).
+    package struct JobCounts: Sendable { package var asked = 0, prepared = 0, answered = 0, skipped = 0, stopped = 0, failed = 0, loads = 0 }
+    private static var _jobCounts = JobCounts()
+    package static var jobCounts: JobCounts { callLock.withLock { _jobCounts } }
+    private static func count(_ change: (inout JobCounts) -> Void) { callLock.withLock { change(&_jobCounts) } }
+    /// Counts how a request ended, from the error it ended with (nil: it answered).
+    private static func countEnd(_ error: Error?, read: Bool) {
+        count { n in
+            if error == nil { n.answered += 1 } else if error is CancellationError { if read { n.stopped += 1 } else { n.skipped += 1 } } else { n.failed += 1 }
+        }
+    }
+    /// LONGYAN_FAULT, for the checks of what a card does when the model doesn't work: a list such
+    /// as `hang` or `fail,hang,ok`, one item per request in the order they are asked, the last
+    /// item for every request after. `hang`: the request reads nothing and gives nothing until it
+    /// is stopped (a model stuck in a read). `fail`: it fails as a load with no memory for a
+    /// context does. `ok`: it runs. Unset (always, outside a check), nothing changes.
+    private static let faults: [String]? = ProcessInfo.processInfo.environment["LONGYAN_FAULT"].map { $0.split(separator: ",").map(String.init) }
+    private static var faultsUsed = 0
+    /// Called on the queue at the start of each request's work: does what LONGYAN_FAULT says
+    /// for this request, if anything.
+    private static func injectFault(_ stop: StopFlag) throws {
+        guard let faults, !faults.isEmpty else { return }
+        let fault = callLock.withLock { () -> String in
+            defer { faultsUsed += 1 }
+            return faults[min(faultsUsed, faults.count - 1)]
+        }
+        switch fault {
+        case "hang":
+            while !stop.isSet && !exiting.isSet { Thread.sleep(forTimeInterval: 0.01) }
+            throw CancellationError()
+        case "fail": throw error("couldn't create a context")
+        default: return
+        }
+    }
+
+    /// What the latest `read` started from, and how long it spent saving states. Set on the queue.
+    private var lastReuse = Call.Reuse.none
+    private var lastSaveMs = 0.0
+
+    /// For --bench: loads the model if it isn't loaded. The milliseconds it took; nil if it couldn't.
+    package func benchLoad() -> Double? {
+        queue.sync {
+            let t = Date()
+            guard (try? self.loadIfNeeded()) != nil else { return nil }
+            return Date().timeIntervalSince(t) * 1000
+        }
+    }
+    /// For --bench-reload: lets the model go, as the idle timer does. The milliseconds it took.
+    package func benchFree() -> Double {
+        queue.sync { let t = Date(); self.free(.idle); return Date().timeIntervalSince(t) * 1000 }
+    }
+    /// For --bench-cancel: returns once the model has finished what it had when this was called.
+    package func benchIdle() { queue.sync {} }
+    /// For --bench-cancel: the next time llama asks whether to stop (the abort callback), the
+    /// answer is yes, once. That is a stop landing inside a piece, as every stop does on a CPU.
+    package func benchStopInsideNextPiece() { stopInsideNext.set() }
+    package func benchStopInsideWasTaken() -> Bool { let taken = !stopInsideNext.isSet; stopInsideNext.clear(); return taken }
+    private let stopInsideNext = StopFlag()
+    /// For --bench-reload: drops the saved states, as a memory warning does.
+    package func benchDropStates() { queue.sync { self.snapshots = []; self.prefixes.removeAll() } }
+    /// For --bench's header: the loaded model and context, in numbers.
+    package func benchInfo() -> String {
+        queue.sync {
+            guard let model, let ctx else { return "not loaded" }
+            return "model \(llama_model_size(model) >> 20) MiB, \(llama_model_n_params(model) / 1_000_000) M params, "
+                + "\(llama_model_n_layer(model)) layers, hybrid \(llama_model_is_hybrid(model)), context \(llama_n_ctx(ctx)), "
+                + "threads \(llama_n_threads(ctx))/\(llama_n_threads_batch(ctx))"
+        }
+    }
+    /// Like Ollama, the model (about 3 GB) is let go when it has been idle for the policy's
+    /// `idleUnload` (five minutes on a Mac with room, two on a tight one); the next lookup, or
+    /// selecting Chinese text (warmUp), loads it again in about a second.
     /// LONGYAN_IDLE_UNLOAD=seconds changes it (--pressure's wait turns it off with 0).
-    private static let idleUnload: TimeInterval = {
-        guard let v = ProcessInfo.processInfo.environment["LONGYAN_IDLE_UNLOAD"].flatMap(Double.init) else { return 300 }
-        return v > 0 ? v : .infinity
-    }()
-    private var lastUse = Date()
+    private static var idleUnload: TimeInterval { ModelPolicy.current.idleUnload }
+    /// When the model last did anything: a load, or a request of any level. On the queue.
+    private var lastActive = Date()
+    /// When a reader last asked the model for something (or it was loaded): what the idle
+    /// clock counts from. A claim sets it from the main thread, so it sits behind a lock.
+    private let askedLock = NSLock()
+    private var lastAsked = Date()
+    /// Why the model was last let go, and when it was last loaded after memory pressure had
+    /// taken it. On the queue.
+    private var unloadedBy = ModelState.Unloaded.never
+    private var reloadedAfterPressure: Date?
+
+    // MARK: State
+
+    private let stateLock = NSLock()
+    private var _state = ModelState.unloaded(.never)
+    /// Where the model is in its life. Only its queue changes this; anyone may read it, and
+    /// reading never waits for the queue.
+    package var state: ModelState {
+        let s = stateLock.withLock { _state }
+        // A job started before a click counts as asked for once a card has claimed it.
+        if case .busy = s, let level = busy { return .busy(level) }
+        return s
+    }
+    /// Told of each change of `state`, on the model's queue: don't wait on the model in it.
+    nonisolated(unsafe) package static var onStateChange: (@Sendable (ModelState) -> Void)?
+    private func set(_ new: ModelState) {
+        let changed = stateLock.withLock { () -> Bool in
+            if _state == new { return false }
+            _state = new
+            return true
+        }
+        guard changed else { return }
+        LocalModel.modelChanged(new)
+        Self.onStateChange?(new)
+    }
+    /// After memory pressure took the model: for the policy's hold-off, only a request a
+    /// reader asked for loads it again. An eye's warm-up doesn't, and `CardWork` starts no
+    /// work before a click.
+    package var heldOff: Bool {
+        if case .unloaded(.pressure(let until)) = stateLock.withLock({ _state }) { return Date() < until }
+        return false
+    }
     private var backendReady = false
     private var exitHandlerSet = false
     #if canImport(Darwin)
@@ -119,9 +245,74 @@ package final class EmbeddedModel: @unchecked Sendable {
     /// primed (`primesPrefixes`), their state is read in now, so a card reads only its own part.
     func warmUp(systems: [String] = []) {
         queue.async {
-            guard (try? self.loadIfNeeded()) != nil, Self.primesPrefixes else { return }
+            let restore = Self.lowerThisThread()
+            defer { restore() }
+            // A warm-up is a guess that a card will be asked for: not enough to take the memory
+            // back just after the system was short of it.
+            guard !self.heldOff, (try? self.loadIfNeeded()) != nil, Self.primesPrefixes else { return }
             for text in systems { if !self.prime(text) { break } }
         }
+    }
+
+    // MARK: The model's threads at the policy's priority
+
+    /// The CPU's threads for the model, kept for as long as the context, when the policy wants
+    /// them below normal (`ModelPolicy.lowPriority`): ggml makes its threads anew for each step
+    /// at normal priority unless it is given a pool of its own, made at a priority. One pool for
+    /// replies and one for reading a prompt, when their thread counts differ. Empty otherwise.
+    private var threadPools: [OpaquePointer] = []
+
+    /// The CPU backend's own `ggml_threadpool_new` / `_free`: on Windows the backend is a DLL
+    /// ggml chooses at load (one per kind of CPU), so they are asked of it, not linked.
+    private static func poolFunctions() -> (new: @convention(c) (UnsafeMutablePointer<ggml_threadpool_params>?) -> OpaquePointer?,
+                                            free: @convention(c) (OpaquePointer?) -> Void)? {
+        guard let cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU), let reg = ggml_backend_dev_backend_reg(cpu),
+              let new = ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_new"),
+              let free = ggml_backend_reg_get_proc_address(reg, "ggml_threadpool_free") else { return nil }
+        return (unsafeBitCast(new, to: (@convention(c) (UnsafeMutablePointer<ggml_threadpool_params>?) -> OpaquePointer?).self),
+                unsafeBitCast(free, to: (@convention(c) (OpaquePointer?) -> Void).self))
+    }
+
+    /// Gives the context pools of threads below normal priority, where the policy says so. If
+    /// the backend won't make them, ggml's own threads (normal priority) do the work as before.
+    private func attachThreads(_ c: OpaquePointer) {
+        guard ModelPolicy.current.lowPriority, threadPools.isEmpty, let fn = Self.poolFunctions() else { return }
+        func pool(_ n: Int32) -> OpaquePointer? {
+            var p = ggml_threadpool_params_default(n)
+            p.prio = GGML_SCHED_PRIO_LOW
+            return fn.new(&p)
+        }
+        let n = llama_n_threads(c), nBatch = llama_n_threads_batch(c)
+        guard let replies = pool(n) else { return }
+        threadPools = [replies]
+        var reading: OpaquePointer?
+        if nBatch != n, let b = pool(nBatch) { threadPools.append(b); reading = b }
+        llama_attach_threadpool(c, replies, reading)   // (nil: replies' pool for both)
+        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
+            FileHandle.standardError.write(Data("timing: model threads below normal priority, pools of \(n) and \(nBatch)\n".utf8))
+        }
+    }
+
+    /// After the context that used them is freed.
+    private func freeThreads() {
+        guard !threadPools.isEmpty, let fn = Self.poolFunctions() else { threadPools = []; return }
+        threadPools.forEach { fn.free($0) }
+        threadPools = []
+    }
+
+    /// On Windows, where the policy wants the model's threads below normal: the queue's thread
+    /// too, for as long as a job of the model's runs on it (it does a share of each step). The
+    /// returned closure puts it back as it was, so the system's other work on that thread
+    /// isn't left lower. Elsewhere it does nothing (macOS has no lower priority for these).
+    private static func lowerThisThread() -> () -> Void {
+        #if os(Windows)
+        guard ModelPolicy.current.lowPriority else { return {} }
+        let thread = GetCurrentThread(), was = GetThreadPriority(thread)
+        _ = SetThreadPriority(thread, -1)   // THREAD_PRIORITY_BELOW_NORMAL
+        return { _ = SetThreadPriority(thread, was) }
+        #else
+        return {}
+        #endif
     }
 
     /// Requests queued and not yet started: priming gives way to them.
@@ -130,34 +321,33 @@ package final class EmbeddedModel: @unchecked Sendable {
     private func queued() { waitingLock.withLock { waiting += 1 } }
     private func started() { waitingLock.withLock { waiting -= 1 } }
 
-    /// On a CPU, where reading a prompt is most of a card's time, the state after each kind of
-    /// request's instructions is kept even when they're short, and made ahead of the first card
-    /// (warmUp), and a prompt reuses the longest kept start it begins with. On the Mac's GPU those
-    /// ~50 tokens take ~15 ms, so it keeps its own rule (only starts of 64 tokens or more).
-    /// Reading the instructions apart from the rest changes the last digits of the numbers on
-    /// the CPU, and with them a near tie now and then, but toward the Mac's answers: in the speed
-    /// job 1 of 27 bridge cards and 2 of 184 eval picks differ from the Mac's with it, 3 and 3
-    /// without. LONGYAN_PRIME=0 turns it off.
-    #if os(Windows)
-    static let primesPrefixes = ProcessInfo.processInfo.environment["LONGYAN_PRIME"] != "0"
-    #else
-    static let primesPrefixes = ProcessInfo.processInfo.environment["LONGYAN_PRIME"] == "1"
-    #endif
+    /// The state after each kind of request's instructions is kept even when they're short
+    /// (about 50 tokens): made ahead of the first card when the model is free (warmUp), else by
+    /// the first request of the kind as it reads them (`read`). A prompt starts from the
+    /// longest kept start it begins with (`PrefixStore`).
+    /// Reading the instructions apart from the rest changes the last digits of the numbers,
+    /// and with them a near tie now and then. On a CPU that went toward the Mac's answers: in
+    /// the speed job 1 of 27 bridge cards and 2 of 184 eval picks differed from the Mac's with
+    /// it, 3 and 3 without. Which machines prime is ModelPolicy's (all that run the model);
+    /// LONGYAN_PRIME=0 or 1 turns it off or on.
+    static var primesPrefixes: Bool { ModelPolicy.current.primesPrefixes }
 
     /// Reads in one system turn and keeps its state as a prefix. False when a request is waiting.
     private func prime(_ system: String) -> Bool {
         guard let ctx, let model, llama_model_is_hybrid(model) || llama_model_is_recurrent(model) else { return false }
         if waitingLock.withLock({ waiting }) > 0 { return false }
         let tokens = tokenize("<|im_start|>system\n\(system)<|im_end|>\n")
-        guard tokens.count >= Self.prefixMin, !prefixes.contains(where: { $0.tokens == tokens }) else { return true }
+        guard tokens.count >= Self.prefixMin, Self.maxPrefixes > 0, !prefixes.holds(tokens) else { return true }
         let started = Date()
+        // While this is set, a request that joins the queue stops the read (`shouldStop`).
+        runLock.withLock { priming = true }
+        set(.busy(.priming))
+        defer { runLock.withLock { priming = false }; set(.ready) }
         llama_memory_clear(llama_get_memory(ctx), true)
         cached = []
         do { try decode(tokens, startingAt: 0) } catch { cached = []; return false }
-        if let p = save(tokens) {
-            prefixes.append(p)
-            if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
-        }
+        if shouldStop() { llama_memory_clear(llama_get_memory(ctx), true); cached = []; return false }
+        if let p = save(tokens) { prefixes.keep(p, pinned: true, limit: Self.maxPrefixes) }
         llama_memory_clear(llama_get_memory(ctx), true)
         cached = []
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
@@ -185,6 +375,7 @@ package final class EmbeddedModel: @unchecked Sendable {
             backendReady = true
         }
         let loadStarted = Date()
+        set(.loading)
         var mp = llama_model_default_params()
         mp.n_gpu_layers = 99
         #if os(Windows)
@@ -220,13 +411,15 @@ package final class EmbeddedModel: @unchecked Sendable {
             return llama_model_load_from_file(path, mp)
         }
         guard let m = loaded else {
-            if Self.exiting.isSet { throw CancellationError() }
+            if Self.exiting.isSet { set(.unloaded(unloadedBy)); throw CancellationError() }
             #if os(Windows)
             // On the GPU: likely short of its memory. The CPU instead, at once.
             if gpu != nil { Self.markGPU(false); Self.gpuFailed("the model didn't load on the GPU"); return try loadIfNeeded() }
             #endif
             Self.brokenFlag.set()
-            loadError = Self.error("couldn't load \(path)"); throw loadError!
+            loadError = Self.error("couldn't load \(path)")
+            set(.unloaded(.failed(.unloadable)))
+            throw loadError!
         }
         let modelMs = Date().timeIntervalSince(loadStarted) * 1000
         if let ids = Self.outputTokens {
@@ -241,20 +434,14 @@ package final class EmbeddedModel: @unchecked Sendable {
         // Only the last token's next-word odds are ever read. By default the work buffer is sized
         // for odds at every token of a batch (~250k numbers each), about 0.5 GB with nothing in it.
         cp.n_outputs_max = 1
-        cp.n_threads = Int32(max(1, min(8, ProcessInfo.processInfo.activeProcessorCount - 2)))
-        cp.n_threads_batch = cp.n_threads
-        #if os(Windows)
-        // On the CPU every thread counts: the fast cores' threads, hyperthreads included, less one
-        // for the app (with all of them, the card missed an Esc in the UI check), and only the
-        // fast cores on a chip that also has slow ones. On CI's 2 cores and 4 threads, 3 write a
-        // reply 1.3x as fast as 2; on a 4-core Arm, 3 make a word card 19 s -> 13 s.
-        if let n = Self.fastThreads() {
-            cp.n_threads = Int32(max(1, min(n - 1, 8))); cp.n_threads_batch = Int32(max(1, min(n - 1, 16)))
-        }
-        #endif
+        // ModelPolicy's counts (and LONGYAN_THREADS, LONGYAN_THREADS_BATCH). On the CPU every
+        // thread counts: the fast cores' threads, hyperthreads included, less one for the app
+        // (with all of them, the card missed an Esc in the UI check), and only the fast cores on
+        // a chip that also has slow ones. On CI's 2 cores and 4 threads, 3 write a reply 1.3x
+        // as fast as 2; on a 4-core Arm, 3 make a word card 19 s -> 13 s.
+        cp.n_threads = ModelPolicy.current.threads
+        cp.n_threads_batch = ModelPolicy.current.threadsBatch
         let env = ProcessInfo.processInfo.environment
-        if let t = env["LONGYAN_THREADS"].flatMap(Int32.init) { cp.n_threads = t; cp.n_threads_batch = t }
-        if let t = env["LONGYAN_THREADS_BATCH"].flatMap(Int32.init) { cp.n_threads_batch = t }
         if let u = env["LONGYAN_UBATCH"].flatMap(UInt32.init) { cp.n_ubatch = u }
         if let f = env["LONGYAN_FA"].flatMap(Int32.init) { cp.flash_attn_type = llama_flash_attn_type(rawValue: f) }
         guard let c = llama_init_from_model(m, cp) else {
@@ -262,7 +449,9 @@ package final class EmbeddedModel: @unchecked Sendable {
             #if os(Windows)
             if gpu != nil { Self.markGPU(false); Self.gpuFailed("no context on the GPU"); return try loadIfNeeded() }
             #endif
-            contextFailedAt = Date(); throw Self.error("couldn't create a context")
+            contextFailedAt = Date()
+            set(.unloaded(.failed(.noMemory)))
+            throw Self.error("couldn't create a context")
         }
         #if os(Windows)
         onGPU = gpu != nil
@@ -280,6 +469,21 @@ package final class EmbeddedModel: @unchecked Sendable {
             #endif
         }
         model = m; ctx = c; vocab = llama_model_get_vocab(m)
+        attachThreads(c)
+        Self.count { $0.loads += 1 }
+        if case .pressure = unloadedBy { reloadedAfterPressure = Date() }
+        set(.ready)
+        // A stop reaches a read in progress: llama asks this between the steps of its work on
+        // a CPU (ggml's CPU backend, before each graph node), so a cancelled read ends at the
+        // next step there instead of running on for seconds. A GPU's part of the work isn't
+        // asked about (in this llama.cpp Metal's backend doesn't take the callback): there a
+        // read stops between pieces (`decode`). On the Mac only the first step of a piece, the
+        // word table's rows, runs on the CPU and asks.
+        llama_set_abort_callback(c, { data in
+            let m = Unmanaged<EmbeddedModel>.fromOpaque(data!).takeUnretainedValue()
+            if m.stopInsideNext.isSet { m.stopInsideNext.clear(); return true }
+            return m.shouldStop()
+        }, Unmanaged.passUnretained(self).toOpaque())
         // ggml frees its Metal device at exit and asserts nothing still uses it, so the context
         // and model must go first. Exit handlers run newest first, and ggml registers its own
         // when the device is first used (during the load above), so ours is registered after.
@@ -295,37 +499,66 @@ package final class EmbeddedModel: @unchecked Sendable {
             exitHandlerSet = true
         }
         // On an 8 GB Mac the model is most of what the app uses. When memory runs short the
-        // saved states go first (up to ~230 MB); if it's critical the model goes too, and the
-        // next lookup loads it again. The handler runs on the queue, so never mid-request.
-        // (Apple's systems only: other platforms' apps call `relieve` from their own signal.)
+        // saved states go first (up to ~300 MB), and the model too when nothing has used it
+        // for a while; if it's critical the model goes at once, and the next lookup loads it
+        // again (`relieve`). The handler runs on the queue, so never mid-request.
+        // (Apple's systems only: nothing sends this on other platforms yet.)
         #if canImport(Darwin)
         if pressure == nil {
             let src = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: queue)
             src.setEventHandler { [unowned self, unowned src] in
-                self.relieve(critical: src.data.contains(.critical))
+                self.relieve(src.data.contains(.critical) ? .critical : .warning)
             }
             src.resume()
             pressure = src
         }
         #endif
-        noteUse()
+        // A load starts the idle clock: a model loaded for an eye nobody clicked goes too.
+        noteUse(asked: true)
     }
 
-    /// Memory is short: the saved states go; if it's critical, the model too.
-    private func relieve(critical: Bool) {
+    /// Memory is short. What goes is ModelPolicy's: the saved states always; the model too at
+    /// a critical notice, or at a warning when nothing has used it for a while.
+    private func relieve(_ level: ModelPolicy.PressureLevel) {
+        snapshots = []; prefixes.removeAll()
+        let did = ctx == nil ? "the model isn't loaded" : relieveModel(level)
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
-            FileHandle.standardError.write(Data("memory pressure: \(critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard))\n".utf8))
+            FileHandle.standardError.write(Data("memory pressure: \(level == .critical ? "critical" : "warning") at \(Date().formatted(date: .omitted, time: .standard)): saved states dropped; \(did)\n".utf8))
         }
-        snapshots = []; prefixes = []
-        if critical, ctx != nil { free() }
+    }
+
+    /// The model's part of `relieve`, when it is loaded. Says what was done, for the timing line.
+    private func relieveModel(_ level: ModelPolicy.PressureLevel) -> String {
+        let policy = ModelPolicy.current, now = Date()
+        let until = now.addingTimeInterval(policy.pressureHoldOff)
+        switch policy.relief(level) {
+        case .dropStates:
+            return "the model stays"
+        case .unloadNow:
+            free(.pressure(until: until))
+            return "the model let go"
+        case .unloadIfIdle(let idle):
+            // Used a moment ago, or about to be: the reader is in the middle of a lookup, and
+            // loading it again would cost them more than it gives the system.
+            let unused = now.timeIntervalSince(lastActive)
+            if unused < idle || waitingLock.withLock({ waiting }) > 0 {
+                return String(format: "the model stays (used %.0f s ago)", unused)
+            }
+            // Loaded again since memory pressure last took it: left be for the hold-off.
+            if let at = reloadedAfterPressure, now.timeIntervalSince(at) < policy.pressureHoldOff {
+                return String(format: "the model stays (loaded again %.0f s ago, after the last time)", now.timeIntervalSince(at))
+            }
+            free(.pressure(until: until))
+            return String(format: "the model let go (unused for %.0f s)", unused)
+        }
     }
 
     /// For --pressure: what the handler would do, run as if macOS had sent it.
-    package func simulatePressure(critical: Bool) { queue.sync { relieve(critical: critical) } }
+    package func simulatePressure(critical: Bool) { queue.sync { relieve(critical ? .critical : .warning) } }
 
     /// For --pressure: whether the model is loaded, and the saved states it holds.
     package func memoryState() -> (loaded: Bool, states: Int, stateMB: Double) {
-        queue.sync { (ctx != nil, snapshots.count + prefixes.count, Double((snapshots + prefixes).reduce(0) { $0 + $1.count }) / 1e6) }
+        queue.sync { (ctx != nil, snapshots.count + prefixes.count, Double(snapshots.reduce(prefixes.bytes) { $0 + $1.count }) / 1e6) }
     }
 
     /// Quitting: waits out a load or request in progress (a request stops at its next token),
@@ -336,22 +569,47 @@ package final class EmbeddedModel: @unchecked Sendable {
         if DispatchQueue.getSpecific(key: Self.onQueue) != nil { free() } else { queue.sync { free() } }
     }
 
-    /// Called on the queue after each load and request.
-    private func noteUse() {
-        lastUse = Date()
-        guard Self.idleUnload.isFinite else { return }
-        queue.asyncAfter(deadline: .now() + Self.idleUnload + 1) {
-            if self.ctx != nil, Date().timeIntervalSince(self.lastUse) >= Self.idleUnload { self.free() }
-        }
+    /// Called on the queue after each load and request. `asked`: a reader asked for it, so
+    /// the idle clock starts again. Work started on a guess before a click doesn't count: a
+    /// person editing Chinese text would otherwise keep the model for good without opening a card.
+    private func noteUse(asked: Bool) {
+        lastActive = Date()
+        if asked { readerAsked() }
     }
 
-    private func free() {
+    /// A reader asked the model for something, or took over work started before their click
+    /// (`JobTicket.claim`): the idle clock counts from now. From any thread.
+    fileprivate func readerAsked() {
+        askedLock.withLock { lastAsked = Date() }
+        guard Self.idleUnload.isFinite else { return }
+        queue.asyncAfter(deadline: .now() + Self.idleUnload + 1) { self.unloadIfIdle() }
+    }
+
+    /// On the queue, `idleUnload` after each thing a reader asked for.
+    private func unloadIfIdle() {
+        guard ctx != nil, Date().timeIntervalSince(askedLock.withLock { lastAsked }) >= Self.idleUnload else { return }
+        // A request is waiting behind this: it would only load the model again. If it is work
+        // on a guess, nothing else looks again, so this does.
+        if waitingLock.withLock({ waiting }) > 0 {
+            queue.asyncAfter(deadline: .now() + 10) { self.unloadIfIdle() }
+            return
+        }
+        free(.idle)
+    }
+
+    /// Lets the model go. `why` is what `state` then says: the idle clock, memory pressure, or
+    /// nothing a reader needs to know (quitting, the GPU's choice changed).
+    private func free(_ why: ModelState.Unloaded = .never) {
+        let loaded = ctx != nil || model != nil
+        if loaded { set(.unloading) }
         if let ctx { llama_free(ctx) }
+        freeThreads()
         if let model { llama_model_free(model) }
-        ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes = []
+        ctx = nil; model = nil; vocab = nil; cached = []; snapshots = []; prefixes.removeAll()
         #if os(Windows)
         if onGPU { onGPU = false; Self.markGPU(false) }
         #endif
+        if loaded { unloadedBy = why; set(.unloaded(why)) }
     }
 
     /// Streams a chat reply. `messages` are role/content pairs as sent to Ollama; `grammar`
@@ -364,18 +622,33 @@ package final class EmbeddedModel: @unchecked Sendable {
         AsyncThrowingStream { continuation in
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
+            Trace.modelCall()
+            let job = Job(stop: stop)
+            Self.count { $0.asked += 1; if job.levelNow == .prepared { $0.prepared += 1 } }
             queued()
             queue.async {
                 self.started()
+                let restore = Self.lowerThisThread()
+                defer { restore() }
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
+                    // Work started before a click that reaches the model in the hold-off after
+                    // memory pressure took it is dropped: only a reader's request loads it then.
+                    if job.levelNow != .asked, self.heldOff { throw CancellationError() }
                     try self.loadIfNeeded()
+                    self.begin(job)
+                    defer { self.end() }
+                    reading = true
+                    try Self.injectFault(stop)
                     try self.generate(prompt: Self.render(messages), maxTokens: maxTokens ?? 512, grammar: grammar,
                                       banned: self.wordTokens(banned), endsAt: endsAt, stop: stop) { continuation.yield($0) }
-                    self.noteUse()
+                    self.noteUse(asked: job.levelNow == .asked)
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }
@@ -408,8 +681,7 @@ package final class EmbeddedModel: @unchecked Sendable {
 
     private var imStart: llama_token { tokenize("<|im_start|>").first ?? -1 }
     /// The shortest fixed start worth keeping a state for.
-    private static let prefixMin: Int = ProcessInfo.processInfo.environment["LONGYAN_PREFIX_MIN"].flatMap(Int.init)
-        ?? (primesPrefixes ? 16 : 64)
+    private static var prefixMin: Int { ModelPolicy.current.prefixMin }
 
     private func read(_ tokens: [llama_token]) throws -> Int {
         guard let ctx, let model else { throw Self.error("not loaded") }
@@ -422,10 +694,12 @@ package final class EmbeddedModel: @unchecked Sendable {
         let memory = llama_get_memory(ctx)
         var keep = 0
         let body = Array(tokens.dropLast())
+        lastReuse = .none; lastSaveMs = 0
         if !llama_model_is_recurrent(model) && !llama_model_is_hybrid(model) {
             while keep < min(cached.count, tokens.count - 1) && cached[keep] == tokens[keep] { keep += 1 }
             if keep == 0 { llama_memory_clear(memory, true) } else { _ = llama_memory_seq_rm(memory, 0, Int32(keep), -1) }
             cached = Array(tokens[..<keep])
+            if keep > 0 { lastReuse = .prefix }
             try decode(Array(tokens[keep...]), startingAt: keep)
         } else {
             llama_memory_clear(memory, true)
@@ -436,41 +710,53 @@ package final class EmbeddedModel: @unchecked Sendable {
                 snapshots.append(snapshots.remove(at: i))   // most recently used last
                 cached = body
                 keep = body.count
+                lastReuse = .whole
             } else {
                 // The fixed start of the prompt (the instructions and worked examples, up to the
                 // last user turn) is the same for every lookup of a kind, so its state is kept
                 // too, and a new passage reads only its own turn.
                 let starts = body.indices.filter { body[$0] == imStart }
                 let cut = starts.count >= 2 ? starts[starts.count - 2] : 0
-                // Where prefixes are primed, the system turn alone may be kept, and a prompt with
-                // worked examples after it starts from that.
-                let fits: (Snapshot) -> Bool = Self.primesPrefixes
-                    ? { $0.tokens.count <= cut && body.starts(with: $0.tokens) }
-                    : { $0.tokens.count == cut && body.starts(with: $0.tokens) }
-                let found = prefixes.indices.filter { fits(prefixes[$0]) }.max { prefixes[$0].tokens.count < prefixes[$1].tokens.count }
-                if cut >= Self.prefixMin, let i = found, restore(prefixes[i]) {
-                    prefixes.append(prefixes.remove(at: i))
-                    cached = prefixes.last!.tokens
+                // The longest kept start this prompt begins with.
+                if let found = prefixes.longest(in: body, upTo: cut), restore(found) {
+                    prefixes.used(found)
+                    cached = found.tokens
                     keep = cached.count
+                    lastReuse = .prefix
                     if timing { FileHandle.standardError.write(Data("prefix hit: \(keep) tokens\n".utf8)) }
-                } else if cut >= Self.prefixMin {
-                    llama_memory_clear(memory, true)
-                    try decode(Array(body[..<cut]), startingAt: 0)
-                    if let p = save(Array(body[..<cut])) {
-                        prefixes.append(p)
-                        if prefixes.count > Self.maxPrefixes { prefixes.removeFirst() }
-                    }
                 } else {
                     llama_memory_clear(memory, true)
                 }
+                // Then the fixed starts it has that aren't kept yet: the model reads up to each
+                // and its state is kept. Everywhere, the whole fixed start (`cut`). Where the
+                // instructions are primed, also the instructions alone (the system turn), which
+                // every request of the kind starts from: so the first card of a load leaves
+                // them kept as it goes, at no cost in tokens, whether or not a warm-up read
+                // them in ahead (on a PC it rarely had: the card was waiting by then).
+                var marks: [(end: Int, pinned: Bool)] = []
+                if Self.primesPrefixes, starts.count >= 3, starts[0] == 0 { marks.append((starts[1], true)) }
+                if marks.last?.end != cut { marks.append((cut, false)) }
+                for mark in marks where Self.maxPrefixes > 0 && mark.end - cached.count >= Self.prefixMin {
+                    try decode(Array(body[cached.count..<mark.end]), startingAt: cached.count)
+                    if shouldStop() { try stopRead() }
+                    let saveStarted = Date()
+                    if let p = save(Array(body[..<mark.end])) {
+                        prefixes.keep(p, pinned: mark.pinned, limit: Self.maxPrefixes)
+                        if timing { FileHandle.standardError.write(Data("prefix kept: \(mark.end) tokens (kept now: \(prefixes.summary))\n".utf8)) }
+                    }
+                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
+                }
                 try decode(Array(body[cached.count...]), startingAt: cached.count)
-                if let snap = save(body) {
+                if shouldStop() { try stopRead() }
+                // The whole prompt's state, where the policy keeps any (`keptPrompts`).
+                let saveStarted = Date()
+                if Self.maxSnapshots > 0, let snap = save(body) {
+                    lastSaveMs += Date().timeIntervalSince(saveStarted) * 1000
                     snapshots.append(snap)
                     if snapshots.count > Self.maxSnapshots { snapshots.removeFirst() }
                     if timing {
-                        let all = snapshots + prefixes
                         FileHandle.standardError.write(Data(String(format: "snapshot: %d tokens, %.1f MB; %d kept, %.1f MB\n", body.count,
-                            Double(snap.count) / 1e6, all.count, Double(all.reduce(0) { $0 + $1.count }) / 1e6).utf8))
+                            Double(snap.count) / 1e6, snapshots.count + prefixes.count, Double(snapshots.reduce(prefixes.bytes) { $0 + $1.count }) / 1e6).utf8))
                     }
                 }
             }
@@ -499,7 +785,10 @@ package final class EmbeddedModel: @unchecked Sendable {
         guard let ctx, let vocab, let model else { throw Self.error("not loaded") }
         let started = Date()
         let tokens = tokenize(prompt)
-        guard tokens.count + maxTokens < Int(Self.contextSize) else { throw Self.error("prompt too long (\(tokens.count) tokens)") }
+        guard tokens.count + maxTokens < Int(Self.contextSize) else {
+            Self.note(Call(kind: .writeTooLong, promptTokens: tokens.count, newTokens: 0, outTokens: 0, reuse: .none, promptMs: 0, outMs: 0, saveMs: 0))
+            throw Self.error("prompt too long (\(tokens.count) tokens)")
+        }
         let keep = try read(tokens)
         let promptMs = Date().timeIntervalSince(started) * 1000
 
@@ -555,6 +844,8 @@ package final class EmbeddedModel: @unchecked Sendable {
             onText(Self.completeUTF8(bytes))
             try decode([t], startingAt: cached.count)
         }
+        Self.note(Call(kind: grammar == nil ? .write : .json, promptTokens: tokens.count, newTokens: tokens.count - keep, outTokens: produced,
+                       reuse: lastReuse, promptMs: promptMs, outMs: Date().timeIntervalSince(answerStart) * 1000, saveMs: lastSaveMs))
         if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
             FileHandle.standardError.write(Data(String(format: "timing: prompt %d tok (%d new%@) %.0f ms, answer %d tok %.0f ms: %@\n",
                 tokens.count, tokens.count - keep, llama_model_is_hybrid(model) ? ", hybrid" : "", promptMs, produced,
@@ -574,19 +865,35 @@ package final class EmbeddedModel: @unchecked Sendable {
         AsyncThrowingStream { continuation in
             let stop = StopFlag()
             continuation.onTermination = { _ in stop.set() }
+            Trace.modelCall()
+            let job = Job(stop: stop)
+            Self.count { $0.asked += 1; if job.levelNow == .prepared { $0.prepared += 1 } }
             queued()
             queue.async {
                 self.started()
+                let restore = Self.lowerThisThread()
+                defer { restore() }
+                var reading = false
                 do {
                     // Cancelled while queued (a newer selection): skip the prompt read entirely.
                     if stop.isSet { throw CancellationError() }
+                    // Work started before a click that reaches the model in the hold-off after
+                    // memory pressure took it is dropped: only a reader's request loads it then.
+                    if job.levelNow != .asked, self.heldOff { throw CancellationError() }
                     try self.loadIfNeeded()
+                    self.begin(job)
+                    defer { self.end() }
+                    reading = true
+                    try Self.injectFault(stop)
                     let started = Date()
                     let digits = (0...9).map { self.tokenize(String($0)) }
                     guard digits.allSatisfy({ $0.count == 1 }), let first = steps.first else { throw Self.error("digits aren't single tokens") }
                     let tokens = self.tokenize(Self.render(messages) + first.text)
                     let stepTokens = steps.dropFirst().reduce(2 * steps.count) { $0 + self.tokenize($1.text).count }
-                    guard tokens.count + stepTokens < Int(Self.contextSize) else { throw Self.error("prompt too long (\(tokens.count) tokens)") }
+                    guard tokens.count + stepTokens < Int(Self.contextSize) else {
+                        Self.note(Call(kind: .pickTooLong, promptTokens: tokens.count, newTokens: 0, outTokens: 0, reuse: .none, promptMs: 0, outMs: 0, saveMs: 0))
+                        throw Self.error("prompt too long (\(tokens.count) tokens)")
+                    }
                     let keep = try self.read(tokens)
                     let promptMs = Date().timeIntervalSince(started) * 1000
                     var pending: [llama_token] = []
@@ -597,13 +904,17 @@ package final class EmbeddedModel: @unchecked Sendable {
                         pending = rest
                         continuation.yield(pick)
                     }
+                    Self.note(Call(kind: .pick, promptTokens: tokens.count, newTokens: tokens.count - keep, outTokens: steps.count, reuse: self.lastReuse,
+                                   promptMs: promptMs, outMs: Date().timeIntervalSince(started) * 1000 - promptMs, saveMs: self.lastSaveMs))
                     if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
                         FileHandle.standardError.write(Data(String(format: "timing: pick, prompt %d tok (%d new) %.0f ms, %d numbers, %.0f ms\n",
                             tokens.count, tokens.count - keep, promptMs, steps.count, Date().timeIntervalSince(started) * 1000).utf8))
                     }
-                    self.noteUse()
+                    self.noteUse(asked: job.levelNow == .asked)
+                    Self.countEnd(nil, read: true)
                     continuation.finish()
                 } catch {
+                    Self.countEnd(error, read: reading)
                     continuation.finish(throwing: error)
                 }
             }
@@ -643,21 +954,36 @@ package final class EmbeddedModel: @unchecked Sendable {
         return (Pick(number: j == 0 ? 1 : 9 + j, confidence: share * share2), j == 0 ? [] : [digits[j - 1]])
     }
 
-    private func decode(_ tokens: [llama_token], startingAt pos: Int, allLogits: Bool = false) throws {
+    /// Reads tokens into the context, leaving the logits for what comes after the last one.
+    /// They go in pieces of the size llama cuts a batch into itself (n_ubatch, 512 tokens):
+    /// the same pieces as one call makes, so the same numbers, with a look at the stop before
+    /// each. Inside a piece a CPU backend asks `shouldStop` itself (the abort callback); a
+    /// GPU's piece runs to its end.
+    private func decode(_ tokens: [llama_token], startingAt pos: Int) throws {
         guard let ctx, !tokens.isEmpty else { return }
-        guard decodeRaw(ctx, tokens, at: pos, allLogits: allLogits) else {
-            cached = []
-            #if os(Windows)
-            // A GPU that fails mid-card: the next request loads the model on the CPU.
-            if onGPU { Self.gpuFailed("a decode failed on the GPU"); queue.async { self.free() } }
-            #endif
-            throw Self.error("decode failed")
+        let piece = max(1, Int(llama_n_ubatch(ctx)))
+        var done = 0
+        while done < tokens.count {
+            if shouldStop() { try stopRead() }
+            let part = Array(tokens[done..<min(done + piece, tokens.count)])
+            let status = decodeRaw(ctx, part, at: pos + done, logits: done + part.count == tokens.count)
+            if status == 2 { try stopRead(insidePiece: true) }   // llama's "aborted": `shouldStop` said so mid-piece
+            guard status == 0 else {
+                cached = []
+                #if os(Windows)
+                // A GPU that fails mid-card: the next request loads the model on the CPU.
+                if onGPU { Self.gpuFailed("a decode failed on the GPU"); queue.async { self.free() } }
+                #endif
+                throw Self.error("decode failed")
+            }
+            cached += part
+            done += part.count
         }
-        cached += tokens
     }
 
-    private func decodeRaw(_ ctx: OpaquePointer, _ tokens: [llama_token], at pos: Int, allLogits: Bool = false) -> Bool {
-        guard !tokens.isEmpty else { return true }
+    /// `logits`: whether the last token's are wanted (only a read's last piece).
+    private func decodeRaw(_ ctx: OpaquePointer, _ tokens: [llama_token], at pos: Int, logits: Bool) -> Int32 {
+        guard !tokens.isEmpty else { return 0 }
         var batch = llama_batch_init(Int32(tokens.count), 0, 1)
         defer { llama_batch_free(batch) }
         for (i, t) in tokens.enumerated() {
@@ -665,10 +991,53 @@ package final class EmbeddedModel: @unchecked Sendable {
             batch.pos[i] = Int32(pos + i)
             batch.n_seq_id[i] = 1
             batch.seq_id[i]![0] = 0
-            batch.logits[i] = allLogits || i == tokens.count - 1 ? 1 : 0
+            batch.logits[i] = logits && i == tokens.count - 1 ? 1 : 0
         }
         batch.n_tokens = Int32(tokens.count)
-        return llama_decode(ctx, batch) == 0
+        return llama_decode(ctx, batch)
+    }
+
+    // MARK: Stopping
+
+    /// A request as the model runs it: its stop, and what it is for. The level is read where
+    /// the request is made (`ModelJob`), before the hop to the queue.
+    private struct Job {
+        let stop: StopFlag
+        let level = ModelJob.level
+        let ticket = ModelJob.ticket
+        /// A job started before a click counts as asked for once a card has claimed it.
+        var levelNow: JobLevel { ticket?.isClaimed == true ? .asked : level }
+    }
+    private let runLock = NSLock()
+    private var running: Job?
+    private var priming = false
+    private func begin(_ job: Job) { runLock.withLock { running = job }; set(.busy(job.levelNow)) }
+    private func end() { runLock.withLock { running = nil }; if ctx != nil { set(.ready) } }
+
+    /// What the model is working on now: nil when it is idle (or only loading). Never waits
+    /// for the queue.
+    package var busy: JobLevel? { runLock.withLock { priming ? .priming : running?.levelNow } }
+
+    /// Whether the work in progress should end now: its request was cancelled, the app is
+    /// quitting, or it is priming and a request is waiting. Asked on the queue between pieces
+    /// of a read, and by llama's compute thread inside one (the abort callback).
+    private func shouldStop() -> Bool {
+        if Self.exiting.isSet { return true }
+        let (job, priming) = runLock.withLock { (running, self.priming) }
+        if let job { return job.stop.isSet }
+        return priming && waitingLock.withLock({ waiting }) > 0
+    }
+
+    /// A read was stopped part way. The context then holds part of a prompt (llama drops the
+    /// piece it was in, not the ones before), which the next read must not build on: it is
+    /// emptied here, and no state of it is ever saved.
+    private func stopRead(insidePiece: Bool = false) throws -> Never {
+        if ProcessInfo.processInfo.environment["LONGYAN_TIMING"] == "1" {
+            FileHandle.standardError.write(Data("timing: stopped \(insidePiece ? "inside a piece" : "between pieces"), \(cached.count) tokens in\n".utf8))
+        }
+        if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
+        cached = []
+        throw CancellationError()
     }
 
     private func tokenize(_ text: String) -> [llama_token] {
@@ -721,7 +1090,81 @@ package final class EmbeddedModel: @unchecked Sendable {
     }
 }
 
+/// Where the built-in model is in its life. Its queue is the only thing that moves it
+/// (`EmbeddedModel.state`, `onStateChange`):
+///
+///     unloaded ── a load is asked for ──▶ loading ── ok ──▶ ready ◀── done ── busy(level)
+///         ▲                                  │                │ ── a request ──▶ │
+///         │                                  └─ fails ─▶ unloaded(.failed)
+///         └── unloading ◀── the idle clock, memory pressure, quitting
+///
+/// A busy model is never let go: what would unload it runs on the queue, after the request.
+package enum ModelState: Equatable, Sendable {
+    case unloaded(Unloaded)
+    case loading
+    case ready
+    case busy(JobLevel)
+    case unloading
+
+    package enum Unloaded: Equatable, Sendable {
+        /// Not loaded yet in this run (or let go for a reason no reader needs: quitting, the
+        /// GPU's choice changed).
+        case never
+        /// The idle clock let it go.
+        case idle
+        /// Memory pressure took it. Before `until`, only a request a reader asked for loads it.
+        case pressure(until: Date)
+        /// The last load failed: the file is damaged (`unloadable`), or there was no memory
+        /// for it (`noMemory`; tried again a minute later).
+        case failed(LocalModel.Problem)
+    }
+
+    package var isLoaded: Bool { self == .ready || self.isBusy }
+    package var isBusy: Bool { if case .busy = self { true } else { false } }
+
+    /// In a few words, for the checks' output.
+    package var text: String {
+        switch self {
+        case .unloaded(.never): "not loaded"
+        case .unloaded(.idle): "let go, idle"
+        case .unloaded(.pressure): "let go, memory pressure"
+        case .unloaded(.failed(let p)): "failed, \(p.rawValue)"
+        case .loading: "loading"
+        case .ready: "ready"
+        case .busy(let level): "busy, \(level)"
+        case .unloading: "unloading"
+        }
+    }
+}
+
 /// A thread-safe yes/no: stop a decode, or note that a reply was cut short.
+/// What a request to the model is for: the instructions read in ahead of any card, work
+/// started on a guess before a click, or work a reader asked for.
+package enum JobLevel: Int, Comparable, Sendable {
+    case priming, prepared, asked
+    package static func < (a: JobLevel, b: JobLevel) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// Carried by work started before a click (`CardWork`): the card that takes the work over
+/// claims it, and its requests count as asked for from then on.
+package final class JobTicket: @unchecked Sendable {
+    private let lock = NSLock()
+    private var claimed = false
+    package init() {}
+    /// The reader has asked for this work: for the model's idle clock that is a use now, even
+    /// when the work itself finished before the click.
+    package func claim() { lock.withLock { claimed = true }; EmbeddedModel.shared.readerAsked() }
+    package var isClaimed: Bool { lock.withLock { claimed } }
+}
+
+/// The level of the requests the current task makes of the model. Task-local, so nothing
+/// between a card and the model passes it along:
+/// `ModelJob.$level.withValue(.prepared) { … }` around work started before a click.
+package enum ModelJob {
+    @TaskLocal package static var level: JobLevel = .asked
+    @TaskLocal package static var ticket: JobTicket?
+}
+
 package final class StopFlag: @unchecked Sendable {
     private let lock = NSLock()
     private var value = false
@@ -745,7 +1188,7 @@ extension EmbeddedModel {
 
     /// The logical processors of the CPU's cores; on a chip with performance and efficiency
     /// cores, of the performance ones.
-    fileprivate static func fastThreads() -> Int? {
+    static func fastThreads() -> Int? {
         var length: DWORD = 0
         _ = GetLogicalProcessorInformationEx(RelationProcessorCore, nil, &length)
         guard length > 0 else { return nil }
@@ -931,7 +1374,7 @@ extension EmbeddedModel {
 
     /// A pick read from scratch (no kept states), timed. On the queue.
     private func timedPick(_ messages: [[String: String]], _ steps: [(text: String, count: Int)]) throws -> (numbers: [Int], confidence: [Double], ms: Double, tokens: Int) {
-        snapshots = []; prefixes = []; cached = []
+        snapshots = []; prefixes.removeAll(); cached = []
         if let ctx { llama_memory_clear(llama_get_memory(ctx), true) }
         let started = Date()
         let digits = (0...9).map { tokenize(String($0)) }

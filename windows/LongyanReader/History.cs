@@ -24,7 +24,8 @@ sealed record HistoryEntry(int Id, DateTime Date, string Kind, string Text, stri
 /// %LOCALAPPDATA%\LongyanReader\History\lookups.jsonl, on this PC only, in the Mac's format.
 /// On unless turned off; "30 days" drops older lines. A word's record is written when its card
 /// opens, and a "pick" record each time its meaning changes after (the model's pick or the
-/// reader's), which replaces the meaning. A phrase's record is written once its translation is in.
+/// reader's), which replaces the meaning. A phrase's record is written once its translation is
+/// in, or when the next card opens, with no translation if it hadn't finished.
 static class History
 {
     public static string Directory => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LongyanReader", "History");
@@ -34,7 +35,8 @@ static class History
     public static string Keep
     {
         get => Settings.HistoryKeep;
-        set { Settings.HistoryKeep = value; Trim(); }
+        // The trace follows the setting at once: a card still waiting for its pick writes no line after "off".
+        set { Settings.HistoryKeep = value; try { Bridge.ly_trace_on(value != "off" ? 1 : 0); } catch { } Trim(); }
     }
     public static bool IsOn => Keep != "off";
 
@@ -62,6 +64,8 @@ static class History
     {
         opening = selected;
         try { openingApp = ForegroundApp.Get() is { } app ? ForegroundApp.NameOf(app.Path) : null; } catch { openingApp = null; }
+        // The trace: the program's name (msedge). With history off nothing is counted.
+        try { Bridge.ly_trace_on(IsOn ? 1 : 0); Bridge.ly_trace_app(Bridge.Utf8(ForegroundApp.Get() is { } front ? front.Process : "")); } catch { }
     }
 
     /// CardWindow.Update: a card's contents, now and on every change.
@@ -77,7 +81,7 @@ static class History
         if (!seen.TryGetValue(id, out var s))
         {
             // A new card: one that wasn't written yet is written now, as the Mac does for a card
-            // replaced before its answer came (a phrase only if it got its translation).
+            // replaced before its answer came (a phrase with no translation if it hadn't finished).
             foreach (var old in seen.Values) if (old.Phrase != null) WritePhrase(old, old.Phrase, force: true);
             seen.Clear();
             if (opening != null) { lastPassage = opening; lastApp = openingApp; opening = null; }
@@ -112,10 +116,13 @@ static class History
 
     static void WritePhrase(Seen s, JsonObject card, bool force)
     {
-        var translation = Str(card["translation"]);
+        // A translation still streaming in is not one yet: a card closed or replaced then is
+        // written with what was complete (its text and words) and no translation, as on the Mac.
+        var streaming = card["streaming"] is JsonValue sv && sv.TryGetValue<bool>(out var st) && st;
+        var translation = streaming ? "" : Str(card["translation"]);
         var settled = (translation.Length > 0 || card["translationError"] != null)
             && !(card["rows"] as JsonArray ?? new JsonArray()).Any(r => r?["pending"] is JsonValue v && v.TryGetValue<bool>(out var p) && p);
-        if (!settled && !(force && translation.Length > 0)) { s.Phrase = card; return; }
+        if (!settled && !force) { s.Phrase = card; return; }
         s.Phrase = null;
         s.Written = true;
         var text = Str(card["text"]);
@@ -132,10 +139,12 @@ static class History
         var syllables = (card["pinyin"] as JsonArray ?? new JsonArray()).Select(p => Str(p?["text"])).Where(t => t.Length > 0);
         var pinyin = string.Join(" ", syllables);
         var senses = (card["senses"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
-        var chosen = senses.FirstOrDefault(r => r["chosen"] is JsonValue v && v.TryGetValue<bool>(out var c) && c)
-            ?? senses.FirstOrDefault(r => r["index"] is JsonValue v && v.TryGetValue<int>(out var i) && i == 0);
+        var picked = senses.FirstOrDefault(r => r["chosen"] is JsonValue v && v.TryGetValue<bool>(out var c) && c);
+        var chosen = picked ?? senses.FirstOrDefault(r => r["index"] is JsonValue v && v.TryGetValue<int>(out var i) && i == 0);
         var meaning = Str(card["meaning"]);
         if (meaning.Length == 0) meaning = Str(chosen?["gloss"]);
+        // A fixed line (的, 了, a surname) has a meaning and no chosen sense: keep the line, as the Mac does.
+        if (picked == null && Str(card["meaning"]).Length > 0) return (pinyin, meaning, meaning);
         return (pinyin, meaning, Str(chosen?["tip"]));
     }
 
@@ -264,6 +273,7 @@ static class History
             try { File.Delete(FilePath); } catch (Exception e) { Diagnostics.Write("history: couldn't clear: " + e.GetType().Name); }
         }
         seen.Clear();
+        Bridge.ly_trace_clear();
         Changed?.Invoke();
     }
 

@@ -82,9 +82,10 @@ package enum LocalModel {
         guard enabled else { return }
         guard ollamaAllowed || !EmbeddedModel.tooSlow else { return }
         if backend == .embedded {
-            // A pick's instructions, then a translation's (where prefixes are primed: Windows).
+            // A pick's instructions, then a translation's (where the policy primes them).
+            // (Whether the load worked comes back through the model's state: `modelChanged`.)
             EmbeddedModel.shared.warmUp(systems: [chooseAllInstructions, translationInstructions + (promptV2 ? " " + keepWords : "")])
-            checkWarmUp(); return
+            return
         }
         guard ollamaAllowed else { return }
         let due = lock.withLock {
@@ -126,15 +127,17 @@ package enum LocalModel {
     package static var problem: Problem? { lock.withLock { _problem } }
     /// Told of each change of `problem`, on any thread. Set by the Windows bridge.
     nonisolated(unsafe) package static var problemChanged: (@Sendable (Problem?) -> Void)?
-    private static var checkingWarmUp = false
 
     /// After a new download: forget the last problem, without telling.
     package static func forgetProblem() { lock.withLock { _problem = nil } }
 
     private static func note(_ p: Problem?) {
         let changed = lock.withLock { () -> Bool in
+            // It answered or loaded, or failed in some other way: the last timeout isn't the reason now.
+            setTimedOut(false)
             guard _problem != p else { return false }
             _problem = p
+            _flagChanges += 1
             return true
         }
         // A file that won't load stays that way: cards stop waiting for it.
@@ -144,29 +147,102 @@ package enum LocalModel {
 
     /// A request to the built-in model failed: was it the load?
     private static func note(_ error: Error) {
+        // A failure that isn't a timeout or a cancel is the reason now, not an earlier timeout.
+        if !(error is TimedOut), !(error is CancellationError) { lock.withLock { setTimedOut(false) } }
         let e = error as NSError
         guard e.domain == "LongyanReader", e.code == 7 else { return }
         if EmbeddedModel.fileUnloadable || e.localizedDescription.contains("couldn't load") { note(.unloadable) }
         else if e.localizedDescription.contains("couldn't create a context") { note(.noMemory) }
     }
 
-    /// Whether a warm-up loaded the model, once it's done. memoryState() waits for the model's
-    /// queue, so this waits on a dispatch thread, not one of Swift's. Only when someone listens.
-    private static func checkWarmUp() {
-        guard problemChanged != nil else { return }
-        let start = lock.withLock { () -> Bool in
-            if checkingWarmUp { return false }
-            checkingWarmUp = true
-            return true
+    // MARK: The model's state, into the app's status
+
+    /// What the status last heard of the model: loading, a failed load's problem, or neither.
+    private static var _modelFact = ""
+
+    /// Called by the built-in model at each change of its state, on its queue. A load that
+    /// failed is noted as the problem it is (a damaged file, no memory) whoever asked for the
+    /// load, a warm-up included; a load that worked clears it. Then the app's status takes the
+    /// model's fact again: it says "Loading the reading model…" while a load runs, and the
+    /// problem's sentence after one failed (`AppStatus.Model`, `noPickReason`).
+    static func modelChanged(_ state: ModelState) {
+        let fact: String
+        switch state {
+        case .loading: fact = "loading"
+        case .unloaded(.failed(let p)): fact = p.rawValue
+        default: fact = ""
         }
-        guard start else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let loaded = EmbeddedModel.shared.memoryState().loaded
-            lock.withLock { checkingWarmUp = false }
-            if loaded { note(nil) }
-            else if EmbeddedModel.tooSlow { note(EmbeddedModel.emulated ? .needsArm64 : .tooSlow) }
-            else if EmbeddedModel.fileUnloadable { note(.unloadable) }
-            else if EmbeddedModel.modelPath != nil { note(.noMemory) }
+        let before = lock.withLock { () -> String in
+            let old = _modelFact
+            _modelFact = fact
+            return old
+        }
+        if case .unloaded(.failed(let p)) = state { note(p) }
+        if case .unloaded(.pressure) = state { Task { @MainActor in CardWork.shared.modelLetGo() } }
+        if state == .ready, before == "loading" { note(nil) }
+        // The status doesn't tell busy from ready: only these changes reach it.
+        guard fact != before else { return }
+        Task { @MainActor in StatusCenter.shared.set(model: StatusCenter.shared.fresh.model) }
+    }
+
+    // MARK: A model that doesn't answer
+
+    /// A reply was given up on: nothing new came from the built-in model for the policy's
+    /// `cardTimeout`.
+    package struct TimedOut: Error {}
+    private static var _timedOut = false
+    /// Changes of `problem` and `timedOut` since the process began, for --card-work.
+    private static var _flagChanges = 0
+    package static var flagChanges: Int { lock.withLock { _flagChanges } }
+    /// Under `lock`.
+    private static func setTimedOut(_ on: Bool) {
+        if _timedOut != on { _timedOut = on; _flagChanges += 1 }
+    }
+    /// Whether the latest request to the built-in model was given up on. Its next answer
+    /// clears it. A card that got no pick asks this to say why (`AppStatus.NoPick.unanswered`).
+    package static var timedOut: Bool { lock.withLock { _timedOut } }
+
+    /// When a reply last gave something.
+    private final class Heard: @unchecked Sendable {
+        private let lock = NSLock()
+        private var at = Date()
+        private var over = false
+        func now() { lock.withLock { at = Date() } }
+        var age: TimeInterval { lock.withLock { Date().timeIntervalSince(at) } }
+        /// True for the first of the two ends to ask: the reply ending, or the time running out.
+        func first() -> Bool { lock.withLock { defer { over = true }; return !over } }
+    }
+
+    /// `reply`, given up on when nothing new has come from it for the policy's `cardTimeout`:
+    /// it then ends with `TimedOut`, and the request behind it is cancelled, which stops the
+    /// model's read where a read can be stopped. So no card waits for ever on a model that is
+    /// stuck: a word's card, a phrase's rows and its translation all read through here. The
+    /// time runs from the request, so it covers a wait in the model's queue and a load too.
+    private static func limited<T: Sendable>(_ reply: AsyncThrowingStream<T, Error>) -> AsyncThrowingStream<T, Error> {
+        let limit = ModelPolicy.current.cardTimeout
+        guard limit.isFinite, limit > 0 else { return reply }
+        return AsyncThrowingStream { out in
+            let heard = Heard()
+            let pump = Task {
+                do {
+                    for try await piece in reply { heard.now(); out.yield(piece) }
+                    if heard.first() { out.finish() }
+                } catch { if heard.first() { out.finish(throwing: error) } }
+            }
+            let watch = Task {
+                // Asleep until the time would be up; awake only to find something came meanwhile.
+                while true {
+                    let left = limit - heard.age
+                    if left <= 0 { break }
+                    try await Task.sleep(for: .seconds(left))
+                }
+                // A reply that ended just as the time ran out answered: no timeout.
+                guard heard.first() else { return }
+                lock.withLock { setTimedOut(true) }
+                out.finish(throwing: TimedOut())
+                pump.cancel()
+            }
+            out.onTermination = { _ in pump.cancel(); watch.cancel() }
         }
     }
 
@@ -174,7 +250,23 @@ package enum LocalModel {
     /// "rational" are too terse for the model to recognise 有意见 or 这不科学.
     static func noteHint(_ word: String, _ s: Sense) -> String {
         guard NotesStore.hasExactNote(word, s), let note = NotesStore.note(word, s)?.note else { return "" }
-        return " (" + (note.split(whereSeparator: { ".?!".contains($0) }).first.map(String.init) ?? note) + ")"
+        return " (" + hint(of: note) + ")"
+    }
+
+    /// The part of a note the model reads: its first sentence.
+    static func hint(of note: String) -> String {
+        note.split(whereSeparator: { ".?!".contains($0) }).first.map(String.init) ?? note
+    }
+
+    /// One sense as a pick's prompt lists it: its number, reading and raw definition, the
+    /// note's hint when this sense has one, and its first example. This line is everything a
+    /// pick reads about a sense, so longyan-core-check hashes it for every headword (see
+    /// `promptLines`): a change here, or in what feeds it, changes what the model reads.
+    package static func senseLine(_ word: String, number: Int, _ s: Sense) -> String {
+        var line = "  \(number). [\(Pinyin.marked(s.pinyin))] \(s.gloss)" + noteHint(word, s)
+        let ex = ExamplesStore.examples(word, s).prefix(1)
+        if !ex.isEmpty { line += "  e.g. " + ex.joined(separator: " ") }
+        return line
     }
 
     /// Picks the sense of several words in one passage with a single request. Ollama serves
@@ -198,6 +290,8 @@ package enum LocalModel {
             } catch {
                 // A newer card cancelled this one: don't start the longer request too.
                 if error is CancellationError || Task.isCancelled { throw CancellationError() }
+                // Nor when the model gave nothing in the time a card waits: it would wait as long again.
+                if error is TimedOut { throw error }
             }
         }
         return try await chooseAllAsJSON(passage: passage, selectionMarked: selectionMarked, words: words, onPick: onPick)
@@ -212,12 +306,7 @@ package enum LocalModel {
     private static func chooseAllPrompt(_ passage: String, _ selectionMarked: Bool, _ words: [(word: String, senses: [Sense])],
                                         labels: [String]) -> String {
         let blocks = words.enumerated().map { n, w -> String in
-            let list = w.senses.enumerated().map { i, s -> String in
-                var line = "  \(i + 1). [\(Pinyin.marked(s.pinyin))] \(s.gloss)" + noteHint(w.word, s)
-                let ex = ExamplesStore.examples(w.word, s).prefix(1)
-                if !ex.isEmpty { line += "  e.g. " + ex.joined(separator: " ") }
-                return line
-            }
+            let list = w.senses.enumerated().map { i, s in senseLine(w.word, number: i + 1, s) }
             return "\(labels[n]): \(w.word)\n" + list.joined(separator: "\n")
         }
         return "Passage: \(passage)\n" + (selectionMarked ? "The reader selected the part in 【】.\n" : "")
@@ -237,12 +326,29 @@ package enum LocalModel {
         NSError(domain: "LongyanReader", code: 5, userInfo: [NSLocalizedDescriptionKey: "local model: unexpected reply \(text.prefix(200))"])
     }
 
-    private static func chooseAllOnOneLine(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
-                                           onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
+    /// The one-line form's request and the text before each number of its answer (等=, then  和=).
+    private static func oneLineRequest(_ passage: String, _ selectionMarked: Bool,
+                                       _ words: [(word: String, senses: [Sense])]) -> (user: String, steps: [String]) {
         let labels = words.indices.map { "w\($0 + 1)" }
         let user = chooseAllPrompt(passage, selectionMarked, words, labels: labels)
             + "\n\nReply on one line with each word and its sense number, in order, like: "
             + words.prefix(2).enumerated().map { "\($1.word)=\($0 + 1)" }.joined(separator: " ")
+        return (user, words.enumerated().map { ($0 == 0 ? "" : " ") + $1.word + "=" })
+    }
+
+    /// The JSON form's request, its keys, and the text before each number, laid out the way
+    /// the model writes it: {\n  "w01": 3\n}
+    private static func jsonRequest(_ passage: String, _ selectionMarked: Bool,
+                                    _ words: [(word: String, senses: [Sense])]) -> (user: String, keys: [String], steps: [String]) {
+        // Zero-padded so that sorted keys (in `stream`) keep the words in order: w01, w02, … w10.
+        let keys = words.indices.map { String(format: "w%02d", $0 + 1) }
+        return (chooseAllPrompt(passage, selectionMarked, words, labels: keys), keys,
+                keys.enumerated().map { ($0 == 0 ? "{\n  \"" : ",\n  \"") + $1 + "\": " })
+    }
+
+    private static func chooseAllOnOneLine(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
+                                           onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
+        let (user, steps) = oneLineRequest(passage, selectionMarked, words)
         // A cap, so a reply that wanders off can't run on.
         let body = chooseAllBody(user, options: ["temperature": 0, "num_ctx": 2048, "num_predict": 8 * words.count + 8])
         // Each word, then its number, read in order from where the last one ended. A number
@@ -263,9 +369,7 @@ package enum LocalModel {
             return out
         }
         if usesScoring {
-            return try await pickByScoring(body, words: words,
-                                           steps: words.enumerated().map { ($0 == 0 ? "" : " ") + $1.word + "=" },
-                                           onPick: onPick)
+            return try await pickByScoring(body, words: words, steps: steps, onPick: onPick)
         }
         var picked = [Bool](repeating: false, count: words.count)
         let text = try await stream(body) { text in
@@ -282,18 +386,13 @@ package enum LocalModel {
 
     private static func chooseAllAsJSON(passage: String, selectionMarked: Bool, words: [(word: String, senses: [Sense])],
                                         onPick: @MainActor (Int, Int) -> Void) async throws -> [Int?] {
-        // Zero-padded so that sorted keys (in `stream`) keep the words in order: w01, w02, … w10.
-        let keys = words.indices.map { String(format: "w%02d", $0 + 1) }
+        let (user, keys, steps) = jsonRequest(passage, selectionMarked, words)
         var props: [String: Any] = [:]
         for k in keys { props[k] = ["type": "integer"] }
-        let body = chooseAllBody(chooseAllPrompt(passage, selectionMarked, words, labels: keys),
-                                 options: ["temperature": 0, "num_ctx": 2048],
+        let body = chooseAllBody(user, options: ["temperature": 0, "num_ctx": 2048],
                                  format: ["type": "object", "properties": props, "required": keys])
-        // Laid out the way the model writes it: {\n  "w01": 3\n}
         if usesScoring {
-            return try await pickByScoring(body, words: words,
-                                           steps: keys.enumerated().map { ($0 == 0 ? "{\n  \"" : ",\n  \"") + $1 + "\": " },
-                                           onPick: onPick)
+            return try await pickByScoring(body, words: words, steps: steps, onPick: onPick)
         }
         func valid(_ i: Int, _ n: Int?) -> Int? { n.flatMap { (1...words[i].senses.count).contains($0) ? $0 : nil } }
         var picks = [Int?](repeating: nil, count: words.count)
@@ -322,7 +421,7 @@ package enum LocalModel {
         var picks: [Int?] = []
         let messages = body["messages"] as? [[String: String]] ?? []
         do {
-            for try await p in EmbeddedModel.shared.pick(messages: messages, steps: zip(steps, words).map { ($0, $1.senses.count) }) {
+            for try await p in limited(EmbeddedModel.shared.pick(messages: messages, steps: zip(steps, words).map { ($0, $1.senses.count) })) {
                 try Task.checkCancellation()
                 let i = picks.count
                 record(words[i].word, p.number, p.confidence)
@@ -330,6 +429,9 @@ package enum LocalModel {
                 await onPick(i, p.number)
             }
         } catch { note(error); throw error }
+        // A cancelled reader's loop ends as if the reply were over: that is a cancel, not a
+        // short reply, and it says nothing about whether the model works.
+        try Task.checkCancellation()
         note(nil)
         guard picks.count == words.count else { throw unexpected("\(picks.count) of \(words.count) picks") }
         return picks
@@ -388,8 +490,9 @@ package enum LocalModel {
         return t
     }
 
-    package static func translate(_ text: String, context: String? = nil, dict: CEDict? = nil,
-                          partial: @MainActor (String) -> Void = { _ in }) async throws -> String {
+    /// A translation's request: the instructions, then the text; with `context`, two worked
+    /// examples first and the text as a part of its surroundings.
+    private static func translationMessages(_ text: String, context: String?, dict: CEDict?) -> [[String: String]] {
         var messages = [["role": "system", "content": translationInstructions + (promptV2 ? " " + keepWords : "")]]
         if let context {
             // Told only to translate the part, the 4B model still translated the whole sentence
@@ -405,6 +508,12 @@ package enum LocalModel {
         } else {
             messages.append(["role": "user", "content": text])
         }
+        return messages
+    }
+
+    package static func translate(_ text: String, context: String? = nil, dict: CEDict? = nil,
+                          partial: @MainActor (String) -> Void = { _ in }) async throws -> String {
+        let messages = translationMessages(text, context: context, dict: dict)
         let ended = StopFlag()
         var outsideWords: Set<String> = []
         var body: [String: Any] = [
@@ -430,10 +539,27 @@ package enum LocalModel {
         let banning = !(body["banned"] as? [String] ?? []).isEmpty
         let out = try await stream(body) { partial(tidied(banning ? clipped($0, cut: false) : $0.trimmingCharacters(in: .whitespacesAndNewlines), source: text, final: false)) }
         let t = tidied(banning ? clipped(out, cut: ended.isSet, outside: outsideWords) : out.trimmingCharacters(in: .whitespacesAndNewlines), source: text, final: true)
+        // Kept from a word it wanted, the model now and then just stops: 这是他承认与被怀疑是
+        // 中国间谍的女子有婚外情后 came back as "this was his", its "first" being the next
+        // clause's 首次 (or it says nothing at all). A reply that short for its selection
+        // (fewer than one English word to four characters, of eight or more) is no
+        // translation: the selection is translated again on its own. Measured on 141 replies
+        // written around kept-out words: whole ones have 0.5 to 0.8 words a character, and the
+        // shortest right one of eight characters or more had 3 words for 10 (so not a third:
+        // that one, done again without its sentence, came out wrong). Only where words are
+        // kept out: the built-in model.
+        if banning, backend == .embedded, stoppedShort(t, for: text) { return try await translate(text, partial: partial) }
         guard !t.isEmpty else { throw NSError(domain: "LongyanReader", code: 6, userInfo: [NSLocalizedDescriptionKey: "empty translation"]) }
         // With context it now and then answers in Chinese (胜任或轻视这份工作); alone it doesn't.
         if context != nil, t.contains(where: isCJK) { return try await translate(text, partial: partial) }
         return t
+    }
+
+    /// Whether `english` is too short to be a translation of `text`: under one word to four
+    /// Chinese characters, for a selection of eight or more.
+    static func stoppedShort(_ english: String, for text: String) -> Bool {
+        let characters = text.filter(isCJK).count
+        return characters >= 8 && english.split(whereSeparator: \.isWhitespace).count * 4 < characters
     }
 
     /// A reply written around kept-out words, tidied: its first line only (blocked from its
@@ -462,15 +588,16 @@ package enum LocalModel {
             let keys = (body["format"] as? [String: Any])?["required"] as? [String]
             var text = ""
             do {
-                for try await t in EmbeddedModel.shared.stream(messages: body["messages"] as? [[String: String]] ?? [],
-                                                               maxTokens: options["num_predict"] as? Int,
-                                                               grammar: keys.map(EmbeddedModel.jsonGrammar),
-                                                               banned: body["banned"] as? [String] ?? [],
-                                                               endsAt: body["endsAt"] as? @Sendable (String) -> Bool) {
+                for try await t in limited(EmbeddedModel.shared.stream(messages: body["messages"] as? [[String: String]] ?? [],
+                                                                       maxTokens: options["num_predict"] as? Int,
+                                                                       grammar: keys.map(EmbeddedModel.jsonGrammar),
+                                                                       banned: body["banned"] as? [String] ?? [],
+                                                                       endsAt: body["endsAt"] as? @Sendable (String) -> Bool)) {
                     try Task.checkCancellation()
                     if t != text { text = t; await onText(text) }
                 }
             } catch { note(error); throw error }
+            try Task.checkCancellation()   // (as in `pickByScoring`)
             note(nil)
             return text
         }
@@ -526,6 +653,73 @@ package enum LocalModel {
                                                 words: [(context.word, senses)], onPick: { _, _ in }).first ?? nil
         else { throw NoSenseFits() }
         return SenseChoice(senseNumber: n, meaningHere: headlineGloss(senses[n - 1]))
+    }
+}
+
+// MARK: What longyan-core-check prints about a pick's input
+
+/// The gate for changes that must not alter what the model reads. core-check prints three lines
+/// from these, and scripts/core-check-expected.txt holds them:
+///
+/// `prompt lines`: `promptLines` for every headword of cedict_ts.u8 and extra-words.u8, under
+///   its simplified and its traditional form. Its hash moves when any sense line a pick could
+///   be sent moves: a definition, which definitions count as meanings, their order and which
+///   are rare (the dictionary's rules, sense-order.tsv), the 14-sense cap, how pinyin is
+///   written, a noted sense's hint (the first sentence of its note in notes.json), a sense's
+///   first example (examples.json), the traditional-to-simplified lookup those two go through,
+///   or the line's own layout.
+/// `fixed prompt text`: `fixedPromptText`. Its hash moves when the instructions, the lines
+///   round the passage and the senses, the answer's layout, the translation's worked examples
+///   or the chat template move.
+/// `pick data`: `pickData`, the hand-written files a pick depends on, each hashed whole.
+///
+/// What none of them covers: the text taken from the page (the passage and how much of it is
+/// sent, the 【】 marks, the selection's own words in a translation request); which words are
+/// asked about and how they are grouped into requests; cues and rules that settle a sense with
+/// no request; switches read from the environment (LONGYAN_PROMPT2, LONGYAN_HINTS and the
+/// like); the words a translation is kept from using; the context size, the tokenizer and the
+/// model file. Those need the same lookups run before and after (`--bench`).
+package extension LocalModel {
+    /// The sense lines a pick's prompt holds for `word`, in whatever sentence it is asked.
+    static func promptLines(for word: String, dict: CEDict) -> [String] {
+        dict.senses(for: word).forModel.enumerated().map { senseLine(word, number: $0 + 1, $1) }
+    }
+
+    /// Every kind of request the built-in model is sent, written out for made-up input (the
+    /// words A, B and C, which no data file has): what is left is the text the code supplies.
+    static func fixedPromptText() -> String {
+        func sense(_ g: String) -> Sense { Sense(pinyin: "a1", gloss: g) }
+        let words: [(word: String, senses: [Sense])] = [("A", [sense("one"), sense("two")]), ("B", [sense("three")]), ("C", [sense("four")])]
+        func shown(_ user: String, _ steps: [String]) -> String {
+            EmbeddedModel.render([["role": "system", "content": chooseAllInstructions], ["role": "user", "content": user]])
+                + steps.joined(separator: "#")
+        }
+        let line = oneLineRequest("PASSAGE", false, words), marked = oneLineRequest("PASSAGE", true, Array(words.prefix(1)))
+        let json = jsonRequest("PASSAGE", false, Array(words.prefix(2)))
+        return [shown(line.user, line.steps), shown(marked.user, marked.steps), shown(json.user, json.steps),
+                EmbeddedModel.render(translationMessages("PART", context: nil, dict: nil)),
+                EmbeddedModel.render(translationMessages("PART", context: "CONTEXT", dict: nil))].joined(separator: "\n---\n")
+    }
+
+    /// The hand-written data a pick depends on besides the dictionary, each as text in a fixed
+    /// order: the hints (what `noteHint` adds for each note), the cues that settle a sense
+    /// with no request, the examples, and sense-order.tsv's lines.
+    static func pickData() -> [(name: String, count: Int, text: String)] {
+        func lines(_ l: [String]) -> String { l.map { $0 + "\n" }.joined() }
+        let hints = NotesStore.shared.keys.sorted().map { "\($0)\t\(hint(of: NotesStore.shared[$0]!.note))" }
+        let cues = NoteCues.byWord.keys.sorted().flatMap { w in NoteCues.byWord[w]!.map { "\(w)\t\($0.cue)\t\($0.gloss)" } }
+        let examples = ExamplesStore.shared.keys.sorted().map { "\($0)\t" + ExamplesStore.shared[$0]!.joined(separator: "\t") }
+        let order = SenseOrder.shared.keys.sorted().map { w -> String in
+            let o = SenseOrder.shared[w]!
+            return "\(w)\t\(o.count)\t" + o.common.map(String.init).joined(separator: " ") + "|" + o.rare.map(String.init).joined(separator: " ")
+        }
+        return [("hints", hints.count, lines(hints)), ("cues", cues.count, lines(cues)),
+                ("examples", examples.count, lines(examples)), ("order lines", order.count, lines(order))]
+    }
+
+    /// What `CEDict.senses` takes one raw definition for today.
+    static func definitionKind(_ definition: String) -> String {
+        CEDict.isDatingLabel(definition) ? "dating label" : CEDict.isCrossReference(definition) ? "cross-reference" : "meaning"
     }
 }
 

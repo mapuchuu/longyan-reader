@@ -5,7 +5,8 @@ import PDFKit
 import SwiftUI
 
 /// Command-line modes for testing the pipeline without the hotkey or screen.
-///   --status
+///   --status [all]   (LONGYAN_STATUS=<state> forces a state, here and in the app)
+///   --menu | --render-menu <out.png>   (the menu bar menu's lines, as text or a picture)
 ///   --lookup "<passage>" <word-or-character-index>
 ///   --phrase "<text>"
 ///   --render "<passage>" <word> <out.png>
@@ -14,9 +15,12 @@ import SwiftUI
 ///   --site-json "<sentence>"   (everything longyan.app's demo cards show, as JSON)
 ///   --site-words "<sentence>"  (the same for just its words, for the hero's eye)
 ///   --parts "<sentence>"       (the translation of every run of its words, in the sentence)
+///   --bench FILE | --bench-reload N FILE   (counts and times the model's requests: Bench.swift)
 enum CLI {
     /// Keeps the main thread free (SwiftUI rendering needs it) and exits when done.
     static func run(_ args: [String]) -> Never {
+        // LONGYAN_BREAKER swaps the tokenizer for these modes only (Segmenter.swift, BreakerSwitch).
+        BreakerSwitch.apply()
         Task { @MainActor in
             do { try await dispatch(args) } catch { print("error:", error.localizedDescription) }
             exit(0)
@@ -26,21 +30,30 @@ enum CLI {
     }
 
     /// --pressure FILE [wait]: translates the 【】 lines of FILE, then checks what memory pressure
-    /// frees. Without `wait` it runs the handler's work directly (warning, then critical) and
-    /// translates again after each; with `wait` it waits for macOS's own notices
-    /// (`sudo memory_pressure -S -l warn`, then `-l critical`) and reports each change.
+    /// and the idle clock free, and that the answers are the same after each.
+    /// Without `wait` it runs the handler's work directly, as if macOS had sent the notice, in
+    /// the cases below, and says for each whether the model did what the policy says
+    /// (`ModelPolicy`: relief(warning), pressureHoldOff, idleUnload). The waits are real, so
+    /// with the table's own values (20 s unused, 60 s hold-off) it takes about three minutes;
+    /// LONGYAN_PRESSURE_IDLE and LONGYAN_PRESSURE_HOLDOFF shorten them. The idle clock's
+    /// cases run when LONGYAN_IDLE_UNLOAD is 2 to 10 seconds.
+    /// With `wait` it waits for macOS's own notices (`sudo memory_pressure -S -l warn`, then
+    /// `-l critical`) and reports each change.
     @MainActor private static func pressureTest(_ args: [String]) async throws {
         let dict = try CEDict.load()
         let lines = try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n").map(String.init)
+        func selections() -> [Selection] {
+            lines.compactMap { s in
+                let passage = Array(s.replacingOccurrences(of: "【", with: "").replacingOccurrences(of: "】", with: ""))
+                guard let a = s.firstIndex(of: "【"), let b = s.firstIndex(of: "】") else { return nil }
+                let lo = s.distance(from: s.startIndex, to: a), hi = s.distance(from: s.startIndex, to: b) - 1
+                return Selection(passage: passage, range: Segmenter.wholeWords(lo..<hi, in: passage, dict: dict), bounds: nil, source: .focused, appName: nil)
+            }
+        }
         func translateAll() async -> [String] {
             var out: [String] = []
-            for s in lines {
-                let raw = s.replacingOccurrences(of: "【", with: "").replacingOccurrences(of: "】", with: "")
-                let passage = Array(raw)
-                guard let a = s.firstIndex(of: "【"), let b = s.firstIndex(of: "】") else { continue }
-                let lo = s.distance(from: s.startIndex, to: a), hi = s.distance(from: s.startIndex, to: b) - 1
-                let r = Segmenter.wholeWords(lo..<hi, in: passage, dict: dict)
-                out.append((try? await LocalModel.translate(String(passage[r]), context: Segmenter.translationContext(for: r, in: passage), dict: dict)) ?? "")
+            for s in selections() {
+                out.append((try? await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)) ?? "")
             }
             return out
         }
@@ -49,31 +62,200 @@ enum CLI {
             let kr = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
             return kr == KERN_SUCCESS ? (Double(info.phys_footprint) / 1e6, Double(info.resident_size) / 1e6) : (-1, -1)
         }
-        func show(_ label: String) -> String {
-            let m = EmbeddedModel.shared.memoryState()
+        /// The model's queue has nothing in hand (memoryState waits for it), off the main thread.
+        func modelIdle() async -> (loaded: Bool, states: Int, stateMB: Double) {
+            await withCheckedContinuation { c in DispatchQueue.global().async { c.resume(returning: EmbeddedModel.shared.memoryState()) } }
+        }
+        func show(_ label: String) async -> String {
+            let m = await modelIdle()
             let mem = memoryMB()
-            let line = String(format: "%@: model %@, %d saved states (%.0f MB), footprint %.0f MB, resident %.0f MB", label, m.loaded ? "loaded" : "not loaded", m.states, m.stateMB, mem.footprint, mem.resident)
+            let line = String(format: "%@: model %@ (%@), %d saved states (%.0f MB), footprint %.0f MB, resident %.0f MB", label, m.loaded ? "loaded" : "not loaded",
+                              EmbeddedModel.shared.state.text, m.states, m.stateMB, mem.footprint, mem.resident)
             FileHandle.standardError.write(Data((line + "\n").utf8)); return line
         }
+        // The model's states as it publishes them, so each case can print the path it took;
+        // and what the app's status made of them (the menu's top line reads it).
+        let seen = StateLog()
+        EmbeddedModel.onStateChange = { seen.add($0) }
+        var statuses: [String] = []
+        StatusCenter.shared.onChange = { status in
+            let line = status.sentence ?? "(\(status.model.code): no line)"
+            if statuses.last != line { statuses.append(line) }
+        }
+
+        StatusCenter.shared.set(dictionary: .ready(entries: dict.entryCount))
+        // A warm-up alone, as an eye makes it: the load's outcome reaches the status with no
+        // request made. A file that won't load ends the run here, with its reason.
+        _ = await LocalModel.isAvailable()
+        LocalModel.warmUp()
+        let warmed = await modelIdle()
+        try await Task.sleep(for: .milliseconds(100))
+        print("#warm-up\tmodel \(EmbeddedModel.shared.state.text)\tstates: \(seen.take())\tstatus said: \(statuses.isEmpty ? "nothing" : statuses.joined(separator: " > "))")
+        guard warmed.loaded else { print("pressure: the model didn't load"); return }
+
         let first = await translateAll()
-        _ = show("after \(lines.count) translations")
+        _ = await show("after \(lines.count) translations")
         if args.count > 3, args[3] == "wait" {
             if ProcessInfo.processInfo.environment["LONGYAN_IDLE_UNLOAD"] != "0" { print("set LONGYAN_IDLE_UNLOAD=0, or the idle unload looks like pressure") }
             FileHandle.standardError.write(Data("waiting for memory pressure (ctrl-C to stop)\n".utf8))
             var last = ""
             while true {
                 try await Task.sleep(for: .seconds(1))
-                let m = EmbeddedModel.shared.memoryState()
+                let m = await modelIdle()
                 let now = "\(m.loaded) \(m.states)"
-                if now != last { if !last.isEmpty { _ = show("changed at \(Date().formatted(date: .omitted, time: .standard))") }; last = now }
+                if now != last { if !last.isEmpty { _ = await show("changed at \(Date().formatted(date: .omitted, time: .standard))") }; last = now }
             }
         }
-        for critical in [false, true] {
-            EmbeddedModel.shared.simulatePressure(critical: critical)
-            _ = show(critical ? "after critical" : "after warning")
+
+        let policy = ModelPolicy.current
+        let warning = policy.relief(.warning), holdOff = policy.pressureHoldOff
+        print("#pressure\tprofile \(MachineProfile.current.kind.rawValue)\twarning: \(policy.lines.first { $0.name == "relief(warning)" }?.value ?? "?")\thold-off \(Int(holdOff)) s"
+              + "\tidle unload \(policy.idleUnload.isFinite ? "\(Int(policy.idleUnload)) s" : "never")")
+        var failed = 0
+        /// One case: what the model should be, what it is, the states it went through.
+        func expect(_ name: String, loaded: Bool, states: Int? = nil) async {
+            let m = await modelIdle()
+            let ok = m.loaded == loaded && (states == nil || m.states == states!)
+            if !ok { failed += 1 }
+            print("\(ok ? "ok    " : "FAILED")\t\(name)\tmodel \(m.loaded ? "loaded" : "not loaded") (\(EmbeddedModel.shared.state.text)), \(m.states) saved states"
+                  + "\texpected \(loaded ? "loaded" : "not loaded")\(states.map { ", \($0) saved states" } ?? "")\tstates: \(seen.take())")
+        }
+        func same(_ name: String) async {
             let again = await translateAll()
-            _ = show("translated again")
-            print("answers \(again == first ? "identical" : "differ: \(zip(first, again).filter { $0 != $1 }.count) of \(first.count)")")
+            if again != first { failed += 1 }
+            print("\(again == first ? "ok    " : "FAILED")\t\(name)\tanswers \(again == first ? "identical" : "differ: \(zip(first, again).filter { $0 != $1 }.count) of \(first.count)")\tstates: \(seen.take())")
+        }
+        func wait(_ seconds: Double, _ why: String) async {
+            FileHandle.standardError.write(Data(String(format: "waiting %.0f s: %@\n", seconds, why).utf8))
+            try? await Task.sleep(for: .seconds(seconds))
+        }
+        _ = seen.take()
+
+        // The idle clock's cases need a clock of a few seconds, which would let the model go in
+        // the middle of the pressure cases' waits: one or the other in a run.
+        let idleCases = policy.idleUnload >= 2 && policy.idleUnload <= 10
+        if !idleCases {
+        // 1. A warning while the reader is mid-lookup: the saved states go, the model stays.
+        EmbeddedModel.shared.simulatePressure(critical: false)
+        await expect("warning just after use", loaded: true, states: 0)
+        await same("translated again")
+
+        if case .unloadIfIdle(let idle) = warning {
+            // 2. A warning when nothing has used the model for a while: the model goes.
+            await wait(idle + 1, "until the model counts as unused")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("warning after \(Int(idle)) s unused", loaded: false, states: 0)
+            // 3. In the hold-off an eye, and the pointer on it, load nothing and start nothing.
+            if holdOff >= 3, let s = selections().first {
+                let before = EmbeddedModel.jobCounts
+                CardWork.shared.eyeShown(s, dict: dict)
+                CardWork.shared.eyeHovered()
+                LocalModel.warmUp()
+                try? await Task.sleep(for: .seconds(1))
+                let after = EmbeddedModel.jobCounts
+                await expect("an eye in the hold-off (requests asked: \(after.asked - before.asked))", loaded: false)
+                if after.asked != before.asked { failed += 1; print("FAILED\twork started before a click in the hold-off") }
+                CardWork.shared.eyeGone()
+            }
+            // 4. A card the reader asks for loads it, with the same answers.
+            await same("a card asked for in the hold-off")
+            await expect("after that card", loaded: true)
+            // 5. Loaded again after pressure: a second warning, though unused long enough, leaves it.
+            if holdOff > idle + 2 {
+                await wait(idle + 1, "until the model counts as unused again")
+                EmbeddedModel.shared.simulatePressure(critical: false)
+                await expect("a second warning inside the hold-off", loaded: true, states: 0)
+                await same("translated again")
+            }
+            // 6. Past the hold-off: a warning takes an unused model again, and now an eye may load it.
+            await wait(max(holdOff, idle) + 1, "until the hold-off since that load is over")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("a warning after the hold-off", loaded: false, states: 0)
+            await wait(holdOff + 0.5, "until an eye may load the model")
+            LocalModel.warmUp()
+            await expect("an eye's warm-up after the hold-off", loaded: true)
+            await same("translated again")
+        } else {
+            // This profile's warning frees the saved states only, however long the model is unused.
+            await wait(3, "a pause, as if unused")
+            EmbeddedModel.shared.simulatePressure(critical: false)
+            await expect("warning after a pause (this profile drops states only)", loaded: true, states: 0)
+            await same("translated again")
+        }
+
+        // 7. Critical: the model goes at once, mid-use or not.
+        EmbeddedModel.shared.simulatePressure(critical: true)
+        await expect("critical just after use", loaded: false, states: 0)
+        // Work started before a click that reaches the model in the hold-off (an eye's pick or
+        // the rows after its translation, on their way when the notice came): dropped, and
+        // nothing loads. Only what a reader asks for loads it (review 30, N6).
+        if holdOff >= 3, let s = selections().first {
+            let before = EmbeddedModel.jobCounts
+            let answer = try? await ModelJob.$level.withValue(.prepared) {
+                try await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+            }
+            let after = EmbeddedModel.jobCounts
+            await expect("work started before a click, reaching the model in the hold-off (\(answer == nil ? "dropped" : "answered"), loads \(after.loads - before.loads))", loaded: false)
+        }
+        await same("translated again")
+        print("skipped\tidle clock cases (a run of their own: LONGYAN_IDLE_UNLOAD=4)")
+        }
+
+        // 8. The idle clock counts from what a reader asked for, not from work on a guess.
+        if idleCases, let s = selections().first {
+            let idle = policy.idleUnload
+            _ = await translateAll()                       // asked: the clock starts
+            let asked = Date()
+            _ = seen.take()
+            // Work on a guess every second until the clock has run out: it doesn't keep the model.
+            var letGo = false
+            while Date().timeIntervalSince(asked) < idle + 3, !letGo {
+                _ = try? await ModelJob.$level.withValue(.prepared) {
+                    try await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+                }
+                try? await Task.sleep(for: .seconds(1))
+                letGo = EmbeddedModel.shared.state == .unloaded(.idle)
+            }
+            let took = Date().timeIntervalSince(asked)
+            if !letGo { failed += 1 }
+            print("\(letGo ? "ok    " : "FAILED")\tidle clock: work on a guess every second since the last thing asked\tmodel \(EmbeddedModel.shared.state.text) after \(Int(took.rounded())) s"
+                  + "\texpected let go, idle, \(Int(idle)) to \(Int(idle) + 1) s after\tstates: \(seen.take())")
+            await same("translated again")
+            // Asked for every second: the model stays past the clock.
+            let from = Date()
+            while Date().timeIntervalSince(from) < idle + 2 {
+                _ = try? await LocalModel.translate(s.text, context: Segmenter.translationContext(for: s.range, in: s.passage), dict: dict)
+                try? await Task.sleep(for: .seconds(1))
+            }
+            await expect("idle clock: asked every second for \(Int(idle) + 2) s", loaded: true)
+            print("skipped\tpressure cases (a run of their own, without a short LONGYAN_IDLE_UNLOAD)")
+        }
+        print(failed == 0 ? "pressure: passed" : "pressure: \(failed) FAILED")
+    }
+
+    /// The model's states as published, for --pressure: "loading > ready > busy > ready".
+    private final class StateLog: @unchecked Sendable {
+        private let lock = NSLock()
+        private var states: [(word: String, times: Int)] = []
+        func add(_ s: ModelState) {
+            lock.withLock {
+                let word = s.isBusy ? "busy" : s.text
+                if states.last?.word == word { return }
+                // A run of requests, ready between each, is one "busy ×n".
+                if word == "busy", states.count >= 2, states[states.count - 1].word == "ready", states[states.count - 2].word == "busy" {
+                    states.removeLast()
+                    states[states.count - 1].times += 1
+                    return
+                }
+                states.append((word, 1))
+            }
+        }
+        func take() -> String {
+            lock.withLock {
+                let t = states.isEmpty ? "no change" : states.map { $0.times > 1 ? "\($0.word) ×\($0.times)" : $0.word }.joined(separator: " > ")
+                states = []
+                return t
+            }
         }
     }
 
@@ -107,6 +289,11 @@ enum CLI {
         switch args[1] {
         case "--pressure" where args.count >= 3:
             try await pressureTest(args)
+        case "--prefix-check":
+            // The kept prompt starts' rules (PrefixStore), on made-up starts: no model.
+            let failed = PrefixStore.check()
+            for f in failed { print("FAILED  \(f)") }
+            print(failed.isEmpty ? "prefix check: passed" : "prefix check: \(failed.count) failed")
         case "--download":
             // With LONGYAN_DOWNLOAD_TEST=folder. `--download N` stops after N seconds and starts
             // again, to test resuming.
@@ -116,6 +303,11 @@ enum CLI {
             let dict = try CEDict.load()
             print("dictionary: \(dict.entryCount) entries, longest word \(dict.maxWordLength) chars, loaded in \(Int(Date().timeIntervalSince(t) * 1000)) ms")
             print("sense chooser: \(SenseChooser.unavailableReason)")
+            print("profile: \(MachineProfile.statusLine)")
+            print("policy: " + ModelPolicy.current.lines.map { "\($0.name) \($0.value)" }.joined(separator: ", "))
+            await status(entries: dict.entryCount, all: args.count > 2 && args[2] == "all")
+        case "--menu", "--render-menu":
+            try await menu(args)
         case "--lookup" where args.count >= 4:
             let dict = try CEDict.load()
             let passage = Array(args[2])
@@ -151,10 +343,16 @@ enum CLI {
             }
         case "--segment-file" where args.count >= 3:
             // One sentence per line: prints each line's phrase-card split, for comparing segmenter changes.
+            // With `clicks`, the word a click on each character opens instead (the word card's path).
             let dict = try CEDict.load()
+            let clicks = args.count >= 4 && args[3] == "clicks"
             for line in try String(contentsOfFile: args[2], encoding: .utf8).split(separator: "\n") {
                 let passage = Array(String(line))
-                print(Segmenter.phrase(0..<passage.count, in: passage, dict: dict).map(\.text).joined(separator: " "))
+                if clicks {
+                    print(passage.indices.map { i in Segmenter.word(at: i, in: passage, dict: dict)?.word ?? String(passage[i]) }.joined(separator: " "))
+                } else {
+                    print(Segmenter.phrase(0..<passage.count, in: passage, dict: dict).map(\.text).joined(separator: " "))
+                }
             }
         case "--eval-phrase" where args.count >= 3:
             // Word senses as a phrase card picks them, on labelled sentences.
@@ -208,7 +406,22 @@ enum CLI {
             for (word, order) in SenseOrder.everyday where dict.senses(for: word, handOrdered: false).count != order.count {
                 misses.append("everyday sense: \(word) was written for \(order.count) senses, now \(dict.senses(for: word, handOrdered: false).count)")
             }
-            print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count): \(misses.count) unmatched")
+            // A character's vulgar sense stays in what the model reads, but its pick is refused (日 in 琴日
+            // was read "to fuck"). Words where it is the meaning (坑爹) keep the pick.
+            for word in ["日", "戳", "靠", "干", "幹"] {
+                let vulgar = dict.senses(for: word).filter { CEDict.isVulgar($0.gloss) }
+                if vulgar.isEmpty || !vulgar.allSatisfy({ SenseChooser.refusesPick(word, $0) }) {
+                    misses.append("vulgar: a pick of \(word)'s vulgar sense isn't refused")
+                }
+            }
+            if dict.senses(for: "坑爹").contains(where: { SenseChooser.refusesPick("坑爹", $0) }) { misses.append("vulgar: 坑爹's pick is refused") }
+            // "see you tomorrow" is a meaning, not a pointer to another entry; the joke sense after it is rare.
+            if dict.senses(for: "明天见").forModel.map(\.gloss) != ["see you tomorrow"] || !dict.senses(for: "再见").contains(where: { $0.gloss == "see you again later" }) {
+                misses.append("see: 明天见 or 再见 lost \"see you …\" as a meaning")
+            }
+            // Usage notes: the lint, their readings and `only` parts, and the cases the cards rely on (--usage-check).
+            misses += await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
+            print("notes \(NotesStore.shared.count), examples \(ExamplesStore.shared.count), cues \(NoteCues.byWord.values.map(\.count).reduce(0, +)), sense orders \(SenseOrder.shared.count), everyday senses \(SenseOrder.everyday.count), usage notes \(UsageNotes.shared.count): \(misses.count) unmatched")
             misses.forEach { print("  " + $0) }
             if !misses.isEmpty { exit(1) }
         case "--senses-all" where args.count >= 3:
@@ -406,7 +619,7 @@ enum CLI {
         case "--phrase" where args.count >= 3:
             let dict = try CEDict.load()
             let raw = Array(args[2])
-            let selection = Selection(passage: raw, range: 0..<raw.count, bounds: nil, source: .accessibility, appName: nil).trimmed()
+            let selection = Selection(passage: raw, range: 0..<raw.count, bounds: nil, source: .focused, appName: nil).trimmed()
             let passage = selection.passage, text = selection.text
             let tokens = Segmenter.phrase(selection.range, in: passage, dict: dict)
             // The phrase card's pipeline: translation first, then every word's sense, streamed.
@@ -455,12 +668,14 @@ enum CLI {
             // --pdf-context file.pdf <page index> "<selected text>"
             guard let doc = PDFDocument(url: URL(fileURLWithPath: args[2])), let i = Int(args[3]),
                   let raw = doc.page(at: i)?.string else { print("can't read page"); return }
-            let text = Array(SelectionReader.joinLines(raw))
-            guard let r = SelectionReader.find(args[4], in: text) else { print("selection not found"); return }
+            let text = Array(Passages.joinLines(raw))
+            guard let r = Passages.find(args[4], in: text) else { print("selection not found"); return }
             let lo = max(0, r.lowerBound - 40), hi = min(text.count, r.upperBound + 40)
             print("found at \(r): …" + String(text[lo..<r.lowerBound]) + "【" + String(text[r]) + "】" + String(text[r.upperBound..<hi]) + "…")
         case "--render-onboarding" where args.count >= 4:
             // --render-onboarding <access|checking|offer|nospace|downloading|verifying|failed|done|ollama|file> out.png
+            // and the window's later uses: running (opened again; with LONGYAN_STATUS=<state>, in that
+            // state), running-noaccess, noaccess (a selection got no eye)
             try await renderOnboarding(args[2], to: URL(fileURLWithPath: args[3]))
         case "--render-tone-colors" where args.count >= 3:
             try await writePNG(ToneColorsView().background(Color(nsColor: .windowBackgroundColor)), to: URL(fileURLWithPath: args[2]))
@@ -552,6 +767,20 @@ enum CLI {
             let judged = try NotesBuilder.judgedWords().filter { $0.kind != "skipped" }
             let notes = try JSONDecoder().decode([NotesBuilder.Note].self, from: Data(contentsOf: URL(fileURLWithPath: "Resources/notes.json")))
             print("\(judged.count) words judged, target 5000; \(Set(notes.map(\.word)).count) words have notes (\(notes.count) notes); \(try NotesBuilder.unjudgedLookups().count) looked-up words waiting")
+        case "--usage-check":
+            // --usage-check: the usage notes (Resources/usage-notes.json) against the lint, the
+            // dictionary and the cases the cards rely on. Also part of --check-data. Exits 1 on a problem.
+            let dict = try CEDict.load()
+            let problems = await MainActor.run { NotesBuilder.usageCheck(dict: dict) }
+            for n in UsageNotes.shared.sorted(by: { $0.word < $1.word }) {
+                let senses = dict.senses(for: n.word)
+                let on = senses.indices.filter { n.fits(senses[$0]) }.map { String($0 + 1) }.joined(separator: " ")
+                print("\(n.word) \(n.pinyin)\(n.only.map { " only " + $0.joined(separator: " / ") } ?? "") (\(n.note.count) characters): on senses \(on) of \(senses.count)")
+                for i in senses.indices where n.fits(senses[i]) { print("    \(i + 1). [\(senses[i].pinyin)] \(senses[i].gloss)") }
+            }
+            print("usage notes \(UsageNotes.shared.count): \(problems.count) problems")
+            problems.forEach { print("  " + $0) }
+            if !problems.isEmpty { exit(1) }
         case "--notes-lint":
             // --notes-lint [notes.json]: the style checks on every distinct note, with counts.
             let url = URL(fileURLWithPath: args.count >= 3 ? args[2] : "Resources/notes.json")
@@ -609,8 +838,84 @@ enum CLI {
             print("compiled \(try dict.compile(to: URL(fileURLWithPath: args[2]))) headwords to \(args[2])")
         case "--eval-notes":
             try await evalNotes(dict: try CEDict.load())
+        case "--edge" where args.count >= 3:
+            // --edge FILE [ms]: the selection path on a file of inputs (EdgeHarness.swift).
+            try await EdgeHarness.run(args[2], timings: args.count >= 4 && args[3] == "ms")
         case "--eval":
             try await eval(dict: try CEDict.load())
+        case "--card-work" where args.count >= 3:
+            // --card-work FILE: a script of eyes and clicks against CardWork, counting the model's requests.
+            try await CardWorkCheck.run(args[2])
+        case "--bench" where args.count >= 3:
+            // --bench FILE: runs a file of lookups and counts each model request (Bench.swift).
+            try await Bench.run(args)
+        case "--bench-cancel" where args.count >= 3:
+            // --bench-cancel FILE [ms]: every second item is cancelled mid-read first, then run.
+            try await Bench.cancel(args)
+        case "--bench-reload" where args.count >= 4:
+            // --bench-reload N FILE: the first card after the model, or its saved states, were let go.
+            try await Bench.reload(args)
+        case "--trace-check":
+            // The trace's test: its line can't hold text, and real Chinese lookups write none.
+            // Writes only to a temporary folder, and never asks the model.
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("longyan-trace-check-\(getpid())", isDirectory: true)
+            let result = await TraceCheck.run(dict: try CEDict.load(), in: folder)
+            try? FileManager.default.removeItem(at: folder)
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "trace check: passed" : "trace check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
+        case "--normalize-check":
+            // The normaliser's test: fixed cases and the range property (TextNormalizerCheck.swift).
+            let result = TextNormalizerCheck.run(timed: true, readings: try CEDict.load().readings(of:))
+            print(result.report.joined(separator: "\n"))
+            print(result.failures == 0 ? "normalize check: passed" : "normalize check: \(result.failures) FAILED")
+            if result.failures > 0 { exit(1) }
+        case "--clean-file" where args.count >= 3:
+            // --clean-file FILE…: the normaliser on every line of the files, each line read as a
+            // whole selection. Prints how many lines each rule changed and those lines; then
+            // what language each line is called, as a whole and at each of its Chinese
+            // characters pointed at, with the lines not called Mandarin.
+            let names: [(Cleaned, String)] = [(.invisible, "invisible"), (.unwrapped, "unwrapped"), (.spaced, "spaced"), (.ruby, "ruby"), (.citation, "citation")]
+            var lines = 0, counts: [String: Int] = [:], kinds: [TextKind: Int] = [:], points = 0, pointKinds: [TextKind: Int] = [:], titled = 0
+            let dict = try CEDict.load()
+            for file in args.dropFirst(2) {
+                for line in try String(contentsOfFile: file, encoding: .utf8).split(separator: "\n") {
+                    let passage = Array(String(line))
+                    let t = TextNormalizer.normalize(passage, range: 0..<passage.count, origin: .focused, readings: dict.readings(of:))
+                    lines += 1
+                    let fired = names.filter { t.cleaned.contains($0.0) }.map(\.1)
+                    for name in fired { counts[name, default: 0] += 1 }
+                    if !fired.isEmpty { print("\(fired.joined(separator: ","))\t\(String(line).debugDescription)\t\(String(t.passage).debugDescription)") }
+                    kinds[t.kind, default: 0] += 1
+                    if t.inTitleMarks { titled += 1 }
+                    var here: Set<TextKind> = []
+                    for i in passage.indices where isCJK(passage[i]) {
+                        let k = TextNormalizer.normalize(passage, range: i..<i, origin: .pointer).kind
+                        points += 1
+                        pointKinds[k, default: 0] += 1
+                        here.insert(k)
+                    }
+                    if t.kind != .mandarin || !here.subtracting([.mandarin]).isEmpty {
+                        print("\(t.kind.rawValue)\tpointed: \(here.map(\.rawValue).sorted().joined(separator: ","))\t\(String(line).debugDescription)")
+                    }
+                }
+            }
+            let order: [TextKind] = [.mandarin, .japanese, .cantonese, .mixed, .noChinese]
+            print("\(lines) lines: " + names.map { "\($0.1) \(counts[$0.1] ?? 0)" }.joined(separator: ", "))
+            print("\(lines) lines as selections: " + order.map { "\($0.rawValue) \(kinds[$0] ?? 0)" }.joined(separator: ", ") + "; in title marks \(titled)")
+            print("\(points) characters pointed at: " + order.map { "\($0.rawValue) \(pointKinds[$0] ?? 0)" }.joined(separator: ", "))
+        case "--read-app" where args.count >= 3:
+            // --read-app <bundle id> [eye|hotkey] [x,y] [--show-text]: the real reader on a
+            // running app's selection, then the plan; lengths only unless --show-text (ReadApp.swift).
+            try await ReadApp.run(args)
+        case "--read-check":
+            // The readers' test: reads this process's own off-screen window (ReadCheck.swift).
+            print(await ReadCheck.run())
+        case "--trace-summary":
+            // --trace-summary [FOLDER]: the trace as totals (by app and source, the word-only
+            // share, the eye). Reads the two files and prints; nothing is sent or changed.
+            let folder = await MainActor.run { Trace.override ?? TraceFolder.url }
+            print(TraceSummary.text(in: args.count >= 3 ? URL(fileURLWithPath: args[2], isDirectory: true) : folder))
         default:
             print("usage: LongyanReader --status | --lookup \"<passage>\" <word|index> | --phrase \"<text>\" | --eval | --render … | --render-phrase …")
         }
@@ -756,7 +1061,7 @@ enum CLI {
                  "hasNote": NotesStore.hasExactNote(w, s), "note": noteJSON(NotesStore.note(w, s))]
             }
         }
-        let full = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .accessibility, appName: nil).trimmed()
+        let full = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .focused, appName: nil).trimmed()
         let tokens = Segmenter.phrase(full.range, in: passage, dict: dict)
         var tokenJSON: [[String: Any]] = []
         for t in tokens { tokenJSON.append(["text": t.text, "range": [t.range.lowerBound, t.range.upperBound]]) }
@@ -771,7 +1076,7 @@ enum CLI {
         }
         for a in passage.indices where everySelection {
             for b in (a + 1)...passage.count {
-                let s = Selection(passage: passage, range: a..<b, bounds: nil, source: .accessibility, appName: nil).trimmed()
+                let s = Selection(passage: passage, range: a..<b, bounds: nil, source: .focused, appName: nil).trimmed()
                 guard s.hasChinese else { continue }
                 let w = s.wholeWords(dict: dict)
                 let single = w.isOneWord(dict: dict)
@@ -834,7 +1139,7 @@ enum CLI {
         // Every phrase a selection can come to, as App.showPhrase and PhrasePrep do it.
         var phrases: [String: Any] = [:]
         for range in phraseRanges.sorted(by: { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }) {
-            let selection = Selection(passage: passage, range: range, bounds: nil, source: .accessibility, appName: nil)
+            let selection = Selection(passage: passage, range: range, bounds: nil, source: .focused, appName: nil)
             let state = PhraseState(selection: selection, dict: dict)
             var translation: String?
             if await LocalModel.isAvailable() {
@@ -855,7 +1160,7 @@ enum CLI {
                 let preview = senses.preview(chosen: shown)
                 let collapsed = senses.indices.filter { (listed?.contains(senses[$0]) ?? preview.contains($0)) || (listed != nil && state.grammar(t) == nil && $0 == shown) }
                 return ["text": t.text, "start": t.range.lowerBound,
-                        "syl": syl(senses[safe: shown ?? 0]?.pinyin ?? ""),
+                        "syl": syl(state.pinyin(t)),
                         "gloss": state.gloss(t), "dim": particleWords.contains(t.text), "guess": state.isGuess(t),
                         "failure": state.failures[t.id] ?? NSNull(),
                         "viaTranslation": state.choices[t.id]?.viaTranslation ?? false,
@@ -876,7 +1181,7 @@ enum CLI {
     static func renderPhrase(_ text: String, expand: String?, to url: URL) async throws {
         let dict = try CEDict.load()
         let passage = Array(text)
-        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .accessibility, appName: "Safari")
+        let selection = Selection(passage: passage, range: 0..<passage.count, bounds: nil, source: .focused, appName: "Safari")
         let state = PhraseState(selection: selection, dict: dict)
         let look = ProcessInfo.processInfo.environment["LONGYAN_RENDER_STATE"] ?? ""
         if look != "translating" {
@@ -898,7 +1203,12 @@ enum CLI {
 
     @MainActor
     static func renderOnboarding(_ state: String, to url: URL) async throws {
+        let ready = AppStatus(dictionary: .ready(entries: 0), shortcut: .ok(StatusFeed.shortcutKeys))
+        let status = AppStatus.forcedName.flatMap { AppStatus.forced($0, on: ready) } ?? ready
         let m: OnboardingModel = switch state {
+            case "running": .init(trusted: true, download: .idle, found: true, purpose: .running, status: status)
+            case "running-noaccess": .init(trusted: false, download: .idle, found: true, purpose: .running, status: AppStatus.forced("no-accessibility", on: ready))
+            case "noaccess": .init(trusted: false, download: .idle, found: nil, purpose: .access)
             case "access": .init(trusted: false, download: .idle, found: nil)
             case "checking": .init(trusted: true, download: .idle, found: nil)
             case "nospace": .init(trusted: true, download: .idle, found: false, spaceProblem: "needs 3.7 GB free and the disk has 2.1 GB")
@@ -911,6 +1221,82 @@ enum CLI {
             default: .init(trusted: true, download: .idle, found: false)
             }
         try await writePNG(OnboardingView(model: m) {}.background(Color(nsColor: .windowBackgroundColor)), to: url)
+    }
+
+    /// The app's status, as the menu's top line would say it. `--status all` then lists every
+    /// state with its sentence and its JSON. LONGYAN_STATUS=<state> forces one.
+    @MainActor
+    private static func status(entries: Int, all: Bool) async {
+        _ = await LocalModel.isAvailable()
+        StatusCenter.shared.set(dictionary: .ready(entries: entries))
+        StatusFeed.refresh()
+        let now = StatusCenter.shared.current
+        if let forced = ProcessInfo.processInfo.environment["LONGYAN_STATUS"], AppStatus.forced(forced) == nil {
+            print("LONGYAN_STATUS=\(forced) isn't a state: see --status all")
+        }
+        print("status: \(now.headline.rawValue)")
+        if let sentence = now.sentence { print("says: \(sentence)") }
+        print("status json: \(statusJSON(now))")
+        guard all else { return }
+        for h in AppStatus.Headline.allCases {
+            guard let s = AppStatus.forced(h.rawValue, on: AppStatus(dictionary: .ready(entries: entries), shortcut: .ok("⌃⌥L"))) else { continue }
+            print("\(h.rawValue)\t\(s.sentence ?? "(nothing to say)")\t\(statusJSON(s))")
+            // The JSON must read back as the same value.
+            let back = try? JSONDecoder().decode(AppStatus.self, from: Data(statusJSON(s).utf8))
+            if back != s { print("  MISMATCH: read back as \(back.map(statusJSON) ?? "nothing")") }
+        }
+        // What a card says in each state when it has no pick or no translation (AppStatus.noPickLine).
+        for h in AppStatus.Headline.allCases {
+            guard let s = AppStatus.forced(h.rawValue) else { continue }
+            print("card\t\(h.rawValue)\tDictionary order · \(s.noPickLine(.noModel))\t\(s.noPickStatus(.noAnswer))\tNo translation · \(s.noTranslationLine)")
+        }
+        for (name, origin) in [("the word is all the text", ReadOrigin(source: .focused, context: .whole)),
+                               ("copied", ReadOrigin(source: .clipboard, context: ReadOrigin.Context.none)),
+                               ("only the selection was read", ReadOrigin(source: .focused, context: ReadOrigin.Context.none))] {
+            let line = now.noPickStatus(.alone(origin))
+            print("card\t\(name)\t\(line.isEmpty ? "(no line)" : line)")
+        }
+        print("card\tnone fit\t\(now.noPickStatus(.noneFit))")
+        // The model's fact from each mix of today's signals.
+        typealias M = AppStatus.ModelSignals
+        let cases: [(String, M)] = [
+            ("file here", M(hasFile: true)),
+            ("file here, no memory at the last try", M(hasFile: true, problem: .noMemory)),
+            ("file here, won't load", M(hasFile: true, fileUnloadable: true)),
+            ("file won't load, new download failed", M(hasFile: true, fileUnloadable: true, download: .failed("x"))),
+            ("file here, an old download failed", M(hasFile: true, download: .failed("x"))),
+            ("no file", M()),
+            ("no file, Ollama has it", M(served: true)),
+            ("no file, Apple's model works", M(systemPicker: true)),
+            ("no file, download failed", M(download: .failed("x"))),
+            ("no file, downloading", M(download: .downloading(0.5))),
+            ("no file, checking the download", M(download: .verifying)),
+            ("Apple's Model Only chosen, Apple's model works", M(enabled: false, hasFile: true, systemPicker: true)),
+            ("Apple's Model Only chosen, Apple's model can't run", M(enabled: false, hasFile: true)),
+            ("PC too slow", M(hasFile: true, problem: .tooSlow)),
+            ("x64 app on an ARM PC", M(hasFile: true, problem: .needsArm64)),
+        ]
+        for (name, signals) in cases { print("signals\t\(name)\t\(AppStatus.Model(signals).code)") }
+    }
+
+    /// --menu prints the menu bar menu's lines; --render-menu <out.png> draws them. With
+    /// LONGYAN_STATUS=<state>, in that state.
+    @MainActor
+    private static func menu(_ args: [String]) async throws {
+        _ = NSApplication.shared
+        _ = await LocalModel.isAvailable()
+        StatusCenter.shared.set(dictionary: .ready(entries: try CEDict.load().entryCount))
+        let menu = AppDelegate().makeMenu()
+        if args[1] == "--menu" { print(MenuListing.text(menu)); return }
+        guard args.count >= 3 else { print("usage: --render-menu <out.png>"); return }
+        try await writePNG(MenuListing.Picture(rows: MenuListing.rows(menu)), to: URL(fileURLWithPath: args[2]))
+        print("wrote \(args[2])")
+    }
+
+    private static func statusJSON(_ s: AppStatus) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(s)).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
     }
 
     /// AppKit drawing must happen on the main thread.

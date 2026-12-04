@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 mode="${1:-}"
 flags=()
 [ "$mode" = "--dev" ] && flags=(-Xswiftc -DDEV_TOOLS)
-version=1.1.1
+version=1.2
 # The build number Sparkle compares to decide what's newer: the commit count, which only grows.
 build=$(git rev-list --count HEAD)
 # A shallow clone (CI's default) would count only a few commits and look older to Sparkle.
@@ -50,7 +50,10 @@ codesign --force --deep --sign - "$app/Contents/Frameworks/Sparkle.framework"   
 cp LICENSE "$app/Contents/Resources/Licenses/Longyan-Reader.txt"
 cp Resources/licenses/llama.cpp-LICENSE.txt "$app/Contents/Resources/Licenses/llama.cpp.txt"
 cp Resources/licenses/Sparkle-LICENSE.txt "$app/Contents/Resources/Licenses/Sparkle.txt"
-cp Resources/AppIcon.icns Resources/longyan-mark.png Resources/notes.json Resources/examples.json Resources/note-cues.json Resources/sense-order.tsv Resources/sense-everyday.tsv Resources/output-tokens.txt "$app/Contents/Resources/"
+# The word list the splitter ranks words by (notes/frequency.txt, from jieba, MIT).
+cp notes/frequency.txt "$app/Contents/Resources/frequency.txt"
+cp Resources/licenses/jieba-LICENSE.txt "$app/Contents/Resources/Licenses/jieba.txt"
+cp Resources/AppIcon.icns Resources/longyan-mark.png Resources/notes.json Resources/usage-notes.json Resources/examples.json Resources/note-cues.json Resources/sense-order.tsv Resources/sense-everyday.tsv Resources/splitter-rules.tsv Resources/output-tokens.txt "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -67,6 +70,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>NSHumanReadableCopyright</key><string>Free and open source (MIT). Dictionary: CC-CEDICT, CC BY-SA 4.0.</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>LSUIElement</key><true/>
+  <key>NSServices</key>
+  <array><dict>
+    <key>NSMenuItem</key><dict><key>default</key><string>Look Up in Longyan</string></dict>
+    <key>NSMessage</key><string>lookUp</string>
+    <key>NSPortName</key><string>LongyanReader</string>
+    <key>NSSendTypes</key><array><string>public.utf8-plain-text</string><string>NSStringPboardType</string></array>
+    <key>NSRequiredContext</key><dict/>
+  </dict></array>
 </dict></plist>
 PLIST
 if [ "$mode" = "--release" ]; then

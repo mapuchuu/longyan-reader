@@ -74,7 +74,7 @@ The 4B model was as accurate as one twice its size and four times faster. Measur
 
 1. [Download the zip](https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip), unzip it, and drag **Longyan Reader** to your Applications folder.
 2. Open it. macOS asks if you're sure, since it came from the internet. Click **Open**.
-3. When the app asks, turn on Longyan Reader under Privacy & Security > Accessibility. It needs this to read the text you highlight.
+3. When the app asks, click Open System Settings. If Longyan Reader isn't in the list, click + and choose it from Applications. Then switch it on. It needs this to read the text you highlight. (The pane is called Accessibility on macOS 26 and earlier, and Device Control and Data Access on macOS 27.)
 4. Download the reading model when it's offered (2.7 GB), or click **Later** and get it from the menu bar any time.
 
 Or install it with [Homebrew](https://brew.sh):
@@ -87,13 +87,15 @@ Then open it and carry on from step 2. Either way the app is signed and notarize
 
 Updating from 0.1? 1.0 is signed differently. If the app asks for Accessibility again after the update, turn it on again. If it already looks on, switch it off and on.
 
-You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space for the model download. The app itself is 34 MB.
+You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space for the model download. The app itself is 37 MB.
 
 ## Using it on a Mac
 
-Highlight some Chinese, with a drag or a double-click, and a small eye appears beside it. Click the eye, or press **⌃⌥L**. With nothing highlighted, ⌃⌥L looks up the word under the pointer. Right-click the eye to hide it in that app or turn it off; ⌃⌥L keeps working either way.
+Highlight some Chinese, with a drag or a double-click, and a small eye appears beside it. Click the eye, or press **⌃⌥L**. You can also right-click the selection and choose **Look Up in Longyan** under Services. With nothing highlighted, ⌃⌥L looks up the word under the pointer in apps that allow it, such as TextEdit; web pages don't, so in Safari, Chrome and apps built on them, highlight the word first. Right-click the eye to hide it in that app or turn it off; ⌃⌥L keeps working either way.
 
 Press Escape to close a card. Drag its bottom-right corner to make the text bigger or smaller, and double-click the corner to reset it. Your lookups are under **Lookup History** in the menu bar icon's menu.
+
+The menu's top line says what's wrong when something is, such as Accessibility being off or the reading model still downloading. Opening the app again from Finder, Spotlight or the Dock shows a small window that says it's running and where its menu is.
 
 ### The reading model
 
@@ -120,7 +122,7 @@ From the [Microsoft Store](https://apps.microsoft.com/detail/9MSR9JKZKR50). The 
 
 Or from GitHub:
 
-1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.0.0/LongyanReader-Setup-1.0.0-x64.exe) or [ARM64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.0.0/LongyanReader-Setup-1.0.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
+1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-x64.exe) or [ARM64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
 2. Open it. It installs for your account only, so it doesn't ask for an administrator. The installer isn't signed, so Windows shows "Windows protected your PC" with an unknown publisher. Click **More info**, then **Run anyway**. Your browser may also say the file isn't commonly downloaded; choose **Keep**. If Smart App Control is on (Windows 11), it blocks unsigned apps; install the Microsoft Store version instead.
 
 Then:
@@ -132,32 +134,37 @@ There's no permission to give. Open at login is on unless you turn it off in the
 
 ### Using it on Windows
 
-Right-click the icon in the notification area for Lookup history, Settings, Report a problem and Exit (and Check for updates, in the GitHub version); double-click it for Settings. You can change the shortcut in Settings. On keyboards where Ctrl+Alt+L types a letter, the welcome window picks another. Ctrl and the mouse wheel make a card's text bigger or smaller.
+Right-click the icon in the notification area for Lookup history, Settings, Report a problem and Exit (and Check for updates, in the GitHub version); double-click it for Settings. The menu's top line says what's wrong when something is, such as the reading model still downloading. You can change the shortcut in Settings. On keyboards where Ctrl+Alt+L types a letter, the welcome window picks another. Ctrl and the mouse wheel make a card's text bigger or smaller.
 
 Some things differ from the Mac:
 
 - Without the reading model, cards list meanings in dictionary order. There's no Apple Intelligence to fall back on, and the app doesn't use Ollama.
 - Tone colors are fixed. There's no choice of Pleco's, MDBG's or your own yet.
-- Words are split by a splitter of the app's own, trained to split as the Mac does. Cards come out the same on about 99 sentences in 100.
+- Words are split by a splitter of the app's own, trained to split as the Mac does. It splits words the same way as the Mac on about 39 sentences in 40.
 - The model uses the graphics chip when it passes a quick test, and the processor otherwise.
+- A card's work starts when the pointer reaches the eye, or when you click it or press the shortcut, not as soon as you select. Text you select only to copy it doesn't start one. The model runs at low priority, so other programs come first while a card is made.
 - Listen needs a Chinese voice. If there isn't one, the card says how to add it (Settings > Time & language > Speech).
 - In apps that don't share the selection, the app copies it with Ctrl+C and puts your clipboard back. It doesn't do this in terminals, where Ctrl+C would stop what's running.
 
-Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it.
+Your history, settings and the model are in `%LOCALAPPDATA%\LongyanReader` (the Store version keeps them in its own folder under `%LOCALAPPDATA%\Packages`). The app keeps a log in its `logs` folder with timings and errors, never the text you look up, and the count of lookups described under [Privacy](#privacy) in its `Trace` folder. It goes online for the same things as on the Mac: the model download, update checks in the GitHub version, and Report a problem, which opens a pre-filled GitHub issue in your browser: GitHub sees those details when the page opens, and nothing is posted until you submit it.
 
 To uninstall, find Longyan Reader in Settings > Apps > Installed apps (Apps & features on Windows 10) and choose **Uninstall**. It removes your history, settings and the reading model with the app.
 
 ## Privacy
 
-Nothing you look up is ever sent anywhere. The app goes online for three things only: downloading the reading model when you ask (a plain file from hf-mirror.com, or huggingface.co if that fails, checked against its SHA-256), checking GitHub for updates once you've agreed to it (nothing about your computer is sent), and Report a Problem, which opens a pre-filled GitHub issue in your browser and sends nothing until you submit it. Add to Anki talks only to Anki on your own computer.
+Nothing you look up is ever sent anywhere. The app goes online for three things only: downloading the reading model when you ask (a plain file from hf-mirror.com, or huggingface.co if that fails, checked against its SHA-256), checking GitHub for updates once you've agreed to it (nothing about your computer is sent), and Report a Problem, which opens a pre-filled GitHub issue in your browser: GitHub sees those details when the page opens, and nothing is posted until you submit it. Add to Anki talks only to Anki on your own computer.
 
-Your history stays in `~/Library/Application Support/LongyanReader/History` on a Mac, or `%LOCALAPPDATA%\LongyanReader` on Windows, unless you export it. Keep 30 days, turn it off, or clear it under **Keep History** in the menu (in Lookup history on Windows). The [privacy page](https://longyan.app/privacy.html) has the details.
+Your history stays in `~/Library/Application Support/LongyanReader/History` on a Mac, or `%LOCALAPPDATA%\LongyanReader` on Windows, unless you export it. Keep 30 days, turn it off, or clear it under **Keep History** in the menu (in Lookup history on Windows).
+
+The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how the card was made and what it showed (kinds and counts, never words), and how long each step took. For the eye: how often it appeared, stayed, was clicked or went unused. Never the text, a window title or a time of day. Lines older than 30 days are removed when the app starts. It is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
+
+The [privacy page](https://longyan.app/privacy.html) has the details.
 
 ## Under the hood
 
-When you click the eye, the app asks the frontmost app for the selection and the paragraph around it through the Accessibility API. That works in native apps, web views, Chrome and Electron; apps that won't share their selection get a copy-and-restore fallback that leaves your clipboard as it was.
+When you finish a selection, the app asks the frontmost app for the selection and the paragraph around it through the Accessibility API. That works in native apps, web views, Chrome and Electron; apps that won't share their selection get a copy-and-restore fallback that leaves your clipboard as it was.
 
-The dictionary ships compiled into a sorted binary file that's searched in place, so it opens in about 3 ms instead of 1.4 seconds of parsing. The model sees the sentence and the dictionary's numbered meanings, and each pick is read straight from its probabilities for the next token, one pass per word instead of generated text. Translations stream in as they're written, limited to the 67,535 tokens found in the dictionary's English. Work starts the moment the eye appears, so the card is often ready before you've clicked.
+The dictionary ships compiled into a sorted binary file that's searched in place, so it opens in about 3 ms instead of 1.4 seconds of parsing. The model sees the sentence and the dictionary's numbered meanings, and each pick is read straight from its probabilities for the next token, one pass per word instead of generated text. Translations stream in as they're written, limited to the 67,535 tokens found in the dictionary's English. On a Mac, work starts the moment the eye appears, so the card is often ready before you've clicked, and stops if you don't click. On Windows it starts when the pointer reaches the eye. A Mac with less than 16 GB of memory lets the model go after two idle minutes, others after five, and any Mac lets it go sooner when macOS says memory is short.
 
 [DEVELOPMENT.md](DEVELOPMENT.md) covers all of it, including how to build the app.
 
@@ -182,13 +189,13 @@ Only to download the reading model once, and for update checks if you turn them 
 <details>
 <summary><b>Why does it need Accessibility?</b></summary>
 
-It's how a Mac app reads text selected in another app, along with the sentence around it. Longyan only reads it when you click the eye or press ⌃⌥L. On Windows there's no permission to give.
+It's how a Mac app reads text selected in another app, along with the sentence around it. When you finish a selection, Longyan reads it to check whether it's Chinese and whether to show the eye, and starts on the card so it's ready if you click. Nothing you select is kept unless you look it up. On Windows there's no permission to give.
 </details>
 
 <details>
 <summary><b>Does it read traditional characters?</b></summary>
 
-Yes, traditional and simplified both work.
+Yes, traditional and simplified both work. Text that looks like Japanese or written Cantonese gets a line on the card saying so: the dictionary and the pinyin are Mandarin's.
 </details>
 
 <details>
@@ -200,7 +207,7 @@ Choose **Report a Problem** in the menu, or open a [wrong meaning issue](https:/
 <details>
 <summary><b>The app quit, or something else broke</b></summary>
 
-Choose **Report a Problem** from the menu bar icon. If the app quit on its own, macOS kept a crash report: open Console, choose Crash Reports, find LongyanReader and attach the newest one. The app keeps no other log, and your history is never part of a report unless you paste from it. On Windows, the app offers a report the next time it opens, with the end of its log, which never has the text you look up.
+Choose **Report a Problem** from the menu bar icon. If the app quit on its own, macOS kept a crash report: open Console, choose Crash Reports, find LongyanReader and attach the newest one. The app keeps no other log. Your history and the count of lookups are never part of a report unless you paste from them. On Windows, the app offers a report the next time it opens, with the end of its log, which never has the text you look up.
 </details>
 
 <details>
@@ -213,7 +220,7 @@ If you installed it with Homebrew, `brew uninstall --zap longyan-reader` removes
 - `~/Library/Logs/LongyanReader`, if it's there (history from before 1.0)
 - anything named `LongyanReader` or `com.mapuchuu.longyanreader` in `~/Library/Caches` and `~/Library/HTTPStorages`
 
-Then remove it from System Settings > Privacy & Security > Accessibility, and from System Settings > General > Login Items & Extensions if you turned on Open at Login. Its settings go with `defaults delete com.mapuchuu.longyanreader` in Terminal.
+Then remove it from System Settings > Privacy & Security > Accessibility (Device Control and Data Access on macOS 27), and from System Settings > General > Login Items & Extensions if you turned on Open at Login. Its settings go with `defaults delete com.mapuchuu.longyanreader` in Terminal.
 
 On Windows, uninstall it from Settings > Apps. That removes your history, settings and the model too.
 </details>

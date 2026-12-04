@@ -43,6 +43,12 @@ package enum PartOfSpeech: String {
         return found
     }
 
+    /// `of` from any thread, without its cache: the English tagger where there is one (the Mac),
+    /// else the Mac's answers from parts-of-speech.tsv (Windows), so both read a gloss alike.
+    package static func resolved(_ gloss: String) -> PartOfSpeech? {
+        Platform.englishTagger == nil ? (table[gloss] ?? guess(gloss)) : guess(gloss)
+    }
+
     package static func guess(_ gloss: String) -> PartOfSpeech? {
         let raw = gloss.lowercased()
         if raw.contains("particle") || raw.contains("marker") { return .particle }

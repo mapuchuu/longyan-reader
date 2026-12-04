@@ -292,7 +292,8 @@ sealed class WelcomePage
                     why = $"{Shortcut.Usual.Name} types {Shortcut.Types(Shortcut.Usual, layout)} on the {Shortcut.LayoutName(layout)} keyboard, so here it's {name}. You can change it in Settings.";
             }
         }
-        shortcutLine.Text = works ? $"Or select it and press {name}." : $"{name} is used by another app, so there's no shortcut yet.";
+        // Taken by another app: the core's sentence for it, as the tray's top line says it.
+        shortcutLine.Text = works ? $"Or select it and press {name}." : Core.Sentence("shortcut-taken:" + name);
         shortcutNote.Text = why ?? "";
         shortcutNote.Visibility = why == null ? Visibility.Collapsed : Visibility.Visible;
         choose.Visibility = works ? Visibility.Collapsed : Visibility.Visible;

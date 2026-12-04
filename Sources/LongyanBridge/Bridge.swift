@@ -13,12 +13,19 @@ import Observation
 //   {"event":"failed", "message":"…"}                 it couldn't be
 //   {"event":"card", "id":N, "card":{…}}              a card's contents, again on every change
 //   {"event":"hint", "id":N, "message":"…"}           no card for that selection, and why
-//   {"event":"model", "model":"…"}                    "ready", "unloadable" (the file won't load),
-//                                                     "no-memory", "too-slow" (this PC is too slow for
-//                                                     it, so it isn't loaded), "needs-arm64" (the same,
-//                                                     on an ARM PC running the x64 app), or why the model can't
-//                                                     pick: after ly_refresh, and whenever a load fails
-//                                                     or recovers
+//   {"event":"model", "model":"…"}                    the model's fact in one word (AppStatus.Model's
+//                                                     code): "ready", "missing" (not downloaded),
+//                                                     "unloadable" (the file won't load), "no-memory",
+//                                                     "too-slow" (this PC is too slow for it, so it isn't
+//                                                     loaded), "needs-arm64" (the same, on an ARM PC
+//                                                     running the x64 app): after ly_refresh, and
+//                                                     whenever a load fails or recovers
+//   {"event":"status", "headline":"…", "sentence":"…", …}   the app's state as one value (AppStatus's
+//                                                     JSON): what the dictionary, the model, its download
+//                                                     and the shortcut are doing, the one thing worth
+//                                                     telling the reader ("headline") and the sentence
+//                                                     for it, which is left out when all is well. After
+//                                                     "ready" or "failed", and whenever it changes.
 //
 // Text offsets are UTF-16 code units, as C# strings count them.
 
@@ -31,10 +38,6 @@ public typealias LyCallback = @convention(c) (UnsafePointer<CChar>) -> Void
 @MainActor var cards: [Int64: Card] = [:]   // also read by BridgeAnki.swift
 /// Each word card's sense picks. One can be shared with a card opened after it ("part of").
 @MainActor private var cardPicks: [Int64: [Task<SenseChoice, Error>]] = [:]
-/// Work started by `ly_prepare`, before the reader clicks. A word card's "part of" pick is
-/// kept in wordPrep too, so opening that word doesn't ask again.
-@MainActor private var wordPrep: (key: String, task: Task<SenseChoice, Error>)?
-@MainActor private var phrasePrep: PhrasePrep?
 private let idLock = NSLock()
 nonisolated(unsafe) private var lastID: Int64 = 0
 private func newID() -> Int64 { idLock.withLock { lastID += 1; return lastID } }
@@ -50,6 +53,8 @@ private func onMain(_ body: @escaping @MainActor () -> Void) { Task { @MainActor
 }
 /// Cards built by `ly_fixture`, which never ask the model.
 @MainActor private var fixtures: Set<Int64> = []
+/// What the app's downloader is doing, as it last said (`ly_status_download`).
+@MainActor private var download = AppStatus.Download.idle
 
 @MainActor private func send(_ object: [String: Any]) {
     guard let callback, let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
@@ -72,7 +77,8 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
         // Only the app's own model file: not one another app put elsewhere on this computer.
         EmbeddedModel.pathOverride = modelPath ?? ""
         readAllowSlow()
-        LocalModel.problemChanged = { _ in onMain { send(["event": "model", "model": modelStatus()]) } }
+        LocalModel.problemChanged = { _ in onMain { send(["event": "model", "model": modelStatus()]); refreshStatus() } }
+        StatusCenter.shared.onChange = { sendStatus($0) }
         Task { @MainActor in
             let loaded = await Task.detached { () -> Result<CEDict, Error> in
                 let breaker = TaggerWordBreaker(weights: dir.appendingPathComponent("splitter.tsv"),
@@ -93,6 +99,11 @@ public func ly_start(_ resources: UnsafePointer<CChar>, _ model: UnsafePointer<C
                 startFailure = String(describing: e)
                 send(["event": "failed", "message": startFailure!])
             }
+            // The first status, sent whether or not it differs from the one at rest.
+            StatusCenter.shared.onChange = nil
+            refreshStatus()
+            StatusCenter.shared.onChange = { sendStatus($0) }
+            sendStatus(StatusCenter.shared.current)
         }
     }
 }
@@ -110,15 +121,80 @@ private func readAllowSlow() {
     #endif
 }
 
-@MainActor private func modelStatus() -> String {
-    if let p = LocalModel.problem { return p.rawValue }
-    return SenseChooser.canChoose ? "ready" : SenseChooser.noPickerReason
+/// The model's fact in one word, as the status has it (a download apart: the app knows that).
+@MainActor private func modelStatus() -> String { AppStatus.Model(.now(download: .idle)).code }
+
+// MARK: Status
+
+/// Works the app's status out again from what the core knows (the dictionary, the model) and
+/// what the app last said (its download, its shortcut). A change goes out as a "status" event.
+/// LONGYAN_STATUS=<state> shows that state whatever is true, as in the Mac app.
+@MainActor private func refreshStatus() {
+    var s = StatusCenter.shared.current
+    s.dictionary = dict.map { .ready(entries: $0.entryCount) } ?? (startFailure == nil ? .loading : .failed)
+    s.model = AppStatus.Model(.now(download: download))
+    if let name = AppStatus.forcedName, let forced = AppStatus.forced(name, on: s) { s = forced }
+    StatusCenter.shared.set(s)
+}
+
+@MainActor private func sendStatus(_ status: AppStatus) {
+    guard let data = try? JSONEncoder().encode(status),
+          var object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+    object["event"] = "status"
+    send(object)
+}
+
+/// What the app's model download is doing: `state` is "idle", "downloading" (with `progress`,
+/// 0 to 1), "verifying" (checking the finished file) or "failed" (with `why`, a few plain
+/// words). The core doesn't download; the status's sentence and the cards' lines go by this.
+@_cdecl("ly_status_download")
+public func ly_status_download(_ state: UnsafePointer<CChar>, _ progress: Double, _ why: UnsafePointer<CChar>?) {
+    let state = String(cString: state), why = why.map { String(cString: $0) } ?? ""
+    onMain {
+        switch state {
+        case "downloading": download = .downloading(progress)
+        case "verifying": download = .verifying
+        case "failed": download = .failed(why)
+        default: download = .idle
+        }
+        refreshStatus()
+    }
+}
+
+/// The status's sentence for a state by name, handed to `cb` before this returns ("" for a
+/// name that isn't a state, or one with nothing to say). `state` is a headline's word, with a
+/// detail after a colon where it has one (AppStatus.forced): "too-slow",
+/// "shortcut-taken:Ctrl+Alt+L", "downloading:0.42". The same words a "status" event carries,
+/// for a window that words one state whatever the headline is. Reads no shared state: any
+/// thread, before ly_start too.
+@_cdecl("ly_status_sentence")
+public func ly_status_sentence(_ state: UnsafePointer<CChar>, _ cb: LyCallback) {
+    (AppStatus.forced(String(cString: state))?.sentence ?? "").withCString { cb($0) }
+}
+
+/// Whether the app's lookup shortcut is registered (`registered` 0: another app has it), and
+/// its keys as the app shows them ("Ctrl+Alt+L").
+@_cdecl("ly_status_shortcut")
+public func ly_status_shortcut(_ keys: UnsafePointer<CChar>, _ registered: Int32) {
+    let keys = String(cString: keys)
+    onMain {
+        StatusCenter.shared.set(shortcut: registered != 0 ? .ok(keys) : .taken(keys))
+        refreshStatus()
+    }
 }
 
 /// Starts loading the model, so a lookup that follows soon doesn't wait: call it when the
-/// shortcut is pressed or text is selected.
+/// shortcut is pressed. (The selection button's load is `ly_prepare2`'s to decide.)
 @_cdecl("ly_warm_up")
 public func ly_warm_up() { LocalModel.warmUp() }
+
+/// One number of the machine's policy by name (ModelPolicy: "dwell", "wordHold", …), or -1
+/// for a name it doesn't have. The policy is fixed for the run, and this may be called from
+/// any thread, before `ly_start` too.
+@_cdecl("ly_policy")
+public func ly_policy(_ name: UnsafePointer<CChar>) -> Double {
+    ModelPolicy.current.number(String(cString: name)) ?? -1
+}
 
 /// Checks again for the model file (after a download), with the answer as a "model" event.
 /// A file that failed to load is tried again: loaded now, so a failure shows at once.
@@ -133,6 +209,7 @@ public func ly_refresh(_ model: UnsafePointer<CChar>?) {
         Task { @MainActor in
             _ = await LocalModel.isAvailable()
             send(["event": "model", "model": modelStatus()])
+            refreshStatus()
             if EmbeddedModel.modelPath != nil { LocalModel.warmUp() }
         }
     }
@@ -147,78 +224,134 @@ public func ly_shutdown() { EmbeddedModel.shared.shutdown() }
 /// contents arrive as "card" events, or one "hint" event when there's nothing to show.
 /// With `start` equal to `end`, the card is for the word at `start`, as when pointing at a
 /// word without selecting (the Mac's TextCapture).
-@_cdecl("ly_lookup")
-public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int64 {
-    let text = String(cString: passage)
+/// `origin` says how the app read the text, as JSON with ReadOrigin's names (Reading.swift):
+/// {"source":"clipboard"} for text read by copying, so a word that came without its sentence
+/// stays in dictionary order and the trace says how it was read. Every key may be left out; see `readOrigin`.
+@_cdecl("ly_lookup2")
+public func ly_lookup2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) -> Int64 {
+    let text = String(cString: passage), origin = origin.map { String(cString: $0) }
     let id = newID()
     onMain {
-        @MainActor func hint(_ message: String) { send(["event": "hint", "id": id, "message": message]) }
+        Trace.begin()
+        @MainActor func hint(_ message: String) { Trace.hint(message); send(["event": "hint", "id": id, "message": message]) }
         guard let dict else {
             hint(startFailure == nil ? "Dictionary still loading…" : "The dictionary didn't load. Exit Longyan Reader and open it again.")
             return
         }
-        if start == end {
-            let at = characterRange(text, Int(start), Int(start) + 1).lowerBound
-            guard let context = Segmenter.word(at: at, in: Array(text), dict: dict) else { hint("No Chinese text in the selection"); return }
-            openWord(id, context, alone: false)
-            return
-        }
-        let range = characterRange(text, Int(start), Int(end))
-        var selection = Selection(passage: Array(text), range: range, bounds: nil, source: .accessibility, appName: nil).trimmed()
-        guard !selection.range.isEmpty, selection.hasChinese else { hint("No Chinese text in the selection"); return }
-        guard selection.range.count <= 400 else { hint("That's a lot of text: select a sentence or two"); return }
-        selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            openWord(id, Segmenter.context(for: selection.range, in: selection.passage), alone: selection.isAlone)
-        } else {
-            openPhrase(id, selection)
+        let read = readSelection(text, start, end, origin)
+        Trace.reading(LookupPlan.cleaned(read, dict: dict))
+        switch LookupPlan.make(read, dict: dict) {
+        case .word(let context, let origin): openWord(id, context, origin: origin)
+        case .phrase(let selection): openPhrase(id, selection)
+        case .refused(let why): hint(why.hint)
         }
     }
     return id
 }
 
-/// Starts the work of a card for `passage`'s text from `start` to `end` before the reader
-/// asks for it: call it when the selection button appears. Sends no events; a ly_lookup of the
-/// same text then uses the work already started.
-@_cdecl("ly_prepare")
-public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) {
-    let text = String(cString: passage)
+/// `ly_lookup2` for text read from the focused element.
+@_cdecl("ly_lookup")
+public func ly_lookup(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int64 {
+    ly_lookup2(passage, start, end, nil)
+}
+
+/// The selection button appeared for `passage`'s text from `start` to `end`: the card's work
+/// may start before the reader asks for it. Call it at once; when the model loads and the
+/// work starts (now, after the eye has stayed a moment, or at the pointer) is the core's
+/// policy. Sends no events; a ly_lookup2 of the same text then uses the work already started.
+/// `origin` is as for ly_lookup2. For a selection the app couldn't read, don't call it:
+/// nothing is loaded for one.
+@_cdecl("ly_prepare2")
+public func ly_prepare2(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32, _ origin: UnsafePointer<CChar>?) {
+    let text = String(cString: passage), origin = origin.map { String(cString: $0) }
     onMain {
-        guard let dict else { return }
-        let range = characterRange(text, Int(start), Int(end))
-        var selection = Selection(passage: Array(text), range: range, bounds: nil, source: .accessibility, appName: nil).trimmed()
-        guard !selection.range.isEmpty, selection.hasChinese, selection.range.count <= 400 else { return }
-        selection = selection.wholeWords(dict: dict)
-        if selection.isOneWord(dict: dict) {
-            let context = Segmenter.context(for: selection.range, in: selection.passage)
-            let key = wordKey(context)
-            let senses = dict.senses(for: context.word)
-            guard wordPrep?.key != key, SenseChooser.canChoose, !senses.isEmpty,
-                  GrammarWords.entry(context.word, in: context.passage, at: context.wordRange.lowerBound) == nil else { return }
-            release(wordPrep?.task)
-            phrasePrep?.cancel()
-            phrasePrep = nil
-            wordPrep = (key, Task { try await SenseChooser.choose(for: context, senses: senses) })
-            return
-        }
-        if phrasePrep?.matches(selection) == true { return }
-        release(wordPrep?.task)
-        wordPrep = nil
-        phrasePrep?.cancel()
-        phrasePrep = PhrasePrep(selection, dict: dict)
+        guard let dict, start != end else { return }
+        CardWork.shared.eyeShown(readSelection(text, start, end, origin), dict: dict)
     }
 }
 
-/// Stops the work ly_prepare started, when the selection button went away without a click.
-/// Work an open card is using carries on.
+/// `ly_prepare2` for text read from the focused element.
+@_cdecl("ly_prepare")
+public func ly_prepare(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) {
+    ly_prepare2(passage, start, end, nil)
+}
+
+/// Whether the text from `start` to `end` is worth offering a card for: 0 when it has no
+/// Chinese, 1 when it does, 2 when it does and is too long for a card. The same test ly_lookup2
+/// makes, for the eye before it appears. It reads no dictionary and no shared state, so it
+/// may be called from any thread.
+@_cdecl("ly_worth")
+public func ly_worth(_ passage: UnsafePointer<CChar>, _ start: Int32, _ end: Int32) -> Int32 {
+    // Only the selected part: what is around it doesn't change the answer (LookupPlan.worth),
+    // and the passage can be long.
+    let units = Array(String(cString: passage).utf16)
+    let lo = min(max(0, Int(start)), units.count), hi = min(max(lo, Int(end)), units.count)
+    let selected = Array(String(decoding: units[lo..<hi], as: UTF16.self))
+    switch LookupPlan.worth(Selection(passage: selected, range: 0..<selected.count, bounds: nil, origin: ReadOrigin(source: .focused))) {
+    case .noChinese?, .noWordHere?: return 0
+    case nil: return 1
+    case .tooLong?: return 2
+    }
+}
+
+/// The app's selection as the core's. An empty one is the word at `start`, under the pointer.
+private func readSelection(_ text: String, _ start: Int32, _ end: Int32, _ origin: String?) -> Selection {
+    var origin = readOrigin(origin)
+    guard start != end else {
+        let at = characterRange(text, Int(start), Int(start) + 1).lowerBound
+        origin.source = .pointer
+        origin.context = .block
+        return Selection(passage: Array(text), range: at..<at, bounds: nil, origin: origin)
+    }
+    return Selection(passage: Array(text), range: characterRange(text, Int(start), Int(end)), bounds: nil, origin: origin)
+}
+
+/// The origin an app sent, as JSON. A key left out, or a value this build doesn't know, is
+/// read as: the eye; text from the focused element; the context that source gives (the
+/// selection only when copied). So an app can say only what it knows.
+/// "steps" is every source the app asked, in order, as the trace writes them: "source:miss",
+/// or "source:found" for the one that gave the text, with spaces between (or as an array).
+/// Left out, it is the one source that found the text.
+private func readOrigin(_ json: String?) -> ReadOrigin {
+    let sent = json.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+    func name<T: RawRepresentable>(_ key: String) -> T? where T.RawValue == String { (sent[key] as? String).flatMap(T.init(rawValue:)) }
+    let source: ReadOrigin.Source = name("source") ?? .focused
+    let words = sent["steps"] as? [String] ?? (sent["steps"] as? String)?.split(separator: " ").map(String.init) ?? []
+    let steps = words.compactMap { word -> ReadStep? in
+        let parts = word.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let source = ReadOrigin.Source(rawValue: parts[0]) else { return nil }
+        if parts[1] == "found" { return ReadStep(source: source, miss: nil) }
+        return ReadMiss(rawValue: parts[1]).map { ReadStep(source: source, miss: $0) }
+    }
+    return ReadOrigin(trigger: name("trigger") ?? .eye, source: source, context: name("context") ?? ReadOrigin.usualContext(of: source),
+                      steps: steps.isEmpty ? nil : steps, tries: sent["tries"] as? Int ?? 1, readMs: sent["readMs"] as? Int ?? 0, app: sent["app"] as? String)
+}
+
+/// The names an origin's sources and misses go by (ReadOrigin.Source, ReadMiss), in order, as
+/// JSON: {"misses":[…],"sources":[…]}, handed to `cb` before this returns. The bridge check
+/// prints it, and the Windows app's check prints its own list (ReadNames, Native.cs), so the
+/// two can't drift: a name the core doesn't know is dropped from an origin without a word.
+/// Reads no shared state: any thread, before ly_start too.
+@_cdecl("ly_read_names")
+public func ly_read_names(_ cb: LyCallback) {
+    let names = ["misses": ReadMiss.allCases.map(\.rawValue), "sources": ReadOrigin.Source.allCases.map(\.rawValue)]
+    guard let data = try? JSONSerialization.data(withJSONObject: names, options: [.sortedKeys]),
+          let text = String(data: data, encoding: .utf8) else { return }
+    text.withCString { cb($0) }
+}
+
+/// The selection button went away without a click: the work ly_prepare started stops half a
+/// second later (the policy's `abandonAfter`), unless a lookup has taken it by then. Work an
+/// open card is using carries on.
 @_cdecl("ly_cancel_prepare")
 public func ly_cancel_prepare() {
-    onMain {
-        release(wordPrep?.task)
-        wordPrep = nil
-        phrasePrep?.cancel()
-        phrasePrep = nil
-    }
+    onMain { CardWork.shared.eyeGone() }
+}
+
+/// The pointer reached the selection button: work that was waiting for the eye to stay starts now.
+@_cdecl("ly_eye_hovered")
+public func ly_eye_hovered() {
+    onMain { CardWork.shared.eyeHovered() }
 }
 
 /// The reader picks a meaning: `token` is the phrase row's id, or -1 on a word card.
@@ -280,8 +413,9 @@ public func ly_open_part_of(_ id: Int64) -> Int64 {
             observe(new) { wordCard(state) }
             return
         }
-        guard case .word(_, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
-        openWord(new, whole, alone: false)
+        guard case .word(let from, let whole?, _)? = cards[id] else { send(["event": "hint", "id": new, "message": "Nothing to open"]); return }
+        Trace.begin(.partOf)
+        openWord(new, whole, origin: ReadOrigin(trigger: .partOf, source: .focused, context: .block, kind: from.textKind))
     }
     return new
 }
@@ -293,7 +427,7 @@ public func ly_close(_ id: Int64) {
         let picks = cardPicks.removeValue(forKey: id) ?? []
         fixtures.remove(id)
         switch cards.removeValue(forKey: id) {
-        case .word(_, _, let tasks)?: tasks.forEach { $0.cancel() }; picks.forEach(release)
+        case .word(_, _, let tasks)?: tasks.forEach { $0.cancel() }; picks.forEach(CardWork.shared.release)
         case .phrase(_, let prep, let task)?: prep?.cancel(); task?.cancel()
         case nil: break
         }
@@ -329,34 +463,15 @@ public func ly_fixture(_ json: UnsafePointer<CChar>) -> Int64 {
 
 // MARK: Cards
 
-private func wordKey(_ context: WordInContext) -> String {
-    "\(context.wordRange)|\(String(context.passage))"
-}
-
-/// Stops a pick no open card is using.
-@MainActor private func release(_ task: Task<SenseChoice, Error>?) {
-    guard let task, !cardPicks.values.contains(where: { $0.contains(task) }) else { return }
-    task.cancel()
-    if wordPrep?.task == task { wordPrep = nil }
-}
-
-@MainActor private func openWord(_ id: Int64, _ context: WordInContext, alone: Bool) {
+@MainActor private func openWord(_ id: Int64, _ context: WordInContext, origin: ReadOrigin) {
     guard let dict else { return }
-    let opening = LookupState.opening(context, dict: dict, alone: alone)
+    let opening = LookupState.opening(context, dict: dict, origin: origin)
     let state = opening.state
     var tasks: [Task<Void, Never>] = []
-    // Usually started when the text was selected (see `ly_prepare`); otherwise start now.
-    let key = wordKey(context)
-    let prepared = wordPrep.flatMap { $0.key == key ? $0.task : nil }
-    let old = wordPrep?.task
-    wordPrep = nil
-    if prepared == nil { release(old) }
-    phrasePrep?.cancel()
-    phrasePrep = nil
     var picks: [Task<SenseChoice, Error>] = []
     if opening.modelReady {
-        let senses = state.senses
-        let pick = prepared ?? Task { try await SenseChooser.choose(for: context, senses: senses) }
+        // Usually started when the text was selected (see `ly_prepare`); otherwise it starts now.
+        let pick = CardWork.shared.claimWord(context, senses: state.senses)
         picks.append(pick)
         tasks.append(Task { @MainActor in
             do {
@@ -369,39 +484,35 @@ private func wordKey(_ context: WordInContext) -> String {
             }
         })
     } else {
-        release(prepared)
+        CardWork.shared.claimNothing(context)
     }
     if let partPick = opening.partPick {
         let first = tasks.first
         tasks.append(Task { @MainActor in
             await first?.value
-            guard !Task.isCancelled, cards[id] != nil else { return }
+            guard !Task.isCancelled, cards[id] != nil, !state.modelGaveUp else { return }
             // Kept as the word's prepared answer, so opening the word doesn't ask again.
             let pick = Task { try await SenseChooser.choose(for: partPick.context, senses: partPick.senses) }
             cardPicks[id, default: []].append(pick)
-            let old = wordPrep?.task
-            wordPrep = (wordKey(partPick.context), pick)
-            release(old)
+            CardWork.shared.keepForLater(partPick.context, pick)
             guard let c = try? await pick.value, !Task.isCancelled else { return }
             state.receivePartOf(c, senses: partPick.senses)
         })
     }
     cards[id] = .word(state, whole: opening.whole, tasks: tasks)
     cardPicks[id] = picks
+    Trace.opened(state)
     observe(id) { wordCard(state) }
 }
 
 @MainActor private func openPhrase(_ id: Int64, _ selection: Selection) {
     guard let dict else { return }
-    release(wordPrep?.task)
-    wordPrep = nil
-    // Usually started when the text was selected (see `ly_prepare`); otherwise start now.
-    let prep = phrasePrep.flatMap { $0.matches(selection) ? $0 : nil } ?? PhrasePrep(selection, dict: dict)
-    if phrasePrep !== prep { phrasePrep?.cancel() }
-    phrasePrep = nil
+    // Usually started when the text was selected (see `ly_prepare`); otherwise it starts now.
+    let prep = CardWork.shared.claimPhrase(selection, dict: dict)
     let state = PhraseState(selection: selection, dict: dict)
     state.resolving = !prep.done
     state.follow(prep)
+    Trace.opened(state, prep)
     let task = Task { @MainActor in await prep.finished() }
     cards[id] = .phrase(state, prep, task: task)
     observe(id) { phraseCard(state) }
@@ -420,15 +531,16 @@ private func wordKey(_ context: WordInContext) -> String {
 @MainActor private func status(_ phase: LookupState.Phase, viaTranslation: Bool) -> String? {
     switch phase {
     case .choosing: return "Reading the sentence…"
+    case .dictionaryOnly(let why) where why.isEmpty: return nil   // a word that came alone: no line
     case .dictionaryOnly(let why): return why == Gloss.notInDictionary ? "Not in the dictionary" : "Dictionary order · \(why)"
-    case .failed: return "Dictionary order · couldn't tell which meaning fits here"
+    case .failed(let why): return "Dictionary order · \(why)"
     case .chosen: return viaTranslation ? "Picked to match the translation" : nil
     }
 }
 
 @MainActor private func noteJSON(_ note: StoredNote?) -> Any {
     guard let note else { return NSNull() }
-    return ["title": note.tag == "lost_in_translation" ? "Lost in translation" : "Cultural context", "text": note.shown]
+    return ["title": note.title, "text": note.shown]
 }
 
 @MainActor private func syllables(_ pinyin: String) -> [[String: Any]] {
@@ -470,14 +582,16 @@ private func wordKey(_ context: WordInContext) -> String {
     var card: [String: Any] = [
         "kind": "word", "word": word, "pinyin": syllables(state.headerPinyin),
         "contextual": state.isContextual,
-        "note": noteJSON(state.choice.flatMap { NotesStore.note(word, state.senses[safe: $0.senseNumber - 1]) }),
+        "note": noteJSON(state.shownNote),
         "senses": senseRows(state.senses, shown: shown, listed: listed, chosen: chosen,
                             headed: showReading && (listed == nil || state.showAllSenses), word: word,
                             dimUnchosen: state.choice != nil),
         "alternatives": state.context.alternatives, "copy": word,
+        // What Listen says and its tooltip: a word with two readings is said in its word or clause.
+        "speech": ["text": state.speech.text, "help": state.speech.help],
     ]
     if let c = state.choice { card["meaning"] = c.meaningHere }
-    if let s = status(state.phase, viaTranslation: state.choice?.viaTranslation == true) { card["status"] = s }
+    if let s = (state.phase == .chosen ? state.kindLine : nil) ?? status(state.phase, viaTranslation: state.choice?.viaTranslation == true) { card["status"] = s }
     if state.userPicked, let s = state.suggested, s.senseNumber != state.choice?.senseNumber { card["back"] = s.meaningHere }
     if let p = state.partOf {
         var part: [String: Any] = ["word": p.word, "pinyin": Pinyin.marked(p.pinyin)]
@@ -489,17 +603,21 @@ private func wordKey(_ context: WordInContext) -> String {
 }
 
 @MainActor private func phraseCard(_ state: PhraseState) -> [String: Any] {
-    var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text]
-    if let t = state.translation { card["translation"] = t }
-    else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
-    let maxRows = 24
+    var card: [String: Any] = ["kind": "phrase", "text": state.selection.text, "copy": state.selection.text,
+                               "speech": ["text": state.selection.text, "help": "Listen"]]
+    if let t = state.translation {
+        card["translation"] = t
+        if state.translationStreaming { card["streaming"] = true }   // not whole yet: History keeps none of it
+    } else if let e = state.translationError { card["translationError"] = "No translation · \(e)" }
+    if let line = state.kindLine { card["status"] = line }
+    let maxRows = ModelPolicy.current.rowLimit
     card["rows"] = state.tokens.prefix(maxRows).map { token -> [String: Any] in
         let senses = state.senses[token.id] ?? []
         let shownSense = state.shownSense(token)
         let pending = state.pending(token)
         var row: [String: Any] = [
             "token": token.id, "text": token.text,
-            "pinyin": syllables(senses[safe: shownSense ?? 0]?.pinyin ?? ""),
+            "pinyin": syllables(state.pinyin(token)),
             "gloss": state.gloss(token), "pending": pending, "guess": state.isGuess(token),
             "dim": particleWords.contains(token.text),
             "opens": state.canOpen(token), "open": state.expanded == token.id,

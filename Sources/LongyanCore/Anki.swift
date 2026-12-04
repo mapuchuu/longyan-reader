@@ -9,9 +9,9 @@ package struct AnkiNote {
     package var chinese: String
     package var pinyin = ""
     package var meaning: String
-    var sentence = ""
-    var dictionary = ""
-    var note = ""
+    package var sentence = ""
+    package var dictionary = ""
+    package var note = ""
 }
 
 /// Adds cards to Anki through AnkiConnect, the add-on that answers on 127.0.0.1:8765 while

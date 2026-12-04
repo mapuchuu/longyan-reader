@@ -17,6 +17,9 @@ sealed class Core
     public event Action<string>? Ready;        // the model's status: "ready", or why not
     public event Action<string>? Failed;
     public event Action<string>? ModelChanged;
+    /// The app's state from the core ("status" events): its headline's word ("ready",
+    /// "model-missing", "shortcut-taken", …) and the sentence for it, "" when all is well.
+    public event Action<string, string>? StatusChanged;
     readonly Dictionary<long, Action<JsonObject>> cardHandlers = new();
     readonly Dictionary<long, Action<string>> hintHandlers = new();
     /// The core has answered: the dictionary loaded, or it failed (then `StartError` says why,
@@ -170,6 +173,9 @@ sealed class Core
                 Diagnostics.Write($"reading model: {e["model"]}");
                 ModelChanged?.Invoke((string?)e["model"] ?? "");
                 break;
+            case "status":
+                StatusChanged?.Invoke((string?)e["headline"] ?? "", (string?)e["sentence"] ?? "");
+                break;
             case "gpu":
                 Gpu.OnEvent(e);
                 break;
@@ -182,12 +188,13 @@ sealed class Core
         }
     }
 
-    /// Opens a card for passage[start..end] (UTF-16 offsets). `onCard` gets its contents now
-    /// and on every change; `onHint` instead when there's nothing to show.
-    public long Lookup(string passage, int start, int end, Action<JsonObject> onCard, Action<string> onHint)
+    /// Opens a card for passage[start..end] (UTF-16 offsets), read as `origin` says
+    /// (Selected.Origin). `onCard` gets its contents now and on every change; `onHint` instead
+    /// when there's nothing to show.
+    public long Lookup(string passage, int start, int end, string origin, Action<JsonObject> onCard, Action<string> onHint)
     {
         Busy();
-        var id = Bridge.ly_lookup(Bridge.Utf8(passage), start, end);
+        var id = Bridge.ly_lookup2(Bridge.Utf8(passage), start, end, Bridge.Utf8(origin));
         // The bridge answers on a later turn of this thread's loop, so these are in place first.
         cardHandlers[id] = onCard;
         hintHandlers[id] = onHint;
@@ -195,8 +202,9 @@ sealed class Core
     }
 
     /// Starts a card's work before the reader clicks: call it when the selection button appears.
-    public void Prepare(string passage, int start, int end) { Busy(); Bridge.ly_prepare(Bridge.Utf8(passage), start, end); }
+    public void Prepare(string passage, int start, int end, string origin) { Busy(); Bridge.ly_prepare2(Bridge.Utf8(passage), start, end, Bridge.Utf8(origin)); }
     public void CancelPrepare() { Busy(); Bridge.ly_cancel_prepare(); }
+    public void EyeHovered() { Busy(); Bridge.ly_eye_hovered(); }
 
     /// Dev only (--show): a card built from a saved card JSON instead of a lookup. It answers
     /// as a lookup's card does, but never asks the model (Sources/LongyanCore/CardFixture.swift).
@@ -228,6 +236,17 @@ sealed class Core
     }
 
     public void RefreshModel() { Busy(); Bridge.ly_refresh(Bridge.Utf8(ModelPath)); }
+
+    /// The core's sentence for a state by name ("too-slow", "shortcut-taken:Ctrl+Alt+L"): the
+    /// words a status event carries for it, so a window that words one state says it as the
+    /// tray does, and as the Mac does. "" for a name the core doesn't have.
+    public static string Sentence(string state)
+    {
+        var said = "";
+        try { Bridge.ly_status_sentence(Bridge.Utf8(state), p => said = Bridge.FromUtf8(p)); }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { }
+        return said;
+    }
 
     /// Quitting: frees the model on another thread, waiting at most `timeout` (a first load can't
     /// be stopped part way). True when it finished.

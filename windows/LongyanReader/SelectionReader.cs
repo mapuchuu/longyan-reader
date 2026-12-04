@@ -15,7 +15,23 @@ namespace Longyan;
 /// beside it whatever the line's height.
 /// `Trimmed`: white space at its end (a line break, a space) was left out of `Bounds`, and its
 /// highlight on screen goes further.
-record Selected(string Passage, int Start, int End, Rect? Bounds, bool OneLine = false, bool Trimmed = false);
+/// The rest is the core's ReadOrigin (Sources/LongyanCore/Reading.swift), in its names
+/// (ReadSource and ReadMiss, Native.cs). `Source` and `Trigger`: how it was read and what asked.
+/// `Context`: "none" when only the selection came, with no text around it; left null, it is
+/// what the source usually gives. `Steps`: every source asked, in order, as the trace writes
+/// them ("focused:noSelection pointed:found"). `Tries`: 2 after a second read. `ReadMs`: the
+/// time the read took.
+record Selected(string Passage, int Start, int End, Rect? Bounds, bool OneLine = false, bool Trimmed = false, string Source = ReadSource.Focused, string Trigger = "eye",
+    string? Context = null, string Steps = "", int Tries = 1, long ReadMs = 0)
+{
+    /// The selection only when copied; the text around it otherwise.
+    string ContextName => Context ?? (Source == ReadSource.Clipboard ? "none" : "block");
+
+    /// For ly_lookup2 and ly_prepare2: the core's ReadOrigin as JSON. Every value is one of
+    /// the core's names or a number, so nothing needs escaping. Whether a word came without its
+    /// sentence (dictionary order, no pick) and its trace go by it.
+    public string Origin => $"{{\"trigger\":\"{Trigger}\",\"source\":\"{Source}\",\"context\":\"{ContextName}\",\"steps\":\"{Steps}\",\"tries\":{Tries},\"readMs\":{ReadMs}}}";
+}
 
 /// Reads the selection in another app, as the Mac app does with Accessibility: through UI
 /// Automation's text pattern when the app offers one, else by copying (Ctrl+C) and putting
@@ -27,7 +43,12 @@ static class SelectionReader
     public enum Found { Selection, NothingSelected, Unreadable }
 
     /// What a probe found, the focused element's kind and where it is on screen (device pixels).
-    public sealed record Probed(Found Found, Selected? Selection, ControlType? Role = null, Rect? Area = null, int Process = 0, string? Why = null);
+    /// `Why`, for the log: why nothing was read (one of ReadMiss's names, or the exception's),
+    /// or where the read's time went. `Steps`: every source asked, as in Selected.
+    public sealed record Probed(Found Found, Selected? Selection, ControlType? Role = null, Rect? Area = null, int Process = 0, string? Why = null, string Steps = "");
+
+    /// One step, as the core's trace writes it: "focused:noSelection", or "focused:found".
+    static string Step(string source, string? miss = null) => source + ":" + (miss ?? "found");
 
     public static Selected? ReadAutomation() => Probe().Selection;
 
@@ -36,67 +57,147 @@ static class SelectionReader
     /// UI Automation on a thread of its own, given up after `timeout`: an app that doesn't
     /// answer must not freeze ours (the Mac caps its Accessibility calls at 0.5 s the same way).
     /// While an earlier probe is still stuck in a hung app, a new one doesn't pile up behind it.
-    public static async Task<Probed> ProbeAsync(int timeout = 500)
+    /// `at`: see Probe.
+    public static async Task<Probed> ProbeAsync(int timeout = 500, Point? at = null)
     {
-        if (pending is { IsCompleted: false }) return new Probed(Found.Unreadable, null, Why: "busy");
+        if (pending is { IsCompleted: false }) return new Probed(Found.Unreadable, null, Why: ReadMiss.Busy, Steps: Step(ReadSource.Focused, ReadMiss.Busy));
         // When it asked, got a thread and was done, for the log.
         var asked = System.Diagnostics.Stopwatch.GetTimestamp();
         long started = 0, done = 0;
         var work = pending = Task.Run(() =>
         {
             started = System.Diagnostics.Stopwatch.GetTimestamp();
-            var probed = Probe();
+            var probed = Probe(at);
             done = System.Diagnostics.Stopwatch.GetTimestamp();
             return probed;
         });
-        if (await Task.WhenAny(work, Task.Delay(timeout)) != work) return new Probed(Found.Unreadable, null, Why: "timeout");
+        if (await Task.WhenAny(work, Task.Delay(timeout)) != work) return new Probed(Found.Unreadable, null, Why: ReadMiss.Timeout, Steps: Step(ReadSource.Focused, ReadMiss.Timeout));
         static long Ms(long from, long to) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
         var result = work.Result;
         return result with { Why = $"{result.Why}; waited {Ms(asked, started)} ms for a thread, {Ms(done, System.Diagnostics.Stopwatch.GetTimestamp())} ms to come back" };
     }
 
-    /// The focused element's selection; or that it has a text pattern and nothing is selected;
-    /// or that the app doesn't say (no text pattern, or no answer). Never a password field's.
-    public static Probed Probe()
+    /// One pass down the chain, as the Mac's SelectionReader.read: the focused element, and
+    /// when that gave no selection, the element under `at` (where the mouse let go, or where
+    /// the pointer is; device pixels). Every source asked is in `Steps`, and in the selection's
+    /// own. Never a password field's.
+    public static Probed Probe(Point? at = null)
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var result = Focused();
+        // No source ends the read: a pane that never takes the focus may hold the selection.
+        // Not past a password field, and an app that didn't answer isn't asked again.
+        var ended = result.Steps == Step(ReadSource.Focused, ReadMiss.Password) || result.Steps == Step(ReadSource.Focused, ReadMiss.Busy);
+        if (result.Selection == null && at is Point point && !ended)
+        {
+            var pointed = PointedInTime(point);
+            var steps = result.Steps + " " + pointed.Steps;
+            // Its selection; else what the focused element said.
+            result = (pointed.Selection != null ? pointed : result) with { Steps = steps };
+        }
+        if (result.Selection is Selected s) result = result with { Selection = s with { Steps = result.Steps, ReadMs = clock.ElapsedMilliseconds } };
+        return result;
+    }
+
+    /// The focused element's selection; or that it has a text pattern and nothing is selected;
+    /// or that the app doesn't say (no text pattern, or no answer).
+    static Probed Focused()
+    {
+        const string source = ReadSource.Focused;
         try
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
             var element = AutomationElement.FocusedElement;
-            if (element == null) return new Probed(Found.Unreadable, null, Why: "no focus");
+            if (element == null) return new Probed(Found.Unreadable, null, Why: ReadMiss.NoFocus, Steps: Step(source, ReadMiss.NoFocus));
             var info = element.Current;
             var role = info.ControlType;
             Rect? area = info.BoundingRectangle is { IsEmpty: false } r0 ? r0 : null;
-            if (info.IsPassword) return new Probed(Found.NothingSelected, null, role, area);
-            if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return new Probed(Found.Unreadable, null, role, area, Why: "no text pattern");
-            var selection = text.GetSelection().FirstOrDefault();
-            if (selection == null) return new Probed(Found.NothingSelected, null, role, area);
-            var selected = selection.GetText(-1);
-            if (string.IsNullOrEmpty(selected)) return new Probed(Found.NothingSelected, null, role, area);
-            var readMs = clock.ElapsedMilliseconds;
-
-            var wide = selection.Clone();
-            wide.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Around);
-            wide.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, Around);
-            var before = wide.Clone();
-            before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection, TextPatternRangeEndpoint.Start);
-            var passage = wide.GetText(-1);
-            var start = before.GetText(-1).Length;
-            // Some apps report ranges that don't line up: fall back to the selection alone.
-            if (start + selected.Length > passage.Length || passage.Substring(start, selected.Length) != selected)
-            {
-                passage = selected; start = 0;
-            }
-            var contextMs = clock.ElapsedMilliseconds - readMs;
-            var (bounds, oneLine) = Bounds(selection);
-            // Where the read's time went, for the log: the selection, the text around it, its place.
-            var parts = $"{readMs}+{contextMs}+{clock.ElapsedMilliseconds - readMs - contextMs} ms";
-            return new Probed(Found.Selection, new Selected(passage, start, start + selected.Length, bounds, oneLine, selected.TrimEnd().Length < selected.Length), role, area, info.ProcessId, parts);
+            if (info.IsPassword) return new Probed(Found.NothingSelected, null, role, area, Why: ReadMiss.Password, Steps: Step(source, ReadMiss.Password));
+            if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var p) || p is not TextPattern text) return new Probed(Found.Unreadable, null, role, area, Why: ReadMiss.NoSelection, Steps: Step(source, ReadMiss.NoSelection));
+            return InText(text, source, role, area, info.ProcessId);
         }
         catch (Exception e)
         {
-            return new Probed(Found.Unreadable, null, Why: e.GetType().Name);   // the app went away or doesn't answer
+            return new Probed(Found.Unreadable, null, Why: e.GetType().Name, Steps: Step(source, ReadMiss.Busy));   // the app went away or doesn't answer
         }
+    }
+
+    static Task<Probed>? pointing;
+
+    /// The pointed element's answer, waited for 0.2 s at most: the focused element has
+    /// answered by then, and an app slow to say what is under the mouse mustn't cost that
+    /// answer (ProbeAsync gives the whole read 0.5 s). One at a time, as in ProbeAsync.
+    static Probed PointedInTime(Point point)
+    {
+        if (pointing is { IsCompleted: false }) return new Probed(Found.Unreadable, null, Why: ReadMiss.Busy, Steps: Step(ReadSource.Pointed, ReadMiss.Busy));
+        var work = pointing = Task.Run(() => Pointed(point));
+        return work.Wait(200) ? work.Result : new Probed(Found.Unreadable, null, Why: ReadMiss.Timeout, Steps: Step(ReadSource.Pointed, ReadMiss.Timeout));
+    }
+
+    /// The element under `point` and up to 11 of its parents: the first with a text pattern
+    /// says what is selected there (PointReader walks the same way to the word under the
+    /// pointer). Only a selection by the point counts: one elsewhere in that text is an old one.
+    static Probed Pointed(Point point)
+    {
+        const string source = ReadSource.Pointed;
+        try
+        {
+            var element = AutomationElement.FromPoint(point);
+            if (element == null || element.Current.ProcessId == Environment.ProcessId) return new Probed(Found.Unreadable, null, Why: ReadMiss.NoElement, Steps: Step(source, ReadMiss.NoElement));
+            var walker = TreeWalker.RawViewWalker;
+            var parent = element;
+            for (var depth = 0; parent != null && depth < 12; depth++)
+            {
+                if (parent.TryGetCurrentPattern(TextPattern.Pattern, out var p) && p is TextPattern text)
+                {
+                    var info = parent.Current;
+                    if (info.IsPassword) return new Probed(Found.NothingSelected, null, Why: ReadMiss.Password, Steps: Step(source, ReadMiss.Password));
+                    Rect? area = info.BoundingRectangle is { IsEmpty: false } r0 ? r0 : null;
+                    var read = InText(text, source, info.ControlType, area, info.ProcessId);
+                    if (read.Selection is not Selected found) return read;
+                    var near = 160 * Chip.ScaleAt(new InputWatch.POINT { X = (int)point.X, Y = (int)point.Y });
+                    if (found.Bounds is Rect b && new Rect(b.X - near, b.Y - near, b.Width + 2 * near, b.Height + 2 * near).Contains(point)) return read;
+                    return new Probed(Found.Unreadable, null, Why: ReadMiss.NotNear, Steps: Step(source, ReadMiss.NotNear));
+                }
+                parent = walker.GetParent(parent);
+            }
+            return new Probed(Found.Unreadable, null, Why: ReadMiss.NoSelection, Steps: Step(source, ReadMiss.NoSelection));
+        }
+        catch (Exception x)
+        {
+            return new Probed(Found.Unreadable, null, Why: x.GetType().Name, Steps: Step(source, ReadMiss.Busy));   // the app went away or doesn't answer
+        }
+    }
+
+    /// What is selected in an element's text, with the text around it: the read the focused
+    /// element and the pointed one share.
+    static Probed InText(TextPattern text, string source, ControlType role, Rect? area, int process)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var selection = text.GetSelection().FirstOrDefault();
+        if (selection == null) return new Probed(Found.NothingSelected, null, role, area, Steps: Step(source, ReadMiss.EmptySelection));
+        var selected = selection.GetText(-1);
+        if (string.IsNullOrEmpty(selected)) return new Probed(Found.NothingSelected, null, role, area, Steps: Step(source, ReadMiss.EmptySelection));
+        var readMs = clock.ElapsedMilliseconds;
+
+        var wide = selection.Clone();
+        wide.MoveEndpointByUnit(TextPatternRangeEndpoint.Start, TextUnit.Character, -Around);
+        wide.MoveEndpointByUnit(TextPatternRangeEndpoint.End, TextUnit.Character, Around);
+        var before = wide.Clone();
+        before.MoveEndpointByRange(TextPatternRangeEndpoint.End, selection, TextPatternRangeEndpoint.Start);
+        var passage = wide.GetText(-1);
+        var start = before.GetText(-1).Length;
+        // Some apps report ranges that don't line up: fall back to the selection alone, and say
+        // so (a word's card then says its sentence couldn't be read, not that there is none).
+        string? context = null;
+        if (start + selected.Length > passage.Length || passage.Substring(start, selected.Length) != selected)
+        {
+            passage = selected; start = 0; context = "none";
+        }
+        var contextMs = clock.ElapsedMilliseconds - readMs;
+        var (bounds, oneLine) = Bounds(selection);
+        // Where the read's time went, for the log: the selection, the text around it, its place.
+        var parts = $"{readMs}+{contextMs}+{clock.ElapsedMilliseconds - readMs - contextMs} ms";
+        return new Probed(Found.Selection, new Selected(passage, start, start + selected.Length, bounds, oneLine, selected.TrimEnd().Length < selected.Length, Source: source, Context: context), role, area, process, parts, Step(source));
     }
 
     /// Where the selection is on screen: its lines' rectangles together, as the Mac's
@@ -303,24 +404,19 @@ static class SelectionReader
         catch (Exception) { return 0; }
     }
 
-    /// True when the selected part has a Chinese character (CJK ideographs, extensions included).
-    public static bool HasChinese(Selected s)
-    {
-        var text = s.Passage.Substring(s.Start, s.End - s.Start);
-        for (var i = 0; i < text.Length; i++)
-        {
-            var c = text[i];
-            if (c is >= '\u3400' and <= '\u9FFF' or >= '\uF900' and <= '\uFAFF') return true;
-            if (i + 1 < text.Length && char.IsSurrogatePair(c, text[i + 1]) && char.ConvertToUtf32(c, text[i + 1]) is >= 0x20000 and <= 0x3134F) return true;
-        }
-        return false;
-    }
+    /// What the core says of the selected part (ly_worth): 0 no Chinese character, 1 worth a
+    /// card, 2 Chinese but too long for one. The core's own test, so the eye and the card agree.
+    public static int Worth(Selected s) => Bridge.ly_worth(Bridge.Utf8(s.Passage), s.Start, s.End);
 
-    /// The selected part's length without the white space around it, in characters.
+    /// True when the selected part has a Chinese character.
+    public static bool HasChinese(Selected s) => Worth(s) != 0;
+
+    /// The selected part's length without the white space around it, in characters. For the log.
     public static int Length(Selected s) => s.Passage.Substring(s.Start, s.End - s.Start).Trim().Length;
 
     /// Copies the selection and reads it from the clipboard, then puts back what was there.
-    public static async Task<Selected?> ReadByCopying()
+    /// `earlier`: the steps of the read that found nothing, which come first in this one's.
+    public static async Task<Selected?> ReadByCopying(string earlier = "")
     {
         // The shortcut's own keys must be up first, or Ctrl+C arrives as Ctrl+Alt+C.
         for (var i = 0; i < 40 && (Down(VK_MENU) || Down(VK_SHIFT) || Down(VK_LWIN) || Down(VK_RWIN)); i++) await Task.Delay(25);
@@ -349,7 +445,7 @@ static class SelectionReader
         if (Core.Logging) Core.Log($"{{\"event\":\"copy\",\"ms\":{clock.ElapsedMilliseconds},\"finished\":{(finished ? "true" : "false")}}}");
         var text = finished ? done.Task.Result : null;
         if (string.IsNullOrWhiteSpace(text)) return null;
-        return new Selected(text, 0, text.Length, null);
+        return new Selected(text, 0, text.Length, null, Source: ReadSource.Clipboard, Steps: (earlier.Length > 0 ? earlier + " " : "") + Step(ReadSource.Clipboard), ReadMs: clock.ElapsedMilliseconds);
     }
 
     static int copying;

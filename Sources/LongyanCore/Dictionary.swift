@@ -121,6 +121,9 @@ package final class CEDict {
 
     package func entries(for word: String) -> [DictEntry] { file?.entries(for: word) ?? byWord[word] ?? [] }
     package func contains(_ word: String) -> Bool { file?.contains(word) ?? (byWord[word] != nil) }
+    /// One character's readings as the dictionary writes them ("xing2", "hang2"): what the text
+    /// cleaning compares pinyin after a character with (`TextNormalizer`).
+    package func readings(of c: Character) -> [String] { entries(for: String(c)).map(\.pinyin) }
 
     /// Senses worth choosing between, common readings first. Cross-references
     /// ("variant of", "used in", classifiers, surnames) are dropped; proper
@@ -168,6 +171,11 @@ package final class CEDict {
         return Array(out.prefix(limit))
     }
 
+    /// A sense marked vulgar (日, 靠, 戳, 干 "to fuck"). The model still reads it, so its prompt is
+    /// unchanged, but a pick of it on a single character is refused (`SenseChooser.refusesPick`): in
+    /// ordinary text it is never meant. The reader can still pick it by hand.
+    package static func isVulgar(_ gloss: String) -> Bool { gloss.contains("(vulgar)") }
+
     /// Where in `list` (this word's `senses(for:)`) the everyday meaning is, to show first when
     /// no model picks: from sense-everyday.tsv, else 0. A traditional form uses its simplified
     /// form's line, matched by gloss.
@@ -191,6 +199,8 @@ package final class CEDict {
 
     static func isCrossReference(_ def: String) -> Bool {
         let lower = def.lowercased()
+        // "see 不得了[bu4 de2 liao3]" points elsewhere; "see you tomorrow" (明天见, 再见) is a meaning.
+        if lower.hasPrefix("see "), !def.contains(where: { isCJK($0) || $0 == "[" }) { return false }
         return ["variant of", "old variant", "unofficial variant", "erhua variant", "used in ", "see ", "cl:",
                 "taiwan pr.", "surname ", "also pr.", "also written", "same as "].contains { lower.hasPrefix($0) }
     }

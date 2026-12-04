@@ -17,14 +17,37 @@ final class SelectionChip {
         set { UserDefaults.standard.set(newValue, forKey: "chipHiddenApps") }
     }
 
-    /// Called with the selection when it could be read, or nil when the app hides it
-    /// (then the click falls back to copying).
-    var onClick: (Selection?, NSRect) -> Void = { _, _ in }
-    /// Called when the button appears for a readable selection, so work can start early.
-    var onShow: (Selection) -> Void = { _ in }
+    /// Apps (bundle identifiers) that had given Chinese text when copied from: an earlier 1.2
+    /// build kept them as a sign that a selection there may be text. The eye no longer needs
+    /// one (`EyePolicy.offer`), so nothing is added, and a list that build saved is removed
+    /// at launch (`forgetCopyApps`).
+    private var copyAppsNow: [String] = []
+    private(set) var copyApps: [String] {
+        get { Log.keep == .off ? copyAppsNow : UserDefaults.standard.stringArray(forKey: Self.copyAppsKey) ?? copyAppsNow }
+        set {
+            copyAppsNow = newValue
+            if Log.keep == .off { UserDefaults.standard.removeObject(forKey: Self.copyAppsKey) }
+            else { UserDefaults.standard.set(newValue, forKey: Self.copyAppsKey) }
+        }
+    }
+    static let copyAppsKey = "eyeCopyApps"
+    /// With Clear History.
+    func forgetCopyApps() { copyAppsNow = []; UserDefaults.standard.removeObject(forKey: Self.copyAppsKey) }
+
+    /// Copying in `app` gave Chinese text (the eye's click or the shortcut). Nothing is
+    /// remembered now: the eye no longer needs it (`EyePolicy.offer`), so a list an earlier
+    /// build kept is removed.
+    func copyGaveChinese(in app: NSRunningApplication?) { forgetCopyApps() }
+
+    /// Called with the read that showed the eye: its selection when it could be read, none
+    /// when the app hides it (then the click falls back to copying).
+    var onClick: (ReadReport?, NSRect) -> Void = { _, _ in }
+    /// Called when the button appears, with the selection when it could be read, so its
+    /// card's work can start early (`CardWork.eyeShown`). An unreadable one starts nothing.
+    var onShow: (Selection?) -> Void = { _ in }
 
     private var panel: NSPanel?
-    private var pending: Selection?
+    private var pending: ReadReport?
     private var shownIn: NSRunningApplication?
     private var downPoint: NSPoint = .zero
     private var hideWork: DispatchWorkItem?
@@ -50,27 +73,39 @@ final class SelectionChip {
         let upPoint = NSEvent.mouseLocation
         let dragged = hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) > 4
         guard dragged || clickCount >= 2 else { return }   // a plain click never selects text
-        // Give the app a moment to update its selection.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
-            guard let self else { return }
+        // Give the app a moment to update its selection. A press, key or scroll in that time,
+        // or during the read, makes it stale (Windows: `mine != generation`).
+        let inputAtUp = SelectionReader.inputCount()
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let self, SelectionReader.inputCount() == inputAtUp else { return }
             // Without Accessibility every selection looks unreadable: no chip, rather than one
-            // that can only fail (⌃⌥L explains what's missing).
+            // that can only fail (the menu's top line and ⌃⌥L say what's missing).
             guard AXIsProcessTrusted() else { return }
-            switch SelectionReader.readAccessibility() {
-            case .selection(let s):
-                let t = s.trimmed()
-                guard !t.range.isEmpty, t.hasChinese, t.range.count <= AppDelegate.maxSelection else { return }
+            // One pass, and a second a moment later when the first was too early or the app was busy.
+            let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+            let cgPoint = CGPoint(x: upPoint.x, y: primaryHeight - upPoint.y)
+            let read = await SelectionReader.readRetrying(ReadQuery(trigger: .eye, point: cgPoint))
+            guard !read.superseded else { return }   // a press, key or scroll came before the second pass
+            guard SelectionReader.inputCount() == inputAtUp else { return }
+            if let s = read.selection {
+                guard LookupPlan.worth(s) == nil else { return }
                 // A position far from where the mouse let go isn't where the selection is.
-                let near = t.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
-                let placed = near ? t : t.withoutBounds()
-                self.show(at: upPoint, selectionBounds: placed.bounds, selection: placed)
-            case .unreadable:
-                // The app won't say what's selected; offer the chip and copy on click. Not
-                // where the drag picked files or rows (Finder), which ⌘C would copy instead.
-                guard SelectionReader.unreadableMayBeText else { return }
-                self.show(at: upPoint, selectionBounds: nil, selection: nil)
-            case .nothingSelected:
+                // (The chain makes this test too, `SelectionReader.checked`.)
+                let near = s.bounds.map { AppDelegate.appKitRect($0).insetBy(dx: -160, dy: -160).contains(upPoint) } ?? false
+                let placed = near ? s : s.withoutBounds()
+                self.show(at: upPoint, selectionBounds: placed.bounds, read: read.with(placed))
+            } else if read.nothingSelected {
                 return
+            } else {
+                // The app won't say what's selected: the eye is offered, to copy on its
+                // click, unless the focus rules text out (files or rows in Finder, a control:
+                // `EyePolicy.offer`) or ⌘C isn't copy there (a game, a virtual machine).
+                // Nothing is loaded for one that is shown (`CardWork.eyeShown` with no
+                // selection).
+                let app = NSWorkspace.shared.frontmostApplication
+                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: false) else { return }
+                self.show(at: upPoint, selectionBounds: nil, read: read)
             }
         }
     }
@@ -82,12 +117,13 @@ final class SelectionChip {
 
     /// Sits just after the end of a one-line selection; for longer selections,
     /// just above and right of where the mouse was released.
-    private func show(at point: NSPoint, selectionBounds: CGRect?, selection: Selection?) {
+    private func show(at point: NSPoint, selectionBounds: CGRect?, read: ReadReport) {
         hide()
-        pending = selection
+        let selection = read.selection
+        Trace.eyeShown(readable: selection != nil)
+        pending = read
         shownIn = NSWorkspace.shared.frontmostApplication
-        LocalModel.warmUp()
-        if let selection { onShow(selection) }
+        onShow(selection)
         let size = Self.size
         var origin = NSPoint(x: point.x + 6, y: point.y + 6)
         if let b = selectionBounds, b.height > 0, b.height < 40 {
@@ -131,9 +167,10 @@ final class SelectionChip {
     private func clicked() {
         let inset = (Self.size - Self.target) / 2
         let frame = panel?.frame.insetBy(dx: inset, dy: inset) ?? .zero
-        let selection = pending
-        hide()
-        onClick(selection, frame)
+        let read = pending
+        Trace.eyeClicked()
+        hide(clicked: true)
+        onClick(read, frame)
     }
 
     /// Right-click (or Control-click) on the eye: switch it off here or everywhere, without
@@ -163,8 +200,12 @@ final class SelectionChip {
         isEnabled = false
     }
 
-    func hide() {
+    /// Takes the eye away. Unless that was its click, the work started for it is stopped
+    /// soon after (`CardWork.eyeGone`).
+    func hide(clicked: Bool = false) {
         hideWork?.cancel()
+        Trace.eyeHidden()
+        if panel != nil, !clicked { CardWork.shared.eyeGone() }
         if let old = panel {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.1
@@ -213,7 +254,7 @@ struct ChipButtonView: View {
         .shadow(color: .black.opacity(snapshot ? 0 : 0.18), radius: 5, y: 2)
         .frame(width: 30, height: 30)
         .contentShape(Circle())
-        .onHover { hovering = $0 }
+        .onHover { hovering = $0; if $0 { CardWork.shared.eyeHovered() } }
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in pressed = true }
             .onEnded { _ in pressed = false; action() })

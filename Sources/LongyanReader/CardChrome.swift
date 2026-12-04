@@ -678,15 +678,18 @@ struct ResizeHandle: View {
 struct CardRowStyle: ButtonStyle {
     var bleed: CGFloat = Space.s
     var vertical: CGFloat = Space.xs + 1
+    /// The row is as wide as its label, not the card (the Part of line: only its words highlight and take a click).
+    var hug = false
 
     func makeBody(configuration: Configuration) -> some View {
-        Row(configuration: configuration, bleed: bleed, vertical: vertical)
+        Row(configuration: configuration, bleed: bleed, vertical: vertical, hug: hug)
     }
 
     private struct Row: View {
         let configuration: ButtonStyleConfiguration
         let bleed: CGFloat
         let vertical: CGFloat
+        var hug = false
         @State private var realHover = false
         @Environment(\.cardScale) private var scale
         @Environment(\.scriptTarget) private var target
@@ -697,7 +700,7 @@ struct CardRowStyle: ButtonStyle {
         var body: some View {
             configuration.label
                 .padding(.vertical, vertical * scale).padding(.horizontal, bleed * scale)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: hug ? nil : .infinity, alignment: .leading)
                 .background(
                     RoundedRectangle(cornerRadius: 6 * scale, style: .continuous)
                         .fill(Color.primary.opacity(isPressed ? 0.09 : hovering ? 0.05 : 0))
@@ -873,9 +876,9 @@ struct CardActions: View {
             if let speech = layout.speech {
                 let plan = speech()
                 let playing = speaker.speaking != nil && speaker.speaking == plan.text
-                FooterButton(help: playing ? "Stop" : plan.help, cardHovered: cardHovered,
+                FooterButton(help: playing ? "Stop" : speaker.help(for: plan), cardHovered: cardHovered,
                              tint: playing ? Color.accentColor : nil, target: "listen",
-                             action: { let now = speech(); if !now.text.isEmpty { speaker.toggle(now.text) } }) {
+                             action: { let now = speech(); if !now.text.isEmpty { speaker.toggle(now.text, pinyin: now.pinyin, pieces: now.pieces) } }) {
                     Image(systemName: "speaker.wave.2")
                         .symbolEffect(.variableColor.iterative.dimInactiveLayers.nonReversing, isActive: playing)
                 }

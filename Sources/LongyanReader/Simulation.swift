@@ -55,7 +55,7 @@ extension AppDelegate {
         let screen = NSScreen.main?.visibleFrame ?? .zero
         let anchor = NSRect(x: screen.midX - 180, y: screen.midY + 220, width: 60, height: 20)
         func word(_ text: String, _ index: Int, _ length: Int = 1) -> Selection {
-            Selection(passage: Array(text), range: index..<(index + length), bounds: nil, source: .accessibility, appName: "Simulation")
+            Selection(passage: Array(text), range: index..<(index + length), bounds: nil, source: .focused, appName: "Simulation")
         }
         func sample() -> String {
             popup.surfaceSample().map { String(format: "alpha %.2f brightness %.2f", $0.alpha, $0.brightness) } ?? "none"
@@ -457,7 +457,7 @@ extension AppDelegate {
         // 5c. Text that wraps mid-word reads as one line; a blank line stays a break.
         let wrapped = word("是跟着师\n父看看学学", 0, 10).trimmed()
         check(wrapped.text == "是跟着师父看看学学", "a line break inside a word is removed (\(wrapped.text))")
-        let inner = Selection(passage: Array("前面的话。跟着师\n父学，后面"), range: 5..<11, bounds: nil, source: .accessibility, appName: nil).trimmed()
+        let inner = Selection(passage: Array("前面的话。跟着师\n父学，后面"), range: 5..<11, bounds: nil, source: .focused, appName: nil).trimmed()
         check(inner.text == "跟着师父学", "the selection stays on the same words after unwrapping (\(inner.text))")
         let paragraphs = word("第一段。\n\n第二段。", 0, 10).trimmed()
         check(paragraphs.text.contains("\n\n"), "a blank line stays a paragraph break")
@@ -573,12 +573,12 @@ extension AppDelegate {
             check(phrase.copyText == phrase.selection.text, "Copy on a phrase card copies just the highlighted text")
         }
 
-        // 7b. Listen reads the word alone when the voice will say it the way the card reads
-        //     it, else in context; it stops when the next card opens. Silent here.
+        // 7b. Listen reads a word with one reading alone, a character with more than one in
+        //     context; it stops when the next card opens. Silent here.
         Speaker.shared.volume = 0
         defer { Speaker.shared.volume = 1 }
         check(Speaker.shared.available, "a Mandarin voice is installed")
-        check(Reading.same("guan1 xi5", "guan1 xi4") && !Reading.same("hao3", "hao4"), "readings match across a neutral tone, not across other tones")
+        check(Reading.same("guan1 xi5", "guan1 xi4") && !Reading.same("hao3", "hao4") && !Reading.same("de5", "de2", neutralMatchesAny: false), "readings match across a neutral tone, not across other tones")
         let backTo = lastLookupState?.context
         check(lastLookupState?.speech.text == "关系", "Listen reads a word with one reading alone (关系 → \(lastLookupState?.speech.text ?? "nil"))")
         show(word("他很好学。", 2), near: anchor)
@@ -590,7 +590,7 @@ extension AppDelegate {
             let inContext = hao.speech.text
             check(inContext != "好" && inContext.contains("好"), "a rarer reading (好 as hào) is read in context (\(inContext))")
             hao.pick(usual)
-            check(hao.speech.text == "好", "the everyday reading (好 as hǎo) is read alone")
+            check(hao.speech.text != "好" && hao.speech.text.contains("好"), "the everyday reading (好 as hǎo) is read in context too: a voice reads a bare character its own way")
             Speaker.shared.toggle(inContext)
             check(Speaker.shared.speaking == inContext, "Listen starts reading")
             Speaker.shared.toggle(inContext)
@@ -600,7 +600,7 @@ extension AppDelegate {
             check(false, "a card for 好 with both readings")
         }
         if let backTo {
-            show(Selection(passage: backTo.passage, range: backTo.wordRange, bounds: nil, source: .accessibility, appName: "Simulation"), near: anchor)
+            show(Selection(passage: backTo.passage, range: backTo.wordRange, bounds: nil, source: .focused, appName: "Simulation"), near: anchor)
             await wait(0.3)
             check(Speaker.shared.speaking == nil, "the next card stops the reading")
             await wait(1.2)

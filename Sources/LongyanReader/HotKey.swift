@@ -5,12 +5,19 @@ final class HotKey {
     private static var handlers: [UInt32: () -> Void] = [:]
     private static var installed = false
     private var ref: EventHotKeyRef?
+    /// Whether macOS took the registration. It says yes even when another app has registered
+    /// the same keys (measured on macOS 26: status 0 in a second process, with and without
+    /// kEventHotKeyExclusive), so false means the registration itself failed.
+    let registered: Bool
 
     init(keyCode: Int, modifiers: Int, id: UInt32, handler: @escaping () -> Void) {
         HotKey.handlers[id] = handler
         HotKey.installHandlerOnce()
         let hotKeyID = EventHotKeyID(signature: OSType(0x4C4E_5952), id: id)  // 'LNYR'
-        RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        var made: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), hotKeyID, GetApplicationEventTarget(), 0, &made)
+        ref = made
+        registered = status == noErr && made != nil
     }
 
     deinit { if let ref { UnregisterEventHotKey(ref) } }

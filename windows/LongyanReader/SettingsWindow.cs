@@ -19,10 +19,11 @@ sealed record ModelView(string Status, bool Downloaded, bool Running, bool Check
 
 /// The reading model's card, in Settings and the welcome window: what state it's in, and
 /// Download, Stop, Resume or Try again, worded as the Mac's welcome window words them.
+/// A state that is only to be told (too slow, no memory, a file that won't load) is in the
+/// core's own sentence for it (Core.Sentence), as the tray's top line and the Mac's menu say it.
 /// Updated in place, so the button stays put while the download runs.
 sealed class ModelCard
 {
-    public const string TooSlow = "This PC is too slow for the reading model. Cards use dictionary order.";
     const string What = "It picks the meaning each word has in its sentence and translates phrases.";
 
     public readonly Border Root;
@@ -77,9 +78,7 @@ sealed class ModelCard
         else if (m.Checking) lines.Add("Checking the download…");
         else if (m.Status == "ready")
             lines.Add(welcome ? "Ready. " + What : $"Ready. {What} Uses {size} on this PC.");
-        else if (m.Status == "too-slow") lines.Add(TooSlow);
-        else if (m.Status == "needs-arm64") lines.Add("The reading model needs the ARM version of Longyan Reader. Cards use dictionary order.");
-        else if (m.Status == "no-memory") lines.Add("There isn't enough free memory for the reading model now, so cards use dictionary order. It tries again in a minute.");
+        else if (m.Status is "too-slow" or "needs-arm64" or "no-memory") lines.Add(Core.Sentence(m.Status));
         else if (!m.Downloaded)
         {
             lines.Add($"Recommended. {What} It's a {size} download and runs on this PC.");
@@ -96,7 +95,7 @@ sealed class ModelCard
         else if (m.Status != "unloadable" && m.Error == null) lines.Add("Loading…");
         else
         {
-            lines.Add("It couldn't load, so cards list meanings in dictionary order.");
+            lines.Add(Core.Sentence("unloadable"));
             if (!welcome) lines.Add($"Uses {ModelDownload.Gigabytes(m.OnDisk)} on this PC.");
             if (m.Error is string e && e != "stopped") lines.Add($"Download failed: {e.TrimEnd('.')}.");
             label = "Download again"; act = Program.GetModel;
@@ -205,6 +204,7 @@ sealed class SettingsPage
     readonly ModelView? fixedModel;
     readonly ContentControl hiddenSlot = new() { Focusable = false };
     readonly ModelCard model;
+    readonly TextBlock status;
     readonly ToggleButton eye;
     ToggleButton? updates;
     ShortcutPicker? picker;
@@ -228,6 +228,12 @@ sealed class SettingsPage
             Text = "Settings", FontFamily = Fluent.DisplayFont, FontSize = 28, FontWeight = FontWeights.SemiBold,
             Foreground = f.B(f.Text), Margin = new Thickness(0, 0, 0, 20),
         });
+        // What's wrong, when something is that no row below says: the core's sentence, as at
+        // the top of the tray's menu (the shortcut is another app's, say). Nothing otherwise.
+        status = f.Caption("");
+        status.Margin = new Thickness(0, -8, 0, 16);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(status, "Status");
+        Root.Children.Add(status);
 
         Root.Children.Add(f.Heading("Looking up", first: true));
         picker = new ShortcutPicker(f, preview);
@@ -288,6 +294,8 @@ sealed class SettingsPage
     {
         RefreshEye();
         RefreshModel();
+        status.Text = preview ? "" : Program.WindowSentence;
+        status.Visibility = status.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         // WinSparkle's own question (on the second launch) also turns checking on or off.
         if (updates != null && !preview && updates.IsChecked != Updates.Automatic) updates.IsChecked = Updates.Automatic;
     }

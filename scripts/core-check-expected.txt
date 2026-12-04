@@ -1,5 +1,5 @@
 llama: backend ready, llama_model_set_output_tokens linked
-dictionary: 125308 entries, longest word 19
+dictionary: 125341 entries, longest word 19
 notes: 1040, cues: 91 words, examples: 600
 
 # pinyin
@@ -64,7 +64,7 @@ r5 -> r tones [5]
   6. yì si | interest | interest | interest | -
 躺平: 2 senses, model sees 2, everyday #1, short "to lie stretched out"
   1. tǎng píng | to lie stretched out | to lie stretched out | to lie stretched out | v.
-  2. tǎng píng | (neologism, attested by 2021) to opt out of the rat race | (neologism, attested by 2021) to opt out of the rat race | to opt out of the rat race | v. | note[cultural_context] Online slang for opting out: a modest life instead of wearing oneself out for a promotion. Often set against 内卷.
+  2. tǎng píng | (neologism, attested by 2021) to opt out of the rat race | (neologism, attested by 2021) to opt out of the rat race | to opt out of the rat race | v. | note[cultural_context] Online slang for opting out: a modest life instead of wearing oneself out for a promotion. Often set against 内卷, "pointless competition".
 摸鱼: 2 senses, model sees 2, everyday #1, short "to catch fish"
   1. mō yú | to catch fish | to catch fish | to catch fish | v.
   2. mō yú | (fig.) to loaf on the job; to be slack; to take it easy | (figuratively) to loaf on the job; to be slack; to take it easy | to loaf on the job | v. | note[lost_in_translation] Office slang, often self-mocking: 上班摸鱼 means scrolling a phone or chatting when there's work to do.
@@ -106,6 +106,21 @@ r5 -> r tones [5]
   5. dì | field | field | field | -
   6. dì | place | place | place | -
 
+# usage notes
+usage notes: 89
+就: on senses 1 2 of 13, while picking none | The second action comes straight after the first: 吃完就走, "we'll go as soon as we've eaten", 一看就懂, "understood it at a glance". It also sits where "then" would go after 如果 or 要是: 如果下雨就不去, "if it rains we won't go".
+才: on senses 1 3 9 of 9, while picking none | Put after a time, it means that was late. 他十点才来 is "he didn't turn up until ten". No 了 follows the verb. With amounts it means "only": 才五块, "only five yuan".
+着: on senses 1 of 18, while picking none | 门开着 means the door is open, and stays that way. That's what 着 adds to a verb: the result is still there. 他穿着红衣服, "he's wearing red". It isn't the same as 在, which is for an action under way: 他在穿衣服 is "he's getting dressed".
+过: on senses 4 of 9, while picking none | 我去过北京 is "I've been to Beijing": at some point, at least once, and it's over. For something that has never happened, use 没 and keep the 过: 我没去过. Compare 我去了北京, "I went to Beijing", which is about one particular trip.
+把: on senses 1 of 7, while picking none | 把书放下 is "put the book down", built as 把 + the book + what happens to it. It's the usual pattern when something gets moved, changed or used up. The verb can't stand bare: 把书放 is not a complete sentence. Something has to come after it, such as 下, 完 or 在桌子上.
+被: on senses 1 of 5, while picking none | 他被老师批评了 is "he got told off by the teacher". Whoever did it comes after 被 and can be left out: 钱包被偷了, "the wallet was stolen". In speech it's mostly for things that went badly, though good news can take it too: 他被录取了, "he got in".
+会: on senses 1 2 of 7, while picking none | For things that had to be learned: 我会游泳, "I can swim", 她会说日语, "she speaks Japanese". If the question is whether it's possible today, 能 is the word. Someone with a broken arm 会游泳 but 不能游泳.
+再: on senses 1 of 7, while picking none | For something that hasn't happened yet: 明天再来, "come again tomorrow", 再说一遍, "say it once more". It also puts things off: 以后再说, "let's talk about it later". If the repeat has already happened, the word is 又.
+又: on senses 1 of 5, while picking none | For a repeat that has already happened: 他又迟到了, "he was late again", 又下雨了, "it's raining again". It usually carries a sigh. A repeat still to come usually takes 再: 明天再来.
+两: on senses 1 of 5, while picking none | Two of something: 两个人, "two people", 两天, "two days", 两点, "two o'clock". 二 is for the number as a number: 第二, 十二, 二月. So "two people" is never 二个人.
+兩: on senses 1 of 5, while picking none | Two of something: 两个人, "two people", 两天, "two days", 两点, "two o'clock". 二 is for the number as a number: 第二, 十二, 二月. So "two people" is never 二个人.
+关系: on senses - of 3, while picking none | -
+
 # glosses
 to do sth for sb -> to do something for someone / to do something for someone / v.
 erhua variant of 幹活|干活[gan4 huo2] -> erhua variant of 干活 / erhua variant of 干活 / -
@@ -119,28 +134,113 @@ abbr. for 中國|中国[Zhong1 guo2], China -> short for 中国, China / short f
 lit. to lie flat; fig. to give up, etc -> literally to lie flat; figuratively to give up, and so on / literally to lie flat / -
 
 # segmenter (one character per token)
-他长得很高。 -> 他 | 长 | 得 | 很 | 高
-  clicks: 他=他 长=长得 得=得很 很=很 高=高
+他长得很高。 -> 他 | 长得 | 很 | 高
+  clicks: 他=他 长=长得 得=长得 很=很 高=高
 行不行，这一行很难 -> 行 | 不行 | 这 | 一行 | 很 | 难
-  clicks: 行=行 不=不行 行=行 这=这 一=一行 行=行 很=很 难=难
+  clicks: 行=行 不=不行 行=不行 这=这 一=一行 行=一行 很=很 难=难
 把门的合页撬歪了 -> 把 | 门 | 的 | 合页 | 撬 | 歪 | 了
-  clicks: 把=把门 门=门 的=的(de5) 合=合页 页=页 撬=撬 歪=歪 了=了(le5)
+  clicks: 把=把 门=门 的=的(de5) 合=合页 页=合页 撬=撬 歪=歪 了=了(le5)
 他得了感冒，吃不了饭。 -> 他 | 得 | 了 | 感冒 | 吃 | 不 | 了 | 饭
-  clicks: 他=他 得=得 了=了(le5) 感=感冒 冒=冒 吃=吃 不=不 了=了(liao3) 饭=饭
+  clicks: 他=他 得=得 了=了(le5) 感=感冒 冒=感冒 吃=吃 不=不 了=了(liao3) 饭=饭
 他們覺得這個問題很難。 -> 他 | 們 | 覺 | 得 | 這個 | 問題 | 很 | 難
-  clicks: 他=他們 們=們 覺=覺得 得=得 這=這個 個=個 問=問題 題=題 很=很 難=難
+  clicks: 他=他 們=們 覺=覺 得=得 這=這個 個=這個 問=問題 題=問題 很=很 難=難
 明朝实行海禁，闭关锁国。 -> 明朝 | 实行 | 海禁 | 闭关锁国
-  clicks: 明=明朝 朝=朝 实=实行 行=行 海=海禁 禁=禁 闭=闭关锁国 关=闭关锁国 锁=闭关锁国 国=闭关锁国
-快递员每天晚上都要上夜班分拣包裹。 -> 快递员 | 每天 | 晚 | 上都 | 要 | 上 | 夜班 | 分拣 | 包裹
-  clicks: 快=快递员 递=递 员=员 每=每天 天=天 晚=晚上 上=上都 都=都 要=要 上=上夜 夜=夜班 班=班 分=分拣 拣=拣 包=包裹 裹=裹
+  clicks: 明=明朝 朝=明朝 实=实行 行=实行 海=海禁 禁=海禁 闭=闭关锁国 关=闭关锁国 锁=闭关锁国 国=闭关锁国
+快递员每天晚上都要上夜班分拣包裹。 -> 快递员 | 每天 | 晚上 | 都 | 要 | 上 | 夜班 | 分拣 | 包裹
+  clicks: 快=快递 递=快递 员=快递员 每=每天 天=每天 晚=晚上 上=晚上 都=都 要=要 上=上 夜=夜班 班=夜班 分=分拣 拣=分拣 包=包裹 裹=包裹
 2023年我在iPhone上用App学中文。 -> 年 | 我 | 在 | 上 | 用 | 学 | 中文
-  clicks: 年=年 我=我 在=在 上=上 用=用 学=学 中=中文 文=文
+  clicks: 年=年 我=我 在=在 上=上 用=用 学=学 中=中文 文=中文
 我❤️你，真的。 -> 我 | 你 | 真 | 的
-  clicks: 我=我 你=你 真=真的 的=的(de5)
+  clicks: 我=我 你=你 真=真 的=的(de5)
 
 # anki
 chinese 闭关锁国 | pinyin bì guān suǒ guó | meaning to close the country to the outside world
 sentence 明朝实行海禁，闭关锁国。 | marked 明朝实行海禁，【闭关锁国】。
 
+# listen
+就得当即验货 得 děi: 就得当即验货 · dei3
+我得走了 得 děi: 我得走了 · dei3
+他跑得很快 得 de: 他跑得很快 · de5
+他得了第一名 得 dé: 他得了第一名 · de2
+慢慢地走 地 de: 慢慢地走 · de5
+门开着 着 zhe: 门开着 · zhe5
+他很好学 好 hào: 好学 · hao4
+他很好 好 hǎo: 他很好 · hao3
+他在银行工作 行 háng: 银行 · hang2
+这样不行 行 xíng: 不行 · xing2
+他长得很高 长 zhǎng: 长得 · zhang3
+我还钱给你 还 huán: 我还钱给你 · huan2
+还是你去 还 hái: 还是 · hai2
+我想睡觉 觉 jiào: 睡觉 · jiao4
+我觉得好 觉 jué: 我觉得好 · jue2
+我们重新开始 重 chóng: 重新开始 · chong2
+箱子很重 重 zhòng: 箱子很重 · zhong4
+我听音乐 乐 yuè: 音乐 · yue4
+他很快乐 乐 lè: 快乐 · le4
+北京是首都 都 dū: 首都 · du1
+我们都去 都 dōu: 我们都去 · dou1
+研究 研 yán: 研
+他在银行工作 行 unpicked: 银行 · hang2 | picked háng: 银行 · hang2
+我们重新开始 重 unpicked: 重新开始 · chong2 | picked chóng: 重新开始 · chong2
+我想睡觉 觉 unpicked: 睡觉 · - | picked jiào: 睡觉 · jiao4
+一朵花儿 儿 unpicked: 花儿 · er2 | picked r: 花儿 · er5
+他长得很高 长得 zhǎng de: 长得 · zhang3 de5
+他在银行工作 银行 yín háng: 银行 · yin2 hang2
+我觉得好 觉得 jué de: 觉得 · jue2 de5
+我们重新开始 重新 chóng xīn: 重新 · chong2 xin1
+还是你去 还是 hái shi: 还是 · hai2 shi5
+一朵花儿 花儿 huā ér: 花儿 · -
+我的U盘 U盘 U pán: U盘 · -
+一个人 一个 yī ge: 一个 · -
+研究 研究 yán jiū: 研究 · -
+spoken: dei3 → dei3, lu:4 → lv4, nu:3 → nv3, lu:e4 → lve4, nu:e4 → nve4, Shan4 → shan4, de → de5, r5 → er5, m2 → nil, hng5 → nil, hm5 → nil, xx5 → nil, Bei3 jing1 → nil
+
 # every headword
-headwords 121511, senses 198039, hash 30c09dffce8123d5
+headwords 121511, senses 198078, hash 51442437c8109e97
+
+# what a pick reads
+prompt lines 319168, words 198490, with a choice 71679, hash 83ff5ea7c2681c99
+fixed prompt text: 2784 bytes, hash 53ec497dbee42ebf
+pick data: hints 1040 hash 44087fd9f7d451e9, cues 139 hash eb9ca284c12ef022, examples 600 hash 5ff03fdf6efe8400, order lines 171 hash b9a52fafab0ef4fb
+definition kinds: cross-reference 12263, dating label 1, meaning 187548
+
+# machine policy
+M5 Pro, 48 GB, gpu, 18 fast threads -> gpuRoomy, 48 GB, 18 threads
+M1, 8 GB, gpu, 8 fast threads -> gpuTight, 8 GB, 8 threads
+Mac, 16 GB, gpu, 8 fast threads -> gpuRoomy, 16 GB, 8 threads
+4-core PC, 8 GB, no GPU, none, 4 fast threads -> cpu, 8 GB, 4 threads
+8-core PC, 16 GB, no GPU, none, 16 fast threads -> cpu, 16 GB, 16 threads
+PC, 16 GB less what the firmware keeps, GPU, gpu, 8 fast threads -> gpuRoomy, 16 GB, 8 threads
+PC, 12 GB, GPU, gpu, 8 fast threads -> gpuTight, 12 GB, 8 threads
+model served by Ollama, external, 8 fast threads -> other, 16 GB, 8 threads
+memory unreadable, gpu, 8 fast threads -> other, 0 GB, 8 threads
+threads unreadable, none, 0 fast threads -> other, 16 GB, 1 threads
+line	gpuRoomy (18 threads)	gpuTight (8 threads)	cpu (4 threads)	cpu (16 threads)	other (8 threads)
+loadAt	shown	shown	shown	shown	shown
+prepareAt	shown	shown	hovered	hovered	shown
+dwell	0	0	0	0	0
+abandonAfter	0.5	0.5	0	0	0.5
+wordHold	0.4	0.4	0.4	0.4	0.4
+cardTimeout	20	20	120	120	60
+selectionLimit	400	400	400	400	400
+rowLimit	24	24	24	24	24
+firstPick	8	8	8	8	8
+threads	8	6	3	8	6
+threadsBatch	8	6	3	15	6
+lowPriority	no	no	yes	yes	no
+primesPrefixes	yes	yes	yes	yes	no
+prefixMin	16	16	16	16	64
+keptPrefixes	3	3	3	3	2
+keptPrompts	2	0	0	0	2
+idleUnload	300	120	300	900	300
+pressureHoldOff	60	60	60	60	60
+relief(warning)	unloadIfIdle 20	unloadIfIdle 20	dropStates	dropStates	unloadIfIdle 20
+relief(critical)	unloadNow	unloadNow	unloadNow	unloadNow	unloadNow
+switches on gpuRoomy: threads 3, threadsBatch 5, idleUnload never
+
+# text cleaning
+checks 168 ok, 0 failed
+
+# names
+names: 414 ok, 0 failed (31 surnames, 383 ordinary)
+counting notes: 103 ok, 0 failed
