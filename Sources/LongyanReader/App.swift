@@ -507,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let hasHistory = FileManager.default.fileExists(atPath: Log.file.path)
         let reveal = historyMenu.addItem(withTitle: "Show in Finder", action: hasHistory ? #selector(revealHistory) : nil, keyEquivalent: "")
         reveal.target = self
-        let clear = historyMenu.addItem(withTitle: "Clear History…", action: hasHistory ? #selector(clearHistory) : nil, keyEquivalent: "")
+        let clear = historyMenu.addItem(withTitle: "Clear History…", action: hasHistory || Trace.hasAny ? #selector(clearHistory) : nil, keyEquivalent: "")
         clear.target = self
         let historyItem = menu.addItem(withTitle: "Keep History", action: nil, keyEquivalent: "")
         menu.setSubmenu(historyMenu, for: historyItem)
