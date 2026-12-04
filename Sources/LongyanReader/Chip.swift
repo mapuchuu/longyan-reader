@@ -17,10 +17,10 @@ final class SelectionChip {
         set { UserDefaults.standard.set(newValue, forKey: "chipHiddenApps") }
     }
 
-    /// Apps (bundle identifiers) that have given Chinese text when copied from. In an app that
-    /// won't say what is selected and shows no text to Accessibility, that is the one sign
-    /// that a selection there may be text (`EyePolicy.offer`). Identifiers only, the newest 40.
-    /// Kept between launches only while lookup history is on; Clear History removes it.
+    /// Apps (bundle identifiers) that had given Chinese text when copied from: an earlier 1.2
+    /// build kept them as a sign that a selection there may be text. The eye no longer needs
+    /// one (`EyePolicy.offer`), so nothing is added, and a list that build saved is removed
+    /// at launch (`forgetCopyApps`).
     private var copyAppsNow: [String] = []
     private(set) var copyApps: [String] {
         get { Log.keep == .off ? copyAppsNow : UserDefaults.standard.stringArray(forKey: Self.copyAppsKey) ?? copyAppsNow }
@@ -34,11 +34,10 @@ final class SelectionChip {
     /// With Clear History.
     func forgetCopyApps() { copyAppsNow = []; UserDefaults.standard.removeObject(forKey: Self.copyAppsKey) }
 
-    /// Copying in `app` gave Chinese text (the eye's click or the shortcut).
-    func copyGaveChinese(in app: NSRunningApplication?) {
-        guard let id = app?.bundleIdentifier, id != Bundle.main.bundleIdentifier, !copyApps.contains(id) else { return }
-        copyApps = Array((copyApps + [id]).suffix(40))
-    }
+    /// Copying in `app` gave Chinese text (the eye's click or the shortcut). Nothing is
+    /// remembered now: the eye no longer needs it (`EyePolicy.offer`), so a list an earlier
+    /// build kept is removed.
+    func copyGaveChinese(in app: NSRunningApplication?) { forgetCopyApps() }
 
     /// Called with the read that showed the eye: its selection when it could be read, none
     /// when the app hides it (then the click falls back to copying).
@@ -99,16 +98,13 @@ final class SelectionChip {
             } else if read.nothingSelected {
                 return
             } else {
-                // The app won't say what's selected: the eye is offered, to copy on its click,
-                // only on a sign of text (`EyePolicy.offer`): text or a web page under the
-                // pointer, or an app known to give text only by copying or that has given
-                // Chinese by copying before. Not where the
-                // drag picked files or rows (Finder), nor over a map, a picture or a game: an
-                // eye there could only fail, and its click would send ⌘C. Nothing is loaded
-                // for one that is shown (`CardWork.eyeShown` with no selection).
+                // The app won't say what's selected: the eye is offered, to copy on its
+                // click, unless the focus rules text out (files or rows in Finder, a control:
+                // `EyePolicy.offer`) or ⌘C isn't copy there (a game, a virtual machine).
+                // Nothing is loaded for one that is shown (`CardWork.eyeShown` with no
+                // selection).
                 let app = NSWorkspace.shared.frontmostApplication
-                let copied = EyePolicy.givesTextByCopying(app?.bundleIdentifier, learned: self.copyApps)
-                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: copied) else { return }
+                guard SelectionReader.offersEye(read, at: cgPoint, in: app, gaveChineseByCopy: false) else { return }
                 self.show(at: upPoint, selectionBounds: nil, read: read)
             }
         }

@@ -366,19 +366,13 @@ enum SelectionReader {
     // MARK: The eye over a selection no source could read
 
     /// Whether the eye is worth showing for a read that found no text and no "nothing
-    /// selected": `EyePolicy.offer` decides, from the focused element's role and the roles at
-    /// `point` (where the mouse let go, CG space). Never where a click on it could only be
-    /// refused (`copyAllowed`). The roles at the point are asked only when the focus hasn't
-    /// settled it, and not of an app that didn't answer the read.
+    /// selected": `EyePolicy.offer` decides, from the focused element's role alone. Never
+    /// where a click on it could only be refused (`copyAllowed`). `point` and
+    /// `gaveChineseByCopy` are no longer read.
     static func offersEye(_ read: ReadReport, at point: CGPoint?, in app: NSRunningApplication?, gaveChineseByCopy: Bool) -> Bool {
         guard !EyePolicy.ruledOut(byFocus: read.focusedRole), copyAllowed(in: app) else { return false }
-        var roles: [String] = []
-        if let point, !read.unanswered {
-            roles = self.roles(at: point, in: app)
-            note("eye: at the point " + (roles.isEmpty ? "nothing" : roles.joined(separator: " < ")))
-        }
-        let pointed = EyePolicy.Pointed(roles: roles)
-        return EyePolicy.offer(focusedRole: read.focusedRole, pointedRole: pointed.role, inWebArea: pointed.inWebArea, appGaveChineseByCopy: gaveChineseByCopy)
+        // The roles at the point are no longer asked: the focus alone decides (`EyePolicy.offer`).
+        return EyePolicy.offer(focusedRole: read.focusedRole, pointedRole: nil, inWebArea: false, appGaveChineseByCopy: gaveChineseByCopy)
     }
 
     /// The role of `app`'s element at `point` and of its parents, nearest first, up to

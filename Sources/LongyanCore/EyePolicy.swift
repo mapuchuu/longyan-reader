@@ -2,7 +2,7 @@ import Foundation
 
 /// What to do about a selection no reader could read: whether to offer the eye for it, and
 /// whether the copy fallback may send ⌘C. Decided here from what the platform's reader found
-/// (the focused element's role, the roles at the point, the app), so it is one rule with a test
+/// (the focused element's role, the app; the roles at the point only in the check's records), so it is one rule with a test
 /// on recorded roles (EyePolicyCheck.swift, at the top of the read check).
 ///
 /// The roles are the Mac's Accessibility names. The Windows app still has its own list
@@ -43,22 +43,20 @@ package enum EyePolicy {
     /// The focus alone says no: it is in a list of files, a row, a control, a window.
     package static func ruledOut(byFocus role: String?) -> Bool { role.map(notTextRoles.contains) ?? false }
 
-    /// Whether to offer the eye when nothing could be read. Only on a sign of text: the
-    /// element under the point holds text or sits in a web page, or this app has given Chinese
-    /// by copying before. With no focused element and nothing under the point there is no
-    /// sign at all (the shortcut still works). When only the point gave nothing, the focus
-    /// stands in for it.
+    /// Whether to offer the eye when nothing could be read: always, unless the focus rules
+    /// text out (as 1.1 did). 1.2 first asked for a sign of text (text or a web page under
+    /// the point, or an app that had given Chinese by copying), and that took the eye away
+    /// in chat apps and others that show Accessibility no text at all, where the eye is how
+    /// people look things up. An eye over a drag that wasn't text costs nothing (nothing is
+    /// loaded for it) and its click only finds no Chinese. The other arguments are no longer
+    /// read; the check keeps the recorded roles.
     package static func offer(focusedRole: String?, pointedRole: String?, inWebArea: Bool, appGaveChineseByCopy: Bool) -> Bool {
-        if focusedRole == nil, pointedRole == nil { return false }
-        if ruledOut(byFocus: focusedRole) { return false }
-        if appGaveChineseByCopy || inWebArea { return true }
-        return (pointedRole ?? focusedRole).map(isSign) ?? false
+        !ruledOut(byFocus: focusedRole)
     }
 
     /// Apps that show no text to Accessibility and give it only by copying (report 07), so a
-    /// selection there is offered the eye from the first one, before copying has given
-    /// Chinese there. A fixed list, apart from the apps learned by copying (Chip.swift), which
-    /// follow the history setting. Anki's identifier was read from its Info.plist on the build
+    /// selection there was offered the eye from the first one while the eye needed a sign of
+    /// text. No longer needed for the eye (`offer`); kept for the check. Anki's identifier was read from its Info.plist on the build
     /// Mac. The others weren't installed there and are the identifiers these apps publish; a
     /// wrong one matches nothing, and a right one only brings back what 1.1 did everywhere
     /// (the eye after any selection). To check on a Mac that has them.

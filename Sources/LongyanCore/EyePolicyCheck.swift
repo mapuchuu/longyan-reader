@@ -24,17 +24,18 @@ package enum EyePolicyCheck {
         }
         let window = ["AXWindow", "AXApplication"]
 
-        // No sign of text: no eye, and so nothing loaded and no ⌘C.
+        // The focus rules text out: no eye. Anything else gets one, as in 1.1 (a drag on a map or
+        // a picture too: nothing is loaded for it).
         eye(false, focused: "AXWindow", pointed: window, "Finder, a drag in a window: the focus is the window")
         eye(false, focused: "AXOutline", pointed: ["AXGroup", "AXSplitGroup", "AXGroup"] + window, "System Settings: the focus is the sidebar's list")
         eye(false, focused: "AXList", pointed: ["AXStaticText", "AXGroup", "AXList"] + window, "a list of files, the pointer on a name (assumed): the focus says files")
-        eye(false, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, "Maps: a drag on the map (the point's roles assumed)")
-        eye(false, focused: "AXGroup", pointed: ["AXGroup"] + window, "FaceTime (the point's roles assumed)")
-        eye(false, focused: "AXScrollArea", pointed: ["AXScrollArea"] + window, "QuickTime Player: a drag on the picture")
-        eye(false, focused: "AXScrollArea", pointed: ["AXImage", "AXScrollArea"] + window, "Preview with a picture, and Screenshot (the point's roles assumed)")
+        eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, "Maps: a drag on the map (the point's roles assumed)")
+        eye(true, focused: "AXGroup", pointed: ["AXGroup"] + window, "FaceTime (the point's roles assumed)")
+        eye(true, focused: "AXScrollArea", pointed: ["AXScrollArea"] + window, "QuickTime Player: a drag on the picture")
+        eye(true, focused: "AXScrollArea", pointed: ["AXImage", "AXScrollArea"] + window, "Preview with a picture, and Screenshot (the point's roles assumed)")
         eye(false, focused: "AXWindow", pointed: ["AXStaticText"] + window, "Wi-Fi's window, the pointer on a label: the focus is the window")
-        eye(false, focused: nil, pointed: [], "no focused element and nothing under the point (Spotify with no page tree)")
-        eye(false, focused: nil, pointed: ["AXMenuBar", "AXApplication"], "no focused element, the pointer on the menu bar")
+        eye(true, focused: nil, pointed: [], "no focused element and nothing under the point (Spotify with no page tree)")
+        eye(true, focused: nil, pointed: ["AXMenuBar", "AXApplication"], "no focused element, the pointer on the menu bar")
         eye(false, focused: "AXButton", pointed: ["AXButton", "AXGroup", "AXWebArea"], "the focus on a button in a web page (Discord)")
 
         // A sign of text at the point.
@@ -51,17 +52,17 @@ package enum EyePolicyCheck {
         // Nothing at the point (the question failed): the focus stands in.
         eye(true, focused: "AXTextArea", pointed: [], "nothing at the point, the focus in a text area")
         eye(true, focused: "AXWebArea", pointed: [], "nothing at the point, the focus on a web page")
-        eye(false, focused: "AXGroup", pointed: [], "nothing at the point, the focus on a group")
+        eye(true, focused: "AXGroup", pointed: [], "nothing at the point, the focus on a group")
 
         // An app with no text roles at all, read only by copying (WeChat-like; assumed: not installed).
-        eye(false, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, "an app with no text roles, before copying ever gave Chinese there")
+        eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, "an app with no text roles, before copying ever gave Chinese there")
         eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, copied: true, "the same app once copying has given Chinese there")
         eye(true, focused: "AXUnknown", pointed: [], copied: true, "the same, nothing at the point")
         eye(false, focused: "AXList", pointed: ["AXGroup"] + window, copied: true, "the same app, the focus in its list of chats")
-        eye(false, focused: nil, pointed: [], copied: true, "the same app, no focused element and nothing at the point")
+        eye(true, focused: nil, pointed: [], copied: true, "the same app, no focused element and nothing at the point")
 
         // Apps known to give text only by copying (report 07; review 23, finding 3): the eye
-        // from the first selection, with nothing learned and history off. Others still learn.
+        // from the first selection, as every app without a ruled-out focus now is.
         let anki = EyePolicy.givesTextByCopying("net.ankiweb.anki", learned: [])
         eye(true, focused: "AXGroup", pointed: ["AXGroup", "AXGroup"] + window, copied: anki, "Anki, before copying ever gave Chinese there (a known copy-only app)")
         say(!EyePolicy.givesTextByCopying("com.example.reader", learned: []) && EyePolicy.givesTextByCopying("com.example.reader", learned: ["com.example.reader"])

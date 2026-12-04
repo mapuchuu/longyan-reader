@@ -158,8 +158,6 @@ Your history stays in `~/Library/Application Support/LongyanReader/History` on a
 
 The app also keeps a count of lookups for troubleshooting, in the `Trace` folder beside your history. For each lookup: the day, which app, how the text was read, how many characters and meanings, whether a note showed, and how long it took. For the eye: how often it appeared, stayed and was clicked. Never the text, a window title or a time of day. It holds 30 days at most, is never sent or added to a report, and clearing history deletes it. With history off it counts nothing. On a Mac, `/Applications/Longyan\ Reader.app/Contents/MacOS/LongyanReader --trace-summary` in Terminal prints the totals.
 
-On a Mac it also remembers the identifiers of apps where it had to copy to read your selection, so the eye can appear there. That list is cleared with history and isn't kept when history is off.
-
 The [privacy page](https://longyan.app/privacy.html) has the details.
 
 ## Under the hood
