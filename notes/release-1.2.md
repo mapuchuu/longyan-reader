@@ -40,7 +40,7 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 
 **Privacy**
 
-- The app now keeps a count of lookups on your Mac, for troubleshooting: for each lookup the day, the app, how the text was read, how many characters and meanings, whether a note showed, and how long it took. It also counts how often the eye appeared, stayed and was clicked. Never the text. It is never sent, clearing history deletes it, and with history off it counts nothing. It also remembers the identifiers of apps where it had to copy to read your selection, so the eye can appear there. The [privacy page](https://longyan.app/privacy.html) has the details.
+- The app now keeps a count of lookups on your Mac, for troubleshooting: for each lookup the day, the app, how the text was read, how the card was made and what it showed (kinds and counts, never words), and how long each step took. It also counts how often the eye appeared, stayed, was clicked or went unused. Never the text. It is never sent, clearing history deletes it, and with history off it counts nothing. It also remembers the identifiers of apps where it had to copy to read your selection, so the eye can appear there. The [privacy page](https://longyan.app/privacy.html) has the details.
 
 **Updating by hand**
 
