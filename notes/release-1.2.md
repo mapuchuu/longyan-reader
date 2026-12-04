@@ -27,6 +27,7 @@ Longyan Reader 1.2 does less work you didn't ask for, splits words better, and s
 
 - A reading model that stops answering no longer leaves a card waiting: after 20 seconds with no answer the card stops asking and says the model didn't answer.
 - Cards no longer show an error's raw text.
+- A translation of part of a sentence could stop after a few words ("this was his"). It is now done again on its own.
 - 的 and 了 inside a word are read as that word reads them: 了解 (liǎo), 目的 (dì), 的确 (dí). Before, the card showed de or le.
 - 得 is read děi in more of the places where it means "have to", on word cards and phrase cards: 我还得等, 我得走了, 老师得去开会.
 - 明天见, 再见 and similar words have their "see you" meaning back.
