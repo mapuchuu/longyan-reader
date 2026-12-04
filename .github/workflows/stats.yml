@@ -2,8 +2,10 @@
 # LongyanReader.zip and the versioned zips Sparkle updates fetch) and every Windows installer
 # (LongyanReader-Setup-<version>-<arch>.exe, from the site and from WinSparkle updates),
 # betas included. The appcasts and the site-media videos aren't counted, and neither are
-# drafts. Writes downloads.json to the stats branch, which shields.io reads as an endpoint
-# badge. Runs hourly.
+# drafts. Microsoft Store installs aren't on GitHub: their number is the repository variable
+# STORE_INSTALLS, read by hand from Partner Center (Insights > Acquisitions, Installs) and set
+# with `gh variable set STORE_INSTALLS --body <n>`; it is added to the total. Writes
+# downloads.json to the stats branch, which shields.io reads as an endpoint badge. Runs hourly.
 name: Download stats
 
 on:
@@ -24,12 +26,17 @@ jobs:
       - name: Count and publish
         env:
           GH_TOKEN: ${{ github.token }}
+          STORE_INSTALLS: ${{ vars.STORE_INSTALLS }}
         run: |
           total=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft | not) | .prerelease as $pre | .assets[]
               | select(((.name | endswith(".zip")) and ($pre | not)) or (.name | test("^LongyanReader-Setup-.+\\.exe$")))
               | .download_count' \
             | awk '{s += $1} END {print s + 0}')
+          store=${STORE_INSTALLS:-0}
+          case "$store" in ''|*[!0-9]*) store=0 ;; esac
+          echo "github: $total, store: $store"
+          total=$((total + store))
           echo "downloads: $total"
           mkdir out && cd out
           printf '{"schemaVersion":1,"label":"downloads","message":"%s","color":"30d158"}\n' "$total" > downloads.json
