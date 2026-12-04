@@ -372,13 +372,8 @@ enum SelectionReader {
     /// settled it, and not of an app that didn't answer the read.
     static func offersEye(_ read: ReadReport, at point: CGPoint?, in app: NSRunningApplication?, gaveChineseByCopy: Bool) -> Bool {
         guard !EyePolicy.ruledOut(byFocus: read.focusedRole), copyAllowed(in: app) else { return false }
-        var roles: [String] = []
-        if let point, !read.unanswered {
-            roles = self.roles(at: point, in: app)
-            note("eye: at the point " + (roles.isEmpty ? "nothing" : roles.joined(separator: " < ")))
-        }
-        let pointed = EyePolicy.Pointed(roles: roles)
-        return EyePolicy.offer(focusedRole: read.focusedRole, pointedRole: pointed.role, inWebArea: pointed.inWebArea, appGaveChineseByCopy: gaveChineseByCopy)
+        // The roles at the point are no longer asked: the focus alone decides (`EyePolicy.offer`).
+        return EyePolicy.offer(focusedRole: read.focusedRole, pointedRole: nil, inWebArea: false, appGaveChineseByCopy: gaveChineseByCopy)
     }
 
     /// The role of `app`'s element at `point` and of its parents, nearest first, up to
