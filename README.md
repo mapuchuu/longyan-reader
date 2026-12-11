@@ -109,7 +109,7 @@ Longyan Reader for Windows has the same dictionary, notes and reading model as t
 
 ### What you need
 
-- Windows 10 (version 1809 or later) or Windows 11, 64-bit, on an x64 PC or an ARM64 one (Snapdragon X and other Windows on Arm PCs).
+- Windows 10 (version 1809 or later) or Windows 11, 64-bit, on an x64 PC or an Arm one (Snapdragon X and other Windows on Arm PCs).
 - On x64, a processor with AVX2 and FMA, which most Intel Core and AMD Ryzen processors from the last ten years have; many Celeron and Pentium chips don't. Without them the app still works, with meanings in dictionary order and no translations.
 - 8 GB of memory.
 - About 4 GB of free space, most of it for the 2.7 GB reading model.
@@ -122,7 +122,7 @@ From the [Microsoft Store](https://apps.microsoft.com/detail/9MSR9JKZKR50). The 
 
 Or from GitHub:
 
-1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-x64.exe) or [ARM64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
+1. Download the installer for your PC: [x64](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-x64.exe) or [Arm](https://github.com/mapuchuu/longyan-reader/releases/download/windows-v1.1.0/LongyanReader-Setup-1.1.0-arm64.exe). Not sure which? Settings > System > About shows it under System type.
 2. Open it. It installs for your account only, so it doesn't ask for an administrator. The installer isn't signed, so Windows shows "Windows protected your PC" with an unknown publisher. Click **More info**, then **Run anyway**. Your browser may also say the file isn't commonly downloaded; choose **Keep**. If Smart App Control is on (Windows 11), it blocks unsigned apps; install the Microsoft Store version instead.
 
 Then:
