@@ -87,7 +87,7 @@ Then open it and carry on from step 2. Either way the app is signed and notarize
 
 Updating from 0.1? 1.0 is signed differently. If the app asks for Accessibility again after the update, turn it on again. If it already looks on, switch it off and on.
 
-You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space for the model download. The app itself is 37 MB.
+You'll need a Mac with Apple silicon running macOS 15 or later, and about 4 GB of free space, most of it for the 2.7 GB reading model. The app itself is 37 MB.
 
 ## Using it on a Mac
 
