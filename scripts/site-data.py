@@ -120,6 +120,7 @@ DEMO_FIX = {
         "上班": (2, "to be at work"),  # 上班摸鱼: slacking while at work, not "to go to work"
         "上": (4, "to go to (work)"),  # in 上班; sense 4 is "to attend"
         "发": (0, "to bring out, to reveal"),  # in 发现; no sense in the list fits ("to show" was ticked)
+        "了": ("g", "action done"),    # 发现了: he was found out; was "action done, or a new situation"
     },
     "今天我请客，你们随便点。": {
         "请客": (3, "to treat (someone) to a meal"),  # was "to give a dinner party": here it means paying
@@ -141,10 +142,13 @@ DEMO_FIX = {
 # (sentence, word, sense number) -> wording.
 SENSE_FIX = {
     ("今天我请客，你们随便点。", "请客", 3): "to treat (someone) to a meal",  # was "to invite to dinner", which its note rules out
+    ("最近工作太卷了，我想躺平。", "躺平", 2): "to opt out of the rat race",  # was "(neologism, attested by 2021) to opt out…"
 }
 # Notes reworded: word -> (old start, new start).
 NOTE_FIX = {
     "过年": ("Means going home", "Usually means going home"),  # 过年 is to celebrate the New Year; going home is what most do
+    "请客": ("Means paying, not just inviting: 今天我请客 (\"it's on me\"). Friends often argue at the till",
+           "Means paying, not just inviting: 今天我请客 (\"it's on me\"). Friends often argue at the register"),  # American, as the site
 }
 # The eye's sentences (pointing at a word shows its meaning): (sentence, start) -> meaning.
 PAGE_FIX = {
@@ -226,9 +230,17 @@ def fix(data):
                 continue
             senses = d["words"][word]
             text = meaning or senses[n - 1]["short"]
+            head = None
             for k, c in d["cards"].items():
                 if c["word"] == word and not c.get("grammar") and (at is None or int(k.split("-")[0]) == at):
                     c["chosen"], c["meaning"] = n, text
+                    if n == 0:
+                        # None ticked: the card shows its own reading (得 in 觉得 is de, not the
+                        # first sense's dé), and a surname written out is capitalized, as Lín.
+                        if text.endswith("(a surname)"):
+                            c["header"] = [dict(x, t=x["t"][:1].upper() + x["t"][1:]) if i == 0 else x
+                                           for i, x in enumerate(c["header"])]
+                        head = c["header"]
                 if c.get("partOf") and c["partOf"]["word"] == word and (at is None or c["partOf"]["range"][0] == at):
                     c["partOf"]["meaning"] = text
             for p in d["phrases"].values():
@@ -236,6 +248,8 @@ def fix(data):
                     if r["text"] == word and not r.get("grammar") and (at is None or r["start"] == at):
                         if n == 0:
                             r["gloss"], r["shown"] = text, None
+                            if head:
+                                r["syl"] = head  # the card's reading; some rows had 王 as wàng
                             continue
                         r["shown"], r["gloss"] = n - 1, text
                         if n - 1 not in r["collapsed"]:

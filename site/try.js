@@ -446,7 +446,7 @@
 
   function glideTo(y, how = {}) {
     const from = window.scrollY, dist = y - from;
-    if (reduce || Math.abs(dist) < 2) { window.scrollTo(0, y); return; }
+    if (reduce || Math.abs(dist) < 2) { window.scrollTo(0, y); if (how.done) how.done(); return; }
     // Away at once, then a long, gentle settle: cubic-bezier(.25, .4, .1, 1), so it is moving
     // on the first frame after the click and only slows near the end. `story` is for the
     // opening: just as prompt off the mark, but an even pace through the middle and longer in
@@ -454,8 +454,15 @@
     // `eye`, from "What is Longyan?": the sentence turning into the eye is the show, so it's paced as
     // one: slow out of the line (the first words are seen peeling off), an unhurried flight
     // through the middle, and a long settle as the eye fills in and the headline rises (2.4 s).
-    const dur = how.eye ? 2400 : how.story ? 2400 : Math.min(1400, 700 + Math.abs(dist) * 0.25), t0 = performance.now();
-    const ease = how.eye ? cruise(0.24, 0.34) : how.story ? bezier(0.3, 0.2, 0.3, 1) : bezier(0.25, 0.4, 0.1, 1);
+    // A long trip (a hero button down to the install steps, about 5000 px) takes longer, about
+    // 1.7 s, and eases in a little as well as out: at 1.4 s it peaked near 10,000 px/s and read
+    // as a jump. Up to 2400 px nothing changes; past it the time and the curve change smoothly
+    // with the distance, so a trip of 2799 px and one of 2801 px feel the same.
+    const d = Math.abs(dist), k = Math.min(1, Math.max(0, (d - 2400) / 800)), mix = k * k * (3 - 2 * k);
+    const lerp = (a, b) => a + (b - a) * mix;
+    const dur = how.eye ? 2400 : how.story ? 2400 : d <= 2400 ? 700 + d * 0.25 : 1300 + 750 * (1 - Math.exp(-(d - 2400) / 3000)), t0 = performance.now();
+    const ease = how.eye ? cruise(0.24, 0.34) : how.story ? bezier(0.3, 0.2, 0.3, 1) : bezier(lerp(0.25, 0.28), lerp(0.4, 0.1), lerp(0.1, 0.3), 1);
+
     let stopped = false;
     const stop = () => { stopped = true; };
     const opts = { passive: true, once: true };
@@ -465,7 +472,7 @@
       const u = Math.min(1, (now - t0) / dur);
       window.scrollTo(0, from + dist * ease(u));
       if (u < 1) requestAnimationFrame(step);
-      else ["wheel", "touchstart", "keydown", "pointerdown"].forEach((ev) => window.removeEventListener(ev, stop));
+      else { ["wheel", "touchstart", "keydown", "pointerdown"].forEach((ev) => window.removeEventListener(ev, stop)); if (how.done) how.done(); }
     })(t0);
   }
 
@@ -509,7 +516,9 @@
     // a lot of night above their headings.
     const head = t.querySelector("h2");
     const y = head ? head.getBoundingClientRect().top - 120 : t.getBoundingClientRect().top;
-    glideTo(Math.max(0, y + window.scrollY));
+    // Once there, the keyboard's focus follows to the heading (as the hero's download buttons
+    // do), so the next Tab starts there. No ring: the heading isn't a control.
+    glideTo(Math.max(0, y + window.scrollY), { done: () => { if (!head) return; head.setAttribute("tabindex", "-1"); head.style.outline = "none"; head.focus({ preventScroll: true }); } });
   }));
 
   // The Windows links, once they're live. Until then their buttons pick Windows in the steps
@@ -576,7 +585,7 @@
       started.querySelector("a").href = a.href;
       install.classList.add("downloading");
     } else e.preventDefault();
-    if (!install.contains(a)) setTimeout(toInstall, live ? 300 : 0);
+    if (!install.contains(a)) setTimeout(toInstall, live ? 50 : 0);
   }));
 
   if (window.LongyanHero && window.LongyanHero.lines().length) build({ lines: window.LongyanHero.lines(), current: 0 });

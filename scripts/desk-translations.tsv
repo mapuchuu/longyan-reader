@@ -1,0 +1,248 @@
+# The hero's phrase translations, written by hand so each one says only what's selected (see
+# demo-translations.tsv). scripts/desk-data.py uses these in place of the app's and stops if a
+# selection has none. Columns: sentence, character range, selected text, translation.
+周六有空吗？	0-4	周六有空	are you free on Saturday
+周六有空吗？	0-5	周六有空吗	Are you free on Saturday?
+周六有空吗？	2-5	有空吗	are you free?
+九十年代风的咖啡店火了	0-4	九十年代	the nineties
+九十年代风的咖啡店火了	0-5	九十年代风	nineties style
+九十年代风的咖啡店火了	0-6	九十年代风的	nineties-style
+九十年代风的咖啡店火了	0-9	九十年代风的咖啡店	nineties-style coffee shops
+九十年代风的咖啡店火了	0-10	九十年代风的咖啡店火	nineties-style coffee shops (are) popular
+九十年代风的咖啡店火了	0-11	九十年代风的咖啡店火了	Nineties-style coffee shops are taking off
+九十年代风的咖啡店火了	2-5	年代风	(nine)ties style
+九十年代风的咖啡店火了	2-6	年代风的	(nine)ties-style
+九十年代风的咖啡店火了	2-9	年代风的咖啡店	(nine)ties-style coffee shops
+九十年代风的咖啡店火了	2-10	年代风的咖啡店火	(nine)ties-style coffee shops (are) popular
+九十年代风的咖啡店火了	2-11	年代风的咖啡店火了	(nine)ties-style coffee shops are taking off
+九十年代风的咖啡店火了	4-6	风的	(the) style of
+九十年代风的咖啡店火了	4-9	风的咖啡店	(nineties-)style coffee shops
+九十年代风的咖啡店火了	4-10	风的咖啡店火	(nineties-)style coffee shops (are) popular
+九十年代风的咖啡店火了	4-11	风的咖啡店火了	(nineties-)style coffee shops are taking off
+九十年代风的咖啡店火了	5-9	的咖啡店	(the style) of coffee shops
+九十年代风的咖啡店火了	5-10	的咖啡店火	coffee shops (are) popular
+九十年代风的咖啡店火了	5-11	的咖啡店火了	coffee shops are taking off
+九十年代风的咖啡店火了	6-10	咖啡店火	coffee shops (are) popular
+九十年代风的咖啡店火了	6-11	咖啡店火了	coffee shops are taking off
+九十年代风的咖啡店火了	9-11	火了	have taken off
+黑板、旧电视，都是老板从老家找来的。	0-4	黑板、旧	a blackboard, old
+黑板、旧电视，都是老板从老家找来的。	0-6	黑板、旧电视	a blackboard, an old TV
+黑板、旧电视，都是老板从老家找来的。	0-8	黑板、旧电视，都	a blackboard, an old TV: all
+黑板、旧电视，都是老板从老家找来的。	0-9	黑板、旧电视，都是	a blackboard, an old TV: all (of it) was
+黑板、旧电视，都是老板从老家找来的。	0-11	黑板、旧电视，都是老板	a blackboard, an old TV: all of it was the owner's
+黑板、旧电视，都是老板从老家找来的。	0-12	黑板、旧电视，都是老板从	a blackboard, an old TV: the owner (got) all of it from
+黑板、旧电视，都是老板从老家找来的。	0-14	黑板、旧电视，都是老板从老家	a blackboard, an old TV: the owner (got) all of it from his hometown
+黑板、旧电视，都是老板从老家找来的。	0-15	黑板、旧电视，都是老板从老家找	a blackboard, an old TV: the owner found all of it in his hometown
+黑板、旧电视，都是老板从老家找来的。	0-16	黑板、旧电视，都是老板从老家找来	a blackboard, an old TV: the owner brought all of it back from his hometown
+黑板、旧电视，都是老板从老家找来的。	0-17	黑板、旧电视，都是老板从老家找来的	The blackboard and the old TV: the owner brought them all back from his hometown.
+黑板、旧电视，都是老板从老家找来的。	3-6	旧电视	an old TV
+黑板、旧电视，都是老板从老家找来的。	3-8	旧电视，都	an old TV: all
+黑板、旧电视，都是老板从老家找来的。	3-9	旧电视，都是	an old TV: all (of it) was
+黑板、旧电视，都是老板从老家找来的。	3-11	旧电视，都是老板	an old TV: all of it was the owner's
+黑板、旧电视，都是老板从老家找来的。	3-12	旧电视，都是老板从	an old TV: the owner (got) all of it from
+黑板、旧电视，都是老板从老家找来的。	3-14	旧电视，都是老板从老家	an old TV: the owner (got) all of it from his hometown
+黑板、旧电视，都是老板从老家找来的。	3-15	旧电视，都是老板从老家找	an old TV: the owner found all of it in his hometown
+黑板、旧电视，都是老板从老家找来的。	3-16	旧电视，都是老板从老家找来	an old TV: the owner brought all of it back from his hometown
+黑板、旧电视，都是老板从老家找来的。	3-17	旧电视，都是老板从老家找来的	an old TV: the owner brought it all back from his hometown
+黑板、旧电视，都是老板从老家找来的。	4-8	电视，都	TV: all
+黑板、旧电视，都是老板从老家找来的。	4-9	电视，都是	TV: all (of it) was
+黑板、旧电视，都是老板从老家找来的。	4-11	电视，都是老板	TV: all of it was the owner's
+黑板、旧电视，都是老板从老家找来的。	4-12	电视，都是老板从	TV: the owner (got) all of it from
+黑板、旧电视，都是老板从老家找来的。	4-14	电视，都是老板从老家	TV: the owner (got) all of it from his hometown
+黑板、旧电视，都是老板从老家找来的。	4-15	电视，都是老板从老家找	TV: the owner found all of it in his hometown
+黑板、旧电视，都是老板从老家找来的。	4-16	电视，都是老板从老家找来	TV: the owner brought all of it back from his hometown
+黑板、旧电视，都是老板从老家找来的。	4-17	电视，都是老板从老家找来的	TV: the owner brought it all back from his hometown
+黑板、旧电视，都是老板从老家找来的。	7-9	都是	all (of it) was
+黑板、旧电视，都是老板从老家找来的。	7-11	都是老板	all of it was the owner's
+黑板、旧电视，都是老板从老家找来的。	7-12	都是老板从	the owner (got) all of it from
+黑板、旧电视，都是老板从老家找来的。	7-14	都是老板从老家	the owner (got) all of it from his hometown
+黑板、旧电视，都是老板从老家找来的。	7-15	都是老板从老家找	the owner found all of it in his hometown
+黑板、旧电视，都是老板从老家找来的。	7-16	都是老板从老家找来	the owner brought all of it back from his hometown
+黑板、旧电视，都是老板从老家找来的。	7-17	都是老板从老家找来的	the owner brought it all back from his hometown
+黑板、旧电视，都是老板从老家找来的。	8-11	是老板	was the owner's
+黑板、旧电视，都是老板从老家找来的。	8-12	是老板从	(it) was the owner (who got it) from
+黑板、旧电视，都是老板从老家找来的。	8-14	是老板从老家	(it) was the owner (who got it) from his hometown
+黑板、旧电视，都是老板从老家找来的。	8-15	是老板从老家找	(it) was the owner (who) found (it) in his hometown
+黑板、旧电视，都是老板从老家找来的。	8-16	是老板从老家找来	(it) was the owner (who) brought (it) back from his hometown
+黑板、旧电视，都是老板从老家找来的。	8-17	是老板从老家找来的	(it) was the owner who brought it back from his hometown
+黑板、旧电视，都是老板从老家找来的。	9-12	老板从	the owner, from
+黑板、旧电视，都是老板从老家找来的。	9-14	老板从老家	the owner, from his hometown
+黑板、旧电视，都是老板从老家找来的。	9-15	老板从老家找	the owner found (it) in his hometown
+黑板、旧电视，都是老板从老家找来的。	9-16	老板从老家找来	the owner brought (it) back from his hometown
+黑板、旧电视，都是老板从老家找来的。	9-17	老板从老家找来的	what the owner brought back from his hometown
+黑板、旧电视，都是老板从老家找来的。	11-14	从老家	from his hometown
+黑板、旧电视，都是老板从老家找来的。	11-15	从老家找	found in his hometown
+黑板、旧电视，都是老板从老家找来的。	11-16	从老家找来	brought back from his hometown
+黑板、旧电视，都是老板从老家找来的。	11-17	从老家找来的	brought back from his hometown
+黑板、旧电视，都是老板从老家找来的。	12-15	老家找	found in his hometown
+黑板、旧电视，都是老板从老家找来的。	12-16	老家找来	brought back from his hometown
+黑板、旧电视，都是老板从老家找来的。	12-17	老家找来的	brought back from his hometown
+黑板、旧电视，都是老板从老家找来的。	14-16	找来	to find and bring back
+黑板、旧电视，都是老板从老家找来的。	14-17	找来的	found and brought back
+黑板、旧电视，都是老板从老家找来的。	15-17	来的	(brought) back
+周末去哪儿看展	0-3	周末去	at the weekend, go
+周末去哪儿看展	0-5	周末去哪儿	where to go at the weekend
+周末去哪儿看展	0-6	周末去哪儿看	where to go and see at the weekend
+周末去哪儿看展	0-7	周末去哪儿看展	Where to see an exhibition this weekend
+周末去哪儿看展	2-5	去哪儿	where to go
+周末去哪儿看展	2-6	去哪儿看	where to go and see
+周末去哪儿看展	2-7	去哪儿看展	where to go and see an exhibition
+周末去哪儿看展	3-6	哪儿看	where to see
+周末去哪儿看展	3-7	哪儿看展	where to see an exhibition
+周末去哪儿看展	5-7	看展	to see an exhibition
+一个人吃火锅，奇怪吗	0-4	一个人吃	eating alone
+一个人吃火锅，奇怪吗	0-6	一个人吃火锅	eating hotpot alone
+一个人吃火锅，奇怪吗	0-9	一个人吃火锅，奇怪	eating hotpot alone: strange
+一个人吃火锅，奇怪吗	0-10	一个人吃火锅，奇怪吗	Is it strange to eat hotpot alone?
+一个人吃火锅，奇怪吗	3-6	吃火锅	eating hotpot
+一个人吃火锅，奇怪吗	3-9	吃火锅，奇怪	eating hotpot: strange
+一个人吃火锅，奇怪吗	3-10	吃火锅，奇怪吗	eating hotpot: is it strange?
+一个人吃火锅，奇怪吗	4-9	火锅，奇怪	hotpot: strange
+一个人吃火锅，奇怪吗	4-10	火锅，奇怪吗	hotpot: is it strange?
+一个人吃火锅，奇怪吗	7-10	奇怪吗	is it strange?
+最好吃的生煎在哪儿	0-3	最好吃	the tastiest
+最好吃的生煎在哪儿	0-4	最好吃的	the tastiest
+最好吃的生煎在哪儿	0-6	最好吃的生煎	the tastiest shengjian
+最好吃的生煎在哪儿	0-7	最好吃的生煎在	the tastiest shengjian are at
+最好吃的生煎在哪儿	0-9	最好吃的生煎在哪儿	Where are the best shengjian?
+最好吃的生煎在哪儿	1-4	好吃的	tasty
+最好吃的生煎在哪儿	1-6	好吃的生煎	tasty shengjian
+最好吃的生煎在哪儿	1-7	好吃的生煎在	tasty shengjian are at
+最好吃的生煎在哪儿	1-9	好吃的生煎在哪儿	where are (the) tasty shengjian?
+最好吃的生煎在哪儿	3-6	的生煎	(the) shengjian
+最好吃的生煎在哪儿	3-7	的生煎在	(the) shengjian are at
+最好吃的生煎在哪儿	3-9	的生煎在哪儿	where are (the) shengjian?
+最好吃的生煎在哪儿	4-7	生煎在	shengjian are at
+最好吃的生煎在哪儿	4-9	生煎在哪儿	where are the shengjian?
+最好吃的生煎在哪儿	6-9	在哪儿	where are (they)?
+林晓	0-2	林晓	Lin Xiao
+阿杰	0-2	阿杰	A Jie (a nickname)
+大林	0-2	大林	Da Lin (a nickname, "big Lin")
+去新开的咖啡店吧，装修有点土，哈哈。	0-2	去新	go to the new(ly)
+去新开的咖啡店吧，装修有点土，哈哈。	0-3	去新开	go to the newly opened
+去新开的咖啡店吧，装修有点土，哈哈。	0-4	去新开的	go to the newly opened
+去新开的咖啡店吧，装修有点土，哈哈。	0-7	去新开的咖啡店	go to the newly opened café
+去新开的咖啡店吧，装修有点土，哈哈。	0-8	去新开的咖啡店吧	Let's go to the newly opened café
+去新开的咖啡店吧，装修有点土，哈哈。	0-11	去新开的咖啡店吧，装修	Let's go to the newly opened café; the decor
+去新开的咖啡店吧，装修有点土，哈哈。	0-13	去新开的咖啡店吧，装修有点	Let's go to the newly opened café; the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	0-14	去新开的咖啡店吧，装修有点土	Let's go to the newly opened café; the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	0-17	去新开的咖啡店吧，装修有点土，哈哈	Let's go to the newly opened café. The decor is a bit tacky, haha.
+去新开的咖啡店吧，装修有点土，哈哈。	1-3	新开	newly opened
+去新开的咖啡店吧，装修有点土，哈哈。	1-4	新开的	newly opened
+去新开的咖啡店吧，装修有点土，哈哈。	1-7	新开的咖啡店	the newly opened café
+去新开的咖啡店吧，装修有点土，哈哈。	1-8	新开的咖啡店吧	the newly opened café, let's (go)
+去新开的咖啡店吧，装修有点土，哈哈。	1-11	新开的咖啡店吧，装修	the newly opened café, let's (go); the decor
+去新开的咖啡店吧，装修有点土，哈哈。	1-13	新开的咖啡店吧，装修有点	the newly opened café, let's (go); the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	1-14	新开的咖啡店吧，装修有点土	the newly opened café, let's (go); the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	1-17	新开的咖啡店吧，装修有点土，哈哈	the newly opened café, let's (go); the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	2-4	开的	(newly) opened
+去新开的咖啡店吧，装修有点土，哈哈。	2-7	开的咖啡店	(newly) opened café
+去新开的咖啡店吧，装修有点土，哈哈。	2-8	开的咖啡店吧	(newly) opened café, let's (go)
+去新开的咖啡店吧，装修有点土，哈哈。	2-11	开的咖啡店吧，装修	(newly) opened café, let's (go); the decor
+去新开的咖啡店吧，装修有点土，哈哈。	2-13	开的咖啡店吧，装修有点	(newly) opened café, let's (go); the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	2-14	开的咖啡店吧，装修有点土	(newly) opened café, let's (go); the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	2-17	开的咖啡店吧，装修有点土，哈哈	(newly) opened café, let's (go); the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	3-7	的咖啡店	(the new) café
+去新开的咖啡店吧，装修有点土，哈哈。	3-8	的咖啡店吧	(the new) café, let's (go)
+去新开的咖啡店吧，装修有点土，哈哈。	3-11	的咖啡店吧，装修	(the new) café, let's (go); the decor
+去新开的咖啡店吧，装修有点土，哈哈。	3-13	的咖啡店吧，装修有点	(the new) café, let's (go); the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	3-14	的咖啡店吧，装修有点土	(the new) café, let's (go); the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	3-17	的咖啡店吧，装修有点土，哈哈	(the new) café, let's (go); the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	4-8	咖啡店吧	the café, let's (go)
+去新开的咖啡店吧，装修有点土，哈哈。	4-11	咖啡店吧，装修	the café, let's (go); the decor
+去新开的咖啡店吧，装修有点土，哈哈。	4-13	咖啡店吧，装修有点	the café, let's (go); the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	4-14	咖啡店吧，装修有点土	the café, let's (go); the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	4-17	咖啡店吧，装修有点土，哈哈	the café, let's (go); the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	7-11	吧，装修	let's (go); the decor
+去新开的咖啡店吧，装修有点土，哈哈。	7-13	吧，装修有点	let's (go); the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	7-14	吧，装修有点土	let's (go); the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	7-17	吧，装修有点土，哈哈	let's (go); the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	9-13	装修有点	the decor is a bit
+去新开的咖啡店吧，装修有点土，哈哈。	9-14	装修有点土	the decor is a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	9-17	装修有点土，哈哈	the decor is a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	11-14	有点土	a bit tacky
+去新开的咖啡店吧，装修有点土，哈哈。	11-17	有点土，哈哈	a bit tacky, haha
+去新开的咖啡店吧，装修有点土，哈哈。	13-17	土，哈哈	tacky, haha
+周末来打卡的年轻人，要排一个小时的队。	0-3	周末来	come at the weekend
+周末来打卡的年轻人，要排一个小时的队。	0-5	周末来打卡	come to check in at the weekend
+周末来打卡的年轻人，要排一个小时的队。	0-6	周末来打卡的	(who) come to check in at the weekend
+周末来打卡的年轻人，要排一个小时的队。	0-9	周末来打卡的年轻人	young people who come to check in at the weekend
+周末来打卡的年轻人，要排一个小时的队。	0-11	周末来打卡的年轻人，要	young people who come to check in at the weekend have to
+周末来打卡的年轻人，要排一个小时的队。	0-12	周末来打卡的年轻人，要排	young people who come to check in at the weekend have to line up
+周末来打卡的年轻人，要排一个小时的队。	0-14	周末来打卡的年轻人，要排一个	young people who come to check in at the weekend have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	0-16	周末来打卡的年轻人，要排一个小时	young people who come to check in at the weekend have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	0-17	周末来打卡的年轻人，要排一个小时的	young people who come to check in at the weekend have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	0-18	周末来打卡的年轻人，要排一个小时的队	Young people who come to check in at the weekend have to line up for an hour.
+周末来打卡的年轻人，要排一个小时的队。	2-5	来打卡	come to check in
+周末来打卡的年轻人，要排一个小时的队。	2-6	来打卡的	(who) come to check in
+周末来打卡的年轻人，要排一个小时的队。	2-9	来打卡的年轻人	young people who come to check in
+周末来打卡的年轻人，要排一个小时的队。	2-11	来打卡的年轻人，要	young people who come to check in have to
+周末来打卡的年轻人，要排一个小时的队。	2-12	来打卡的年轻人，要排	young people who come to check in have to line up
+周末来打卡的年轻人，要排一个小时的队。	2-14	来打卡的年轻人，要排一个	young people who come to check in have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	2-16	来打卡的年轻人，要排一个小时	young people who come to check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	2-17	来打卡的年轻人，要排一个小时的	young people who come to check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	2-18	来打卡的年轻人，要排一个小时的队	young people who come to check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	3-6	打卡的	(who) check in
+周末来打卡的年轻人，要排一个小时的队。	3-9	打卡的年轻人	young people who check in
+周末来打卡的年轻人，要排一个小时的队。	3-11	打卡的年轻人，要	young people who check in have to
+周末来打卡的年轻人，要排一个小时的队。	3-12	打卡的年轻人，要排	young people who check in have to line up
+周末来打卡的年轻人，要排一个小时的队。	3-14	打卡的年轻人，要排一个	young people who check in have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	3-16	打卡的年轻人，要排一个小时	young people who check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	3-17	打卡的年轻人，要排一个小时的	young people who check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	3-18	打卡的年轻人，要排一个小时的队	young people who check in have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	5-9	的年轻人	(the) young people (who)
+周末来打卡的年轻人，要排一个小时的队。	5-11	的年轻人，要	(the) young people (who…) have to
+周末来打卡的年轻人，要排一个小时的队。	5-12	的年轻人，要排	(the) young people (who…) have to line up
+周末来打卡的年轻人，要排一个小时的队。	5-14	的年轻人，要排一个	(the) young people (who…) have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	5-16	的年轻人，要排一个小时	(the) young people (who…) have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	5-17	的年轻人，要排一个小时的	(the) young people (who…) have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	5-18	的年轻人，要排一个小时的队	(the) young people (who…) have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	6-11	年轻人，要	young people have to
+周末来打卡的年轻人，要排一个小时的队。	6-12	年轻人，要排	young people have to line up
+周末来打卡的年轻人，要排一个小时的队。	6-14	年轻人，要排一个	young people have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	6-16	年轻人，要排一个小时	young people have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	6-17	年轻人，要排一个小时的	young people have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	6-18	年轻人，要排一个小时的队	young people have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	10-12	要排	have to line up
+周末来打卡的年轻人，要排一个小时的队。	10-14	要排一个	have to line up for one
+周末来打卡的年轻人，要排一个小时的队。	10-16	要排一个小时	have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	10-17	要排一个小时的	have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	10-18	要排一个小时的队	have to line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	11-14	排一个	line up for one
+周末来打卡的年轻人，要排一个小时的队。	11-16	排一个小时	line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	11-17	排一个小时的	line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	11-18	排一个小时的队	line up for an hour
+周末来打卡的年轻人，要排一个小时的队。	12-16	一个小时	one hour
+周末来打卡的年轻人，要排一个小时的队。	12-17	一个小时的	an hour('s)
+周末来打卡的年轻人，要排一个小时的队。	12-18	一个小时的队	an hour's line
+周末来打卡的年轻人，要排一个小时的队。	14-17	小时的	hour('s)
+周末来打卡的年轻人，要排一个小时的队。	14-18	小时的队	hour's line
+周末来打卡的年轻人，要排一个小时的队。	16-18	的队	('s) line
+老板说，他想让大家回到小时候。	0-3	老板说	the owner says
+老板说，他想让大家回到小时候。	0-5	老板说，他	the owner says he
+老板说，他想让大家回到小时候。	0-6	老板说，他想	the owner says he wants
+老板说，他想让大家回到小时候。	0-7	老板说，他想让	the owner says he wants to make
+老板说，他想让大家回到小时候。	0-9	老板说，他想让大家	the owner says he wants (to make) everyone
+老板说，他想让大家回到小时候。	0-11	老板说，他想让大家回到	the owner says he wants everyone to go back to
+老板说，他想让大家回到小时候。	0-14	老板说，他想让大家回到小时候	The owner says he wants everyone to feel like a kid again.
+老板说，他想让大家回到小时候。	2-5	说，他	says he
+老板说，他想让大家回到小时候。	2-6	说，他想	says he wants
+老板说，他想让大家回到小时候。	2-7	说，他想让	says he wants to make
+老板说，他想让大家回到小时候。	2-9	说，他想让大家	says he wants (to make) everyone
+老板说，他想让大家回到小时候。	2-11	说，他想让大家回到	says he wants everyone to go back to
+老板说，他想让大家回到小时候。	2-14	说，他想让大家回到小时候	says he wants everyone to feel like a kid again
+老板说，他想让大家回到小时候。	4-6	他想	he wants
+老板说，他想让大家回到小时候。	4-7	他想让	he wants to make
+老板说，他想让大家回到小时候。	4-9	他想让大家	he wants (to make) everyone
+老板说，他想让大家回到小时候。	4-11	他想让大家回到	he wants everyone to go back to
+老板说，他想让大家回到小时候。	4-14	他想让大家回到小时候	he wants everyone to feel like a kid again
+老板说，他想让大家回到小时候。	5-7	想让	wants to make
+老板说，他想让大家回到小时候。	5-9	想让大家	wants (to make) everyone
+老板说，他想让大家回到小时候。	5-11	想让大家回到	wants everyone to go back to
+老板说，他想让大家回到小时候。	5-14	想让大家回到小时候	wants everyone to feel like a kid again
+老板说，他想让大家回到小时候。	6-9	让大家	to make everyone
+老板说，他想让大家回到小时候。	6-11	让大家回到	to take everyone back to
+老板说，他想让大家回到小时候。	6-14	让大家回到小时候	to take everyone back to being a kid
+老板说，他想让大家回到小时候。	7-11	大家回到	everyone goes back to
+老板说，他想让大家回到小时候。	7-14	大家回到小时候	everyone goes back to being a kid
+老板说，他想让大家回到小时候。	9-14	回到小时候	to go back to being a kid

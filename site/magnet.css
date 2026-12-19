@@ -1,0 +1,3 @@
+/* The Download button leans toward a nearby pointer (magnet.js), with the translate property
+   only, so nothing reflows and the button's :active scale still applies. */
+[data-magnet] .mag-in { display: inline-flex; align-items: center; }

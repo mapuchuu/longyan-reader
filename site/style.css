@@ -72,6 +72,20 @@ section { position: relative; }
 /* GitHub as its mark, at the links' cap height and a touch over, with room to tap. */
 .bar-links .bar-gh { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: 0 -6px; }
 .bar-gh svg { width: 18px; height: 18px; display: block; }
+/* Its label, as a quick tooltip under the mark on hover or keyboard focus. The link's own
+   name says it in full for screen readers, so this one is hidden from them. */
+.bar-gh { position: relative; }
+.bar-gh::after {
+  content: "View the code"; position: absolute; top: calc(100% + 6px); left: 50%;
+  transform: translate(-50%, -3px); white-space: nowrap; pointer-events: none;
+  font: 500 12px/1 var(--text, inherit); letter-spacing: 0; color: var(--ink);
+  background: #2c2c2e; border: 1px solid rgba(255, 255, 255, .08); border-radius: 7px;
+  padding: 6px 9px; box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+  opacity: 0; transition: opacity .15s ease, transform .15s ease; transition-delay: 0s;
+}
+.bar-gh:hover::after, .bar-gh:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .12s; }
+@media (hover: none) { .bar-gh::after { display: none; } }
+@media (prefers-reduced-motion: reduce) { .bar-gh::after { transform: translate(-50%, 0); transition: opacity .15s; } }
 .bar-links .bar-download { display: inline-flex; align-items: center; background: var(--ink); color: #000; padding: 5px 13px; border-radius: 999px; font-weight: 500; }
 .bar-links .bar-download:hover { color: #000; background: #fff; }
 
@@ -737,8 +751,14 @@ h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little
 
 /* Features */
 .features { padding: 220px 0 0; }
-.features .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 56px 24px; }
-.tile { margin: 0; }
+.features .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 56px 24px; container-type: inline-size; }
+/* Bento: a square and a tile twice as wide, then the same pair the other way round. Every
+   tile is as tall as the square is wide (four of the twelve columns). */
+.tile { margin: 0; grid-column: span 4; min-width: 0; }
+.tile-wide { grid-column: span 8; }
+.features .tile .glass-box { aspect-ratio: auto; height: calc((100cqw - 264px) / 3 + 72px); }
+.features .tile:not(.tile-wide) .glass-box { padding: 24px; }
+@media (min-width: 901px) { .features .notes-stack, .features .notes-stack .note { height: 150px; } }
 
 figcaption { margin: 20px 4px 0; font-size: 17px; line-height: 1.47; color: var(--graphite); max-width: 31em; }
 figcaption b { color: var(--ink); font-weight: 600; }
@@ -1568,6 +1588,8 @@ footer a { color: #a1a1a6; }
   h2 { font-size: 40px; }
   .closing h2 { font-size: min(40px, calc((100vw - 40px) / 12.3)); }
   .features .grid { grid-template-columns: 1fr; gap: 56px; }
+  .tile, .tile-wide { grid-column: auto; }
+  .features .tile .glass-box { height: auto; aspect-ratio: 11 / 8; }
   .install-grid { grid-template-columns: minmax(0, 1fr); row-gap: 44px; }
   .mac { order: -1; }
 }
@@ -1596,7 +1618,7 @@ footer a { color: #a1a1a6; }
   .features { padding-top: 130px; }
   .paper-box, .glass-box { border-radius: 20px; }
   /* Landscape on a phone too, so a tile is a window onto the app and not a poster of it. */
-  .tile .glass-box { padding: 16px; aspect-ratio: 4 / 3; }
+  .features .tile .glass-box { padding: 16px; aspect-ratio: 4 / 3; }
   .word-field { font-size: 27px; }
   .blocks { --row: 16.6667%; }
   .graph-paper { background-size: 12.5% 16.6667%, 12.5% 16.6667%, 3.125% 4.1667%, 3.125% 4.1667%; }
