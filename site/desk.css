@@ -1,0 +1,232 @@
+/* The desk: two apps on black, one card. The site's words on the left, Safari and Messages
+   on the right at true size (1 px = 1 pt), on the site's grid: the copy starts on the nav's
+   brand, Safari ends on the nav's Download pill (desk.js reads both). Every class is d-, so
+   nothing here reaches the rest of the page. Under 1000 px: the words, then Safari alone with
+   its card. */
+.d-hero {
+  --d-ease: cubic-bezier(.16, 1, .3, 1);
+  --d-fade: cubic-bezier(.44, 0, .56, 1);
+  --d-spring: cubic-bezier(.3, 1.5, .6, 1);
+  --d-tail: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'%3E%3Cpath d='M0 0H7C7 8.5 8.6 13.8 14 17.6 9.2 18.4 4.6 17.2 1.4 14.6L0 15Z'/%3E%3C/svg%3E");
+  --zh: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
+  color-scheme: dark;
+  position: relative; height: 100vh; height: 100svh; min-height: 620px; overflow: hidden; isolation: isolate; background: #000;
+}
+.d-mac { position: absolute; inset: 0; text-align: left; -webkit-font-smoothing: antialiased; }
+.d-mac :where(h1, h2) { text-wrap: wrap; }
+:where(.d-win) [lang="zh-CN"] { font-family: inherit; }
+:where(.d-mac) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: default; }
+:where(.d-mac) :where(p, h1, h2, ul, ol) { margin: 0; padding: 0; }
+.d-win, .d-chip, .d-host { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+/* MARK: Copy. One colour per element. */
+.d-copy { position: absolute; z-index: 2; left: 188px; top: 128px; width: 460px; color: #f5f5f7; }
+.d-copy h1 { margin: 0; font: 600 56px/1.02 var(--display); letter-spacing: -0.03em; color: #f5f5f7; }
+.d-copy h1 em { font-style: italic; padding-right: .04em; }
+.d-lead { margin-top: 20px; max-width: 400px; font: 400 19px/1.45 var(--text); letter-spacing: -0.012em; color: #86868b; }
+.d-nw { white-space: nowrap; }
+.d-glyph { display: inline-block; width: 1.25em; height: .884em; margin: 0 .04em 0 .02em; vertical-align: -0.1em; color: inherit; }
+.d-actions { display: flex; align-items: center; gap: 26px; margin-top: 29px; }
+.d-actions .button { height: 44px; padding: 0 22px; font-size: 17px; }
+.d-actions .button-quiet { font-size: 17px; min-height: 44px; }
+.d-fine { margin-top: 20px; font: 400 13px/1.4 var(--text); letter-spacing: 0; color: rgba(235, 235, 245, .45); }
+
+/* MARK: Windows: opaque graphite, the toolbar the same colour, a hairline rim. The rim does
+   the separating on black; the shadow stays quiet. */
+.d-win { position: absolute; overflow: hidden; border-radius: 12px; background: #1e1e1e; color: rgba(255, 255, 255, .88);
+  box-shadow: 0 0 0 .5px #000, 0 24px 60px rgba(0, 0, 0, .5); font: 13px/1.3 var(--text); }
+.d-win::after { content: ""; position: absolute; inset: 0; z-index: 9; border-radius: inherit; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .14); }
+.d-tl { position: absolute; left: 14px; top: 16px; display: flex; gap: 8px; z-index: 5; }
+.d-tl b { position: relative; width: 12px; height: 12px; border-radius: 50%; background: rgba(255, 255, 255, .16); box-shadow: inset 0 0 0 .5px rgba(0, 0, 0, .2); }
+.is-key .d-tl b:nth-child(1) { background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(150, 20, 10, .45); }
+.is-key .d-tl b:nth-child(2) { background: #febc2e; box-shadow: inset 0 0 0 .5px rgba(150, 90, 0, .45); }
+.is-key .d-tl b:nth-child(3) { background: #28c840; box-shadow: inset 0 0 0 .5px rgba(10, 100, 20, .45); }
+
+/* MARK: Safari: a 44 pt graphite toolbar, the address centred. */
+.d-safari { left: 660px; top: 96px; width: 592px; height: 520px; z-index: 11; }
+.d-sf-bar { position: absolute; left: 0; right: 0; top: 0; height: 44px; z-index: 3; background: #1e1e1e; box-shadow: inset 0 -.5px 0 rgba(0, 0, 0, .6); }
+.d-nav-btns { position: absolute; left: 82px; top: 8px; height: 28px; display: flex; align-items: center; gap: 2px; }
+.d-nav-btns svg { width: 16px; height: 16px; padding: 0 6px; box-sizing: content-box; fill: none; stroke: rgba(255, 255, 255, .7); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.d-nav-btns svg.off { stroke: rgba(255, 255, 255, .22); }
+.d-win:not(.is-key) .d-nav-btns svg { stroke: rgba(255, 255, 255, .36); }
+.d-win:not(.is-key) .d-nav-btns svg.off { stroke: rgba(255, 255, 255, .14); }
+.d-cap-addr { position: absolute; left: 50%; top: 8px; width: min(300px, 50%); height: 28px; transform: translateX(-50%); border-radius: 14px;
+  display: flex; align-items: center; justify-content: center; gap: 7px; font: 400 13px/1 var(--text); color: rgba(255, 255, 255, .84);
+  background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .06); }
+.d-win:not(.is-key) .d-cap-addr { color: rgba(255, 255, 255, .48); }
+.d-fav { width: 14px; height: 14px; border-radius: 3px; background: #b8121b; color: #fff; display: grid; place-items: center; font: 600 9px/1 var(--zh); }
+
+/* The page: a Chinese news site, light, its brand only in the wordmark. */
+.d-page { position: absolute; top: 44px; left: 0; right: 0; bottom: 0; z-index: 0; background: #fff; color: #1d1d1f; font-family: var(--zh);
+  overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }
+.d-page::-webkit-scrollbar { display: none; }
+.d-mast { display: flex; align-items: center; gap: 22px; height: 42px; padding: 0 24px; border-bottom: 1px solid #ececec; color: #3a3a3c; }
+.d-logo { font: 900 22px/1 "Songti SC", "STSong", serif; letter-spacing: .06em; color: #b8121b; margin-right: 4px; }
+.d-mast nav { display: flex; gap: 18px; font-size: 14px; }
+.d-mast nav u { text-decoration: none; box-shadow: inset 0 -2px 0 #1d1d1f; padding-bottom: 6px; margin-bottom: -8px; font-weight: 600; color: #1d1d1f; }
+.d-find { margin-left: auto; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 12px 0 9px; border-radius: 13px; background: #f2f2f4; font-size: 12.5px; color: #6e6e73; }
+.d-find svg { width: 12px; height: 12px; fill: none; stroke: #8e8e93; stroke-width: 1.6; }
+.d-cols { display: flex; gap: 26px; padding: 0 24px 40px; }
+.d-article { width: 352px; flex: none; padding-top: 14px; }
+.d-headline { margin: 0 0 30px; font: 600 26px/1.3 var(--zh); color: #111; letter-spacing: 0; }
+/* The quote breaks at its comma when it has to (keep-all), not before a lone 队。 */
+.d-sum { margin: 0 0 14px; padding: 7px 12px; text-wrap: pretty; word-break: keep-all; border-left: 3px solid #d2d2d7; background: #f5f5f7; font: 400 15px/1.7 var(--zh); color: #48484c; }
+.d-by { margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid #ececec; font: 12.5px/1 var(--text); color: #86868b; }
+.d-by .d-name { color: #3a3a3c; font-family: var(--zh); margin-right: 10px; }
+.d-t { margin: 0 0 12px; font: 400 17px/1.8 var(--zh); color: #26262a; }
+.d-rail { flex: 1; min-width: 0; padding-top: 20px; }
+.d-rh { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.2; color: #1d1d1f; }
+.d-rail ol { list-style: none; }
+.d-rail li { display: flex; gap: 8px; padding: 9px 0; border-bottom: 1px solid #f0f0f0; font-size: 13.5px; line-height: 1.45; color: #333; }
+.d-rail li > i { font: 600 13px/1.45 var(--text); font-style: normal; color: #8e8e93; width: 9px; flex: none; }
+
+/* MARK: Messages: one conversation, no sidebar. */
+.d-msgs { left: 188px; top: 472px; width: 520px; height: 320px; z-index: 10; display: flex; flex-direction: column; }
+.d-msg-bar { position: relative; flex: none; height: 44px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -.5px 0 rgba(255, 255, 255, .07); }
+.d-room-title { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .86); }
+.d-msgs:not(.is-key) .d-room-title { color: rgba(255, 255, 255, .5); }
+.d-feed { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0 var(--feed-r, 18px) 12px 18px; overflow: hidden; }
+.d-feed > * { flex: none; }
+.d-feed > .d-gone { display: none; }
+
+.d-inc, .d-out { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-start; }
+.d-out { align-items: flex-end; margin-top: 12px; }
+.d-nk { font-size: 11px; color: rgba(255, 255, 255, .45); margin: 0 0 3px 12px; }
+.d-bub { position: relative; max-width: 330px; padding: 6px 13px 7px; border-radius: 18px; font: 400 16px/1.4 var(--zh); }
+.d-inc .d-bub { background: #3a3a3c; color: rgba(255, 255, 255, .94); }
+.d-out .d-bub { background: #0a84ff; color: #fff; font-family: var(--text); letter-spacing: -0.005em; }
+.d-msgs:not(.is-key) .d-out .d-bub { background: #3d6ea8; }
+.d-out .d-bub.tail { border-bottom-right-radius: 6px; }
+.d-inc .d-bub.tail { border-bottom-left-radius: 6px; }
+.d-bub.tail::after { content: ""; position: absolute; bottom: 0; width: 14px; height: 18px; background: inherit;
+  -webkit-mask: var(--d-tail) no-repeat 0 0 / 100% 100%; mask: var(--d-tail) no-repeat 0 0 / 100% 100%; }
+.d-out .d-bub.tail::after { right: -6px; }
+.d-inc .d-bub.tail::after { left: -5px; transform: scaleX(-1); }
+.d-compose-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px 12px; }
+.d-plus { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); }
+.d-plus svg { width: 14px; height: 14px; stroke: rgba(255, 255, 255, .55); stroke-width: 1.6; stroke-linecap: round; }
+.d-field { flex: 1; height: 30px; border-radius: 15px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px 0 13px; font-size: 13px; color: rgba(255, 255, 255, .32); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .16); }
+.d-mic { width: 15px; height: 15px; fill: none; stroke: rgba(255, 255, 255, .45); stroke-width: 1.4; stroke-linecap: round; }
+
+/* MARK: Selection: one flat box per row, under the glyphs, as each app draws it. */
+.d-s { cursor: text; }
+.d-hlhost { position: relative; z-index: 0; }
+.d-hl { position: absolute; z-index: -1; pointer-events: none; border-radius: 2px; background: var(--sel); }
+.d-safari { --sel: rgba(0, 110, 255, .28); }
+.d-safari:not(.is-key) { --sel: rgba(0, 0, 0, .11); }
+.d-msgs { --sel: rgba(10, 132, 255, .5); }
+.d-msgs:not(.is-key) { --sel: rgba(255, 255, 255, .17); }
+
+/* MARK: Longyan: the eye, its tooltip, the card, the tip on the picked row. */
+.d-chip { position: absolute; left: 0; top: 0; z-index: 40; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(44, 44, 48, .94); -webkit-backdrop-filter: blur(18px) saturate(1.8); backdrop-filter: blur(18px) saturate(1.8);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .22), inset 0 .5px 0 rgba(255, 255, 255, .16), 0 2px 8px rgba(0, 0, 0, .35);
+  color: rgba(255, 255, 255, .84); transition: opacity .12s ease-out, transform .3s var(--d-spring), color .15s; }
+.d-mac .d-chip { cursor: default; }
+.d-chip svg { width: 13px; height: 9.19px; }
+.d-chip:hover, .d-chip.pressed { color: #fff; }
+.d-chip.pressed { background: rgba(24, 24, 27, .96); box-shadow: 0 0 0 .5px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .3), inset 0 1px 2px rgba(0, 0, 0, .35); }
+.d-chip:active, .d-chip.down { transform: scale(.92); transition: transform .12s ease-out; }
+.d-chip:focus-visible { outline: 2px solid rgba(10, 132, 255, .9); outline-offset: 1px; }
+/* Waiting for its card's data: the eye breathes, slowly. */
+.d-chip.waiting svg { animation: d-wait 1s cubic-bezier(.44, 0, .56, 1) infinite alternate; }
+@keyframes d-wait { from { opacity: 1; } to { opacity: .45; } }
+.d-chip.off { opacity: 0; transform: scale(.5); pointer-events: none; visibility: hidden; transition: opacity .1s ease-out, transform .2s ease-out, visibility 0s .2s; }
+.d-tip { position: absolute; left: 0; top: 0; z-index: 45; padding: 3px 7px 4px; border-radius: 6px; white-space: nowrap;
+  font: 400 11px/1.25 var(--text); color: rgba(255, 255, 255, .88); background: rgba(44, 44, 48, .94);
+  box-shadow: 0 0 0 .5px rgba(0, 0, 0, .6), inset 0 0 0 .5px rgba(255, 255, 255, .14), 0 3px 10px rgba(0, 0, 0, .28);
+  opacity: 0; transition: opacity .1s; pointer-events: none; }
+.d-tip.on { opacity: 1; }
+/* A word that can't open: its line fades out slowly. */
+.d-tip.d-say { transition: opacity .5s ease-out; }
+.d-tip.d-say.on { transition-duration: .15s; }
+.d-host { position: absolute; left: 0; top: 0; z-index: 42; transform-origin: 0 0; }
+
+/* "Picked from context": the app's tip, hung from the picked row's check mark, inside the card. */
+.pick-note.d-pick { position: absolute; z-index: 44; }
+.pick-note.d-pick .pick-title { font-size: 12.5px; line-height: 17px; padding: 5px 11px 6px; box-sizing: border-box; text-align: center; }
+.pick-note.d-pick .pick-glass { background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .04) 50%, rgba(255, 255, 255, .02)), rgba(62, 62, 68, .9); }
+
+/* The opening's pointer: an I-beam while it selects, an arrow elsewhere. */
+.d-cursor { position: absolute; left: 0; top: 0; z-index: 60; width: 24px; height: 24px; pointer-events: none; opacity: 0; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .4)); }
+.d-cursor .d-arrow { display: none; }
+.d-cursor.arrow .d-arrow { display: inline; }
+.d-cursor.arrow .d-ibeam { display: none; }
+.d-cursor.on { opacity: 1; }
+.d-cursor.gone { opacity: 0; transition: opacity .3s ease-out; }
+
+.d-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.d-drag { touch-action: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .d-chip, .d-chip.off, .d-tip { transition: none; }
+  .d-chip.off, .d-chip:active { transform: none; }
+  .d-chip.waiting svg { animation: none; opacity: .6; }
+}
+
+/* MARK: Under 1000 px: the words, then Safari alone, close up, with its card. */
+.d-hero.d-phone-hero { height: auto; min-height: 0; overflow: visible; z-index: 1; }
+.d-phone { position: relative; inset: auto; padding-bottom: 40px; }
+.d-phone .d-msgs, .d-phone .d-mast, .d-phone .d-rail, .d-phone .d-br, .d-phone .d-fine { display: none; }
+.d-phone .d-copy { position: relative; left: auto; top: auto; width: auto; max-width: 640px; padding: 64px 16px 0 var(--gl, 16px); }
+.d-phone .d-copy h1 { font-size: 40px; line-height: 1.05; letter-spacing: -0.032em; }
+.d-phone .d-lead { margin-top: 12px; font-size: 17px; line-height: 1.42; max-width: 30em; text-wrap: balance; }
+.d-phone .d-actions { margin-top: 18px; gap: 22px; }
+.d-phone .d-actions .button { font-size: 16px; padding: 0 20px; }
+.d-phone .d-actions .button-quiet { font-size: 16px; }
+.d-phone .d-safari { position: relative; left: auto; top: auto; margin: 22px var(--gr, 16px) 0 var(--gl, 16px); width: auto; height: 470px; }
+.d-phone .d-nav-btns { display: none; }
+.d-phone .d-cap-addr { left: auto; right: 12px; transform: none; width: calc(100% - 92px); }
+.d-phone .d-page { overflow: hidden; overscroll-behavior: auto; }
+.d-phone .d-cols { padding: 0 18px 40px; }
+.d-phone .d-article { width: auto; flex: 1; padding-top: 14px; }
+.d-phone .d-headline { font-size: 22px; margin-bottom: 28px; }
+.d-phone .d-t { font-size: 16px; }
+
+/* The card on the screen: the app's dense dark glass and its real shadow. */
+.d-host .lc-inline .lc-scroll { overflow: visible; overscroll-behavior: auto; }
+/* Short of room: the card's head stays; under it the meanings (then the note) scroll, cut
+   after a whole row (desk.js sets the height). d-grown: a card that Show All took past the
+   screen's edge scrolls the same way, its note left where it was. The box reaches 8 pt past the text each side,
+   as the rows' highlights do. */
+.d-host:is(.d-capped, .d-grown) .d-body { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; overflow-anchor: none;
+  margin: 0 calc(-8 * var(--u)); padding: 0 calc(8 * var(--u)); }
+.d-host:is(.d-capped, .d-grown) .d-body::-webkit-scrollbar { display: none; }
+.d-host:not(.d-capped):not(.d-grown) .d-body { max-height: none !important; }
+/* Folded until Show All: meanings above the pick that don't fit. */
+.d-host.d-capped:not(.d-all) .d-fold { display: none; }
+.d-host .lc-card .lc-glass, .lc-card.d-card .lc-glass {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 40%), rgba(38, 38, 42, .9);
+  -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45), 0 3px 10px rgba(0, 0, 0, .25), 0 0 0 .5px rgba(0, 0, 0, .6), inset 0 0 0 .5px rgba(255, 255, 255, .1);
+}
+.d-host .lc-card .lc-note-text { text-wrap: pretty; }
+/* A Chinese word in a note or a meaning stays on one line ("打卡", not "打 / 卡"); English
+   still wraps at its spaces. */
+.d-host .lc-card :is(.lc-note-text, .lc-headline, .lc-def), .lc-card.d-card :is(.lc-note-text, .lc-headline, .lc-def, .lc-wgloss) { word-break: keep-all; }
+/* Capped, the note follows the meanings, so the picked row comes first. */
+.d-host.d-capped .lc-v.m > .lc-note-slot { order: 1; }
+
+.d-safari.slim .d-rail { display: none; }
+/* Narrow, the address field starts after the arrows rather than centring over them. */
+.d-mac:not(.d-phone) .d-safari.slim .d-cap-addr { left: 150px; right: 12px; width: auto; transform: none; }
+.d-safari.slim .d-article { width: auto; flex: 1; }
+/* A short phone (iPhone Safari is about 664 pt tall): the words and Safari close up by 28 pt,
+   so the opening card's pick and its tip are on the first screen. desk.js sets d-short from the
+   height at load (and on a new width), not a media query, so it doesn't flip as the toolbar
+   hides and shows on scroll. */
+.d-phone.d-short .d-copy { padding-top: 60px; }
+.d-phone.d-short .d-copy h1 { font-size: 36px; }
+.d-phone.d-short .d-lead { margin-top: 10px; }
+.d-phone.d-short .d-actions { margin-top: 14px; }
+.d-phone.d-short .d-safari { margin-top: 14px; }
+.d-phone.d-short .d-article { padding-top: 12px; }
+/* A phrase card's translation wraps evenly: no lone word on its last line. */
+.lc-card.d-card .lc-translation { text-wrap: balance; }
+/* Capped, a phrase card ends a little past a whole row; only that gap fades, not the row. */
+.lc-card.d-card.d-pcap:not(.d-pscr) > .lc-scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 4px), transparent) !important; mask-image: linear-gradient(to bottom, #000 calc(100% - 4px), transparent) !important; }
+/* A short screen: Messages without its compose row, so its last message shows under the copy. */
+.d-msgs.d-nocompose .d-compose-row { display: none; }
+/* The close button only on a pinned card (shown on hover): unpinned, it isn't there for the keyboard either. */
+.d-host .lc-close[hidden], .lc-card.d-card .lc-close[hidden] { display: none; }

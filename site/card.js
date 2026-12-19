@@ -467,16 +467,11 @@
     }
     fitZoom(card);
     place(card, true);
-    // Spring in: scale from 0.96 at the edge nearest the selection, 4 pt toward it, as the
-    // window fades in over 0.14 s.
+    // Grows out of its selection as a Tahoe popover does: from 0.94 at the point on the edge
+    // nearest the selection, with a little overshoot, as it fades in over 0.12 s.
     // A card still fading out of the way is let go first, as the app's next card waits to be
     // measured: one card on screen at a time.
-    if (!reduce) {
-      const delay = Math.max(0, leavingUntil - performance.now());
-      card.el.animate([{ transform: `translateY(${card.below ? -4 : 4}px) scale(.96)` }, { transform: "none" }],
-        { duration: APPEAR.duration * 1000, delay, easing: APPEAR.easing, fill: "backwards" });
-      card.el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, delay, easing: "ease-in-out", fill: "backwards" });
-    }
+    if (!reduce) popIn(card.el, anchorPoint(card), Math.max(0, leavingUntil - performance.now()));
     open = card;
     return card;
   }
@@ -485,7 +480,10 @@
     const vw = window.innerWidth, vh = window.innerHeight, a = card.anchor;
     const natural = card.content.offsetHeight;
     if (first || card.movedTo == null) {
-      const below = vh - a.bottom - 16 - (a.reserveBelow || 0), above = a.top - 16;
+      // `maxBottom`: an edge the card keeps above (the desk's dock); short of room there, it
+      // opens above the selection.
+      const floor = a.maxBottom != null ? Math.min(vh, a.maxBottom + 8) : vh;
+      const below = floor - a.bottom - 16 - (a.reserveBelow || 0), above = a.top - 16;
       // The opening's sentence asks for below where there's a fair room for it: its card then
       // scrolls inside rather than covering the line over it.
       if (first) card.below = below >= Math.max(natural, 320) || below >= above || (a.preferBelow && below >= 260);
@@ -495,7 +493,9 @@
     const hgt = Math.min(natural, card.maxH);
     card.height.set(hgt, !first);
     let x = card.movedTo ? card.movedTo.x : a.left;
-    x = Math.min(Math.max(x, 8), vw - card.width - 8);
+    // `maxRight`: an edge the card keeps left of, where it can (the desk's headline column).
+    const right = !card.movedTo && a.maxRight != null && a.maxRight - card.width - 8 >= 8 ? a.maxRight : vw;
+    x = Math.min(Math.max(x, 8), right - card.width - 8);
     card.el.style.left = x + "px";
     if (card.movedTo) { card.el.style.top = card.movedTo.y + "px"; card.el.style.bottom = ""; }
     else if (card.below) { card.el.style.top = a.bottom + 8 + "px"; card.el.style.bottom = ""; }
@@ -543,16 +543,69 @@
     const card = open;
     if (!card || (pinned && !force)) return;
     open = null;
+    // The moment it starts to go, for whatever is placed against it (the "Picked from
+    // context" tip) to go with it: `closing` on the card, and lc-closing on its element.
+    card.closing = true;
+    card.el.classList.add("lc-closing");
     if (window.speechSynthesis) speechSynthesis.cancel();
     if (card.ro) card.ro.disconnect();
     card.el.style.pointerEvents = "none";
-    if (instant || reduce) { card.el.remove(); }
+    // `onClose` runs once the card is gone, so whatever it changes (the desk's glass colour)
+    // never changes under a card still fading out.
+    const gone = () => { card.el.remove(); if (card.onClose) card.onClose(); };
+    if (instant || reduce) gone();
     else if (quick) {
       leavingUntil = performance.now() + 120;
-      card.el.animate([{ opacity: getComputedStyle(card.el).opacity }, { opacity: 0 }], { duration: 120, easing: "ease-out", fill: "forwards" }).onfinish = () => card.el.remove();
+      popOut(card.el, null, 120, 1, "ease-out", gone);
     }
-    else card.el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.985)" }], { duration: 300, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }).onfinish = () => card.el.remove();
-    if (card.onClose) card.onClose();
+    else popOut(card.el, card.wasMoved ? null : anchorPoint(card), 160, 0.97, "cubic-bezier(.4, 0, 1, 1)", gone);
+  }
+
+  // The card's own box never fades or scales. In Chrome an ancestor below full opacity cuts
+  // a backdrop-filter off from what's behind it, so the glass would lose its blur and leave
+  // bare words over the page; and the box's rect stays still for what's placed against it
+  // (the "Picked from context" tip). Its layers move instead, about one shared point.
+  const LAYERS = ":scope > .lc-glass, :scope > .lc-scroll, :scope > .lc-actions";
+  function aboutPoint(el, pt) {
+    const x = pt ? pt.x : el.offsetWidth / 2, y = pt ? pt.y : el.offsetHeight / 2;
+    const layers = [...el.querySelectorAll(LAYERS)];
+    for (const c of layers) c.style.transformOrigin = `${x - c.offsetLeft}px ${y - c.offsetTop}px`;
+    return layers;
+  }
+  // The point on the card's edge nearest its selection, in the card's own coordinates.
+  function anchorPoint(card) {
+    const r = card.el.getBoundingClientRect(), a = card.anchor;
+    if (!a) return null;
+    const ax = a.right != null ? (a.left + a.right) / 2 : a.left;
+    return { x: Math.min(Math.max(ax - r.left, 16), r.width - 16), y: card.below ? 0 : r.height };
+  }
+  function popIn(el, pt, delay = 0) {
+    for (const c of aboutPoint(el, pt)) {
+      c.animate([{ transform: "scale(.94)" }, { transform: "none" }], { duration: 320, delay, easing: "cubic-bezier(.32, 1.25, .5, 1)", fill: "backwards" });
+      // The glass first, the words just after it, so they're never over unblurred page.
+      const glass = c.classList.contains("lc-glass");
+      c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: glass ? 100 : 120, delay: delay + (glass ? 0 : 40), easing: "ease-out", fill: "backwards" });
+    }
+  }
+  // From wherever the layers stand (a card can close while still coming in), to `scale` and
+  // clear. Glass, words and the grip all fade together, on one duration and one curve, so the
+  // card goes as one thing: never a bare pane of glass, never words without it.
+  const FADE_OUT = "cubic-bezier(.3, 0, .5, 1)";
+  function popOut(el, pt, ms, scale, easing, done) {
+    const layers = aboutPoint(el, pt);
+    const rest = [...el.children].filter((c) => !layers.includes(c));
+    const fading = [...layers, ...rest];
+    // Wherever each stands now, then all from the same point: one opacity for them all.
+    const starts = fading.map((c) => { const cs = getComputedStyle(c); return { opacity: +cs.opacity, transform: cs.transform }; });
+    const o = Math.max(0, ...layers.map((c, i) => starts[i].opacity));
+    let last = null;
+    fading.forEach((c, i) => {
+      c.getAnimations().forEach((a) => a.cancel());
+      if (i < layers.length) c.animate([{ transform: starts[i].transform }, { transform: scale === 1 ? starts[i].transform : `scale(${scale})` }], { duration: ms, easing, fill: "forwards" });
+      const a = c.animate([{ opacity: i < layers.length ? o : starts[i].opacity }, { opacity: 0 }], { duration: ms, easing: FADE_OUT, fill: "forwards" });
+      if (!last) last = a;
+    });
+    if (last) last.onfinish = done; else setTimeout(done, ms);
   }
 
   // Hover, moving, resizing, scrolling, and following the content's size.
@@ -796,7 +849,7 @@
       render = function () {
         const ci = chosenIndex(), picked = st.stage >= 2 && st.pickShown ? ci : null;
         const sense = ci != null && ci >= 0 ? senses[ci] : null;
-        const header = !st.userPicked && info.grammar ? info.header : (senses[ci != null && ci >= 0 ? ci : 0] || { syl: info.header }).syl;
+        const header = (!st.userPicked && info.grammar) || (ci != null && ci < 0 && info.header) ? info.header : (senses[ci != null && ci >= 0 ? ci : 0] || { syl: info.header }).syl;
         // The word keeps its characters; a new reading's tone colours fade across them.
         paintChars(q(".lc-hw"), info.word, header);
         crossfade(q(".lc-py"), pinyin(header), !first);
@@ -1073,7 +1126,7 @@
         if (peekEl !== el) return;
         peekEl = null;
         if (reduce) el.remove();
-        else el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: "cubic-bezier(.4, 0, .2, 1)", fill: "forwards" }).onfinish = () => el.remove();
+        else popOut(el, el._from, 160, 0.97, "cubic-bezier(.4, 0, 1, 1)", () => el.remove());
       }, 120);
       return;
     }
@@ -1095,19 +1148,15 @@
     const above = rect.top - 10 - ht >= 60;
     peekEl.style.left = Math.min(Math.max(rect.left - 16, 8), window.innerWidth - w - 8) + "px";
     peekEl.style.top = (above ? rect.top - 10 - ht : rect.bottom + 10) + "px";
-    peekEl.style.transformOrigin = above ? "16px 100%" : "16px 0";
-    const below = !above;
-    if (fresh && !reduce) {
-      peekEl.animate([{ transform: `translateY(${below ? -4 : 4}px) scale(.96)` }, { transform: "none" }], { duration: APPEAR.duration * 1000, easing: APPEAR.easing });
-      peekEl.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: "ease-in-out" });
-    }
+    peekEl._from = { x: 16, y: above ? ht : 0 };
+    if (fresh && !reduce) popIn(peekEl, peekEl._from);
   }
 
   // Close on a click elsewhere, Esc, or scrolling the page (unless the card was moved aside).
   document.addEventListener("pointerdown", (e) => {
     if (!open || e.target.closest(".lc-card") || (open.keepFor && e.target.closest(open.keepFor))) return;
     // A press in the demo's sentence starts the next selection, and so the next card.
-    close(false, false, !!e.target.closest(".lines"));
+    close(false, false, !!e.target.closest(".lines, .home .s"));
   }, true);
   // Opened from the keyboard, the card takes the focus so Tab reaches its rows and buttons;
   // Esc gives it back to where it came from.
@@ -1123,6 +1172,25 @@
       card.el.focus({ preventScroll: true });
     });
   }
+  // While the focus is in a card, Tab goes round its own controls; Shift-Tab off the first
+  // one leaves the card, back to where it was opened from, as Esc does. (The card sits at the
+  // end of the page, so otherwise Tab would run on into the footer.)
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Tab" || !open || open.inline || !open.el.contains(document.activeElement)) return;
+    const items = [...open.el.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')]
+      .filter((x) => !x.disabled && x.getClientRects().length && getComputedStyle(x).visibility !== "hidden");
+    const at = items.indexOf(document.activeElement);
+    if (e.shiftKey && at <= 0) {
+      e.preventDefault();
+      const back = open.returnFocus;
+      close(false, true);
+      if (back && back.isConnected) back.focus({ preventScroll: true });
+      return;
+    }
+    if (!items.length) { e.preventDefault(); return; }
+    if (!e.shiftKey && at === items.length - 1) { e.preventDefault(); items[0].focus({ preventScroll: true }); }
+    else if (at < 0) { e.preventDefault(); items[0].focus({ preventScroll: true }); }
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !open) return;
     const back = open.el.contains(document.activeElement) ? open.returnFocus : null;
@@ -1132,7 +1200,13 @@
   // A scroll closes the card, unless its selection hasn't moved (the demo's sentence holds
   // still for a while as the page scrolls on).
   window.addEventListener("scroll", () => { if (open && !open.wasMoved && !(open.anchorStill && open.anchorStill())) close(); }, { passive: true });
-  window.addEventListener("resize", () => { if (open) close(true, true); });
+  // A resize puts the card away at once; opened from the keyboard, the focus goes back.
+  window.addEventListener("resize", () => {
+    if (!open) return;
+    const back = open.el.contains(document.activeElement) ? open.returnFocus : null;
+    close(true, true);
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  });
 
   window.LongyanCard = {
     openWord, openPhrase, close, peek,
