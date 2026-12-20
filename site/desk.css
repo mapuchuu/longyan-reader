@@ -17,7 +17,7 @@
 :where(.d-win) [lang="zh-CN"] { font-family: inherit; }
 :where(.d-mac) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: default; }
 :where(.d-mac) :where(p, h1, h2, ul, ol) { margin: 0; padding: 0; }
-.d-win, .d-chip, .d-host { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.d-win, .d-chip { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 
 /* MARK: Copy. One colour per element. */
 .d-copy { position: absolute; z-index: 2; left: 188px; top: 128px; width: 460px; color: #f5f5f7; }
@@ -141,12 +141,6 @@
 /* A word that can't open: its line fades out slowly. */
 .d-tip.d-say { transition: opacity .5s ease-out; }
 .d-tip.d-say.on { transition-duration: .15s; }
-.d-host { position: absolute; left: 0; top: 0; z-index: 42; transform-origin: 0 0; }
-
-/* "Picked from context": the app's tip, hung from the picked row's check mark, inside the card. */
-.pick-note.d-pick { position: absolute; z-index: 44; }
-.pick-note.d-pick .pick-title { font-size: 12.5px; line-height: 17px; padding: 5px 11px 6px; box-sizing: border-box; text-align: center; }
-.pick-note.d-pick .pick-glass { background: linear-gradient(180deg, rgba(255, 255, 255, .1), rgba(255, 255, 255, .04) 50%, rgba(255, 255, 255, .02)), rgba(62, 62, 68, .9); }
 
 /* The opening's pointer: an I-beam while it selects, an arrow elsewhere. */
 .d-cursor { position: absolute; left: 0; top: 0; z-index: 60; width: 24px; height: 24px; pointer-events: none; opacity: 0; overflow: visible; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, .4)); }
@@ -184,29 +178,18 @@
 .d-phone .d-headline { font-size: 22px; margin-bottom: 28px; }
 .d-phone .d-t { font-size: 16px; }
 
-/* The card on the screen: the app's dense dark glass and its real shadow. */
-.d-host .lc-inline .lc-scroll { overflow: visible; overscroll-behavior: auto; }
-/* Short of room: the card's head stays; under it the meanings (then the note) scroll, cut
-   after a whole row (desk.js sets the height). d-grown: a card that Show All took past the
-   screen's edge scrolls the same way, its note left where it was. The box reaches 8 pt past the text each side,
-   as the rows' highlights do. */
-.d-host:is(.d-capped, .d-grown) .d-body { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; overflow-anchor: none;
-  margin: 0 calc(-8 * var(--u)); padding: 0 calc(8 * var(--u)); }
-.d-host:is(.d-capped, .d-grown) .d-body::-webkit-scrollbar { display: none; }
-.d-host:not(.d-capped):not(.d-grown) .d-body { max-height: none !important; }
-/* Folded until Show All: meanings above the pick that don't fit. */
-.d-host.d-capped:not(.d-all) .d-fold { display: none; }
-.d-host .lc-card .lc-glass, .lc-card.d-card .lc-glass {
+/* The hero's cards are card.js's own, in the app's dense dark glass with its real shadow: the
+   demo's lighter glass turns grey over Safari's white page. */
+.lc-card.d-card .lc-glass {
   background: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 40%), rgba(38, 38, 42, .9);
   -webkit-backdrop-filter: blur(40px) saturate(160%); backdrop-filter: blur(40px) saturate(160%);
   box-shadow: 0 18px 50px rgba(0, 0, 0, .45), 0 3px 10px rgba(0, 0, 0, .25), 0 0 0 .5px rgba(0, 0, 0, .6), inset 0 0 0 .5px rgba(255, 255, 255, .1);
 }
-.d-host .lc-card .lc-note-text { text-wrap: pretty; }
 /* A Chinese word in a note or a meaning stays on one line ("打卡", not "打 / 卡"); English
-   still wraps at its spaces. */
-.d-host .lc-card :is(.lc-note-text, .lc-headline, .lc-def), .lc-card.d-card :is(.lc-note-text, .lc-headline, .lc-def, .lc-wgloss) { word-break: keep-all; }
-/* Capped, the note follows the meanings, so the picked row comes first. */
-.d-host.d-capped .lc-v.m > .lc-note-slot { order: 1; }
+   still wraps at its spaces. A phrase's translation wraps evenly. */
+.lc-card.d-card :is(.lc-note-text, .lc-headline, .lc-def, .lc-wgloss) { word-break: keep-all; }
+.lc-card.d-card .lc-note-text { text-wrap: pretty; }
+.lc-card.d-card .lc-translation { text-wrap: balance; }
 
 .d-safari.slim .d-rail { display: none; }
 /* Narrow, the address field starts after the arrows rather than centring over them. */
@@ -222,11 +205,5 @@
 .d-phone.d-short .d-actions { margin-top: 14px; }
 .d-phone.d-short .d-safari { margin-top: 14px; }
 .d-phone.d-short .d-article { padding-top: 12px; }
-/* A phrase card's translation wraps evenly: no lone word on its last line. */
-.lc-card.d-card .lc-translation { text-wrap: balance; }
-/* Capped, a phrase card ends a little past a whole row; only that gap fades, not the row. */
-.lc-card.d-card.d-pcap:not(.d-pscr) > .lc-scroll { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 4px), transparent) !important; mask-image: linear-gradient(to bottom, #000 calc(100% - 4px), transparent) !important; }
 /* A short screen: Messages without its compose row, so its last message shows under the copy. */
 .d-msgs.d-nocompose .d-compose-row { display: none; }
-/* The close button only on a pinned card (shown on hover): unpinned, it isn't there for the keyboard either. */
-.d-host .lc-close[hidden], .lc-card.d-card .lc-close[hidden] { display: none; }

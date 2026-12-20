@@ -18,8 +18,8 @@
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="images/tab-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/touch-icon.png">
-<link rel="stylesheet" href="style.css?v=1219l">
-<link rel="stylesheet" href="desk.css?v=1219l">
+<link rel="stylesheet" href="style.css?v=1219m">
+<link rel="stylesheet" href="desk.css?v=1219n">
 <script>
   document.documentElement.classList.add("js");
   // Scroll motion, unless the visitor asked for less (or ?still, for screenshots).
@@ -29,9 +29,9 @@
      not the raw markup. desk.js takes this away once it runs (no element has the id): left in
      while the card is built, Chrome warns at every innerHTML that the element wasn't found. -->
 <link rel="expect" href="#d-built" blocking="render">
-<link rel="preload" as="script" href="card.js?v=1219l">
-<link rel="preload" as="script" href="desk-open.js?v=1219l">
-<link rel="preload" as="script" href="desk.js?v=1219l">
+<link rel="preload" as="script" href="card.js?v=1219n">
+<link rel="preload" as="script" href="desk-open.js?v=1219n">
+<link rel="preload" as="script" href="desk.js?v=1219n">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
 
     <div class="d-copy">
       <h1>Read Chinese<br>in <em>any</em> app.</h1>
-      <p class="d-lead">Select a word in any app, <span class="d-nw">click <svg class="d-glyph" viewBox="0 0 1200 848.53" role="img" aria-label="the eye"><use href="#eye-mark"/></svg>,</span><br class="d-br"> and get the meaning that fits the sentence.</p>
+      <p class="d-lead">Try it! Select a word, <span class="d-nw">click <svg class="d-glyph" viewBox="0 0 1200 848.53" role="img" aria-label="the eye"><use href="#eye-mark"/></svg>,</span><br class="d-br"> and get the meaning that fits the sentence.</p>
       <div class="d-actions">
         <a class="button d-dl" href="https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip" data-download data-get="mac" data-magnet><span class="mag-in"><span class="for-mac">Download for Mac</span><span class="for-phone">Send to your computer</span></span></a>
         <a class="button-quiet d-win-link for-mac" href="#install" data-download data-get="win" data-store target="_blank" rel="noopener">Windows <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>
@@ -109,16 +109,15 @@
     <!-- Longyan: the eye by the selection, its tooltip, the card, and the opening's pointer. -->
     <button class="d-chip off" type="button" tabindex="-1" aria-hidden="true" aria-label="Look up selection (Control-Option-L)"><svg viewBox="0 0 1200 848.53" aria-hidden="true"><use href="#eye-mark"/></svg></button>
     <div class="d-tip" role="tooltip">Look Up Selection&ensp;⌃⌥L</div>
-    <div class="d-host"></div>
     <svg class="d-cursor" viewBox="0 0 24 24" aria-hidden="true"><g class="d-ibeam"><path d="M8.5 3.5c1.6 0 2.8.4 3.5 1.3.7-.9 1.9-1.3 3.5-1.3M8.5 20.5c1.6 0 2.8-.4 3.5-1.3.7.9 1.9 1.3 3.5 1.3M12 4.8v14.4M10.2 12h3.6" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M8.5 3.5c1.6 0 2.8.4 3.5 1.3.7-.9 1.9-1.3 3.5-1.3M8.5 20.5c1.6 0 2.8-.4 3.5-1.3.7.9 1.9 1.3 3.5 1.3M12 4.8v14.4M10.2 12h3.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></g><path class="d-arrow" d="M5 2.5v16.2l4-3.9 2.7 6.2 2.6-1.1-2.6-6.1h5.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>
     <p class="d-sr" aria-live="polite"></p>
 
   </div>
 </section>
 <!-- Built where it stands, before the first paint: the card, the opening's data, the screen. -->
-<script src="card.js?v=1219l"></script>
-<script src="desk-open.js?v=1219l"></script>
-<script src="desk.js?v=1219l"></script>
+<script src="card.js?v=1219n"></script>
+<script src="desk-open.js?v=1219n"></script>
+<script src="desk.js?v=1219n"></script>
 
 
 <!-- A statement in three lines, one at a time as you scroll, beside the app's card, which
@@ -140,11 +139,6 @@
           <p class="lit-sentence" lang="zh-CN">最近工作太卷了，我想<mark>躺平</mark>。</p>
           <div class="lit-card" id="lit-card"></div>
         </div>
-        <div class="appearance" role="radiogroup" aria-label="Card appearance">
-          <i class="appearance-thumb" aria-hidden="true"></i>
-          <button type="button" role="radio" aria-checked="false" data-appearance="light" ><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.9"/><path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M3.5 12.5l1.1-1.1M11.4 4.6l1.1-1.1"/></svg><span>Light</span></button>
-          <button type="button" role="radio" aria-checked="true" data-appearance="dark" ><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 9.9A5.6 5.6 0 0 1 6.1 2.8a5.6 5.6 0 1 0 7.1 7.1z"/></svg><span>Dark</span></button>
-        </div>
       </figure>
     </div>
   </div>
@@ -155,8 +149,8 @@
 <section class="watch">
   <canvas class="paper" data-paper="azure" data-drop=".16" data-live aria-hidden="true"></canvas>
   <div class="wrap watch-copy" data-reveal>
-    <h2>Longyan works across any app on your screen.</h2>
-    <p>Chrome, Edge, Mail, Word, PDFs, you name it. Highlight some Chinese text, click the eye, and the smart card opens up.</p>
+    <h2>Same character, different sentence, different meaning.</h2>
+    <p>白 means “free of charge” in a news article, “to explain” in a chat, and “clear” in a novel. Longyan reads the sentence before it answers.</p>
   </div>
   <div class="screen-wrap">
     <figure class="screen" id="screen">
@@ -170,8 +164,8 @@
 
 <section class="features" id="features">
   <div class="wrap section-head" data-reveal>
-    <h2>Made for Chinese language learners at every level.</h2>
-    <p>Skip the textbook dialogues and read real Chinese. Look up any word and learn it the way it’s used right there.</p>
+    <h2>Skip the textbook. Read real Chinese.</h2>
+    <p>Look up any word and learn it the way it’s used right there.</p>
   </div>
   <div class="wrap grid">
 
@@ -471,14 +465,14 @@
 </footer>
 <!-- try.js still looks for the old opening's sentences; they live with the desk now. -->
 <div id="story" hidden><div id="try"><div id="lines"></div></div></div>
-<script src="data.js?v=1219l"></script>
-<link rel="stylesheet" href="magnet.css?v=1219l">
-<script src="magnet.js?v=1219l" defer></script>
-<script src="try.js?v=1219l"></script>
-<script src="desk-data.js?v=1219l" async onerror="window.dispatchEvent(new CustomEvent('longyan-desk-failed', { detail: this.src }))"></script>
-<script src="paper.js?v=1219l"></script>
-<script src="motion.js?v=1219l"></script>
-<script src="tiles.js?v=1219l"></script>
-<script src="install.js?v=1219l"></script>
+<script src="data.js?v=1219m"></script>
+<link rel="stylesheet" href="magnet.css?v=1219m">
+<script src="magnet.js?v=1219m" defer></script>
+<script src="try.js?v=1219m"></script>
+<script src="desk-data.js?v=1219n" async onerror="window.dispatchEvent(new CustomEvent('longyan-desk-failed', { detail: this.src }))"></script>
+<script src="paper.js?v=1219m"></script>
+<script src="motion.js?v=1219o"></script>
+<script src="tiles.js?v=1219m"></script>
+<script src="install.js?v=1219m"></script>
 </body>
 </html>

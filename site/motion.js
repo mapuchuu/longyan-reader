@@ -67,7 +67,7 @@
   const SEG = 0.6, CALM = 1200, ENTER = 0.6;
 
   // The card's appearance, dark unless the switch under it says light; remembered on this device.
-  if (demo) {
+  if (demo && demo.querySelector(".appearance")) {
     const radios = [...demo.querySelectorAll(".appearance [data-appearance]")];
     const set = (mode, save) => {
       demo.classList.toggle("light", mode === "light");
