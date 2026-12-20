@@ -58,7 +58,7 @@
 
 /* The page: a Chinese news site, light, its brand only in the wordmark. */
 .d-page { position: absolute; top: 44px; left: 0; right: 0; bottom: 0; z-index: 0; background: #fff; color: #1d1d1f; font-family: var(--zh);
-  overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; }
+  overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: auto; }
 .d-page::-webkit-scrollbar { display: none; }
 .d-mast { display: flex; align-items: center; gap: 22px; height: 42px; padding: 0 24px; border-bottom: 1px solid #ececec; color: #3a3a3c; }
 .d-logo { font: 900 22px/1 "Songti SC", "STSong", serif; letter-spacing: .06em; color: #b8121b; margin-right: 4px; }
