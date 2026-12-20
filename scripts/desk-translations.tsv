@@ -218,31 +218,69 @@
 周末来打卡的年轻人，要排一个小时的队。	14-17	小时的	hour('s)
 周末来打卡的年轻人，要排一个小时的队。	14-18	小时的队	hour's line
 周末来打卡的年轻人，要排一个小时的队。	16-18	的队	('s) line
-老板说，他想让大家回到小时候。	0-3	老板说	the owner says
-老板说，他想让大家回到小时候。	0-5	老板说，他	the owner says he
-老板说，他想让大家回到小时候。	0-6	老板说，他想	the owner says he wants
-老板说，他想让大家回到小时候。	0-7	老板说，他想让	the owner says he wants to make
-老板说，他想让大家回到小时候。	0-9	老板说，他想让大家	the owner says he wants (to make) everyone
-老板说，他想让大家回到小时候。	0-11	老板说，他想让大家回到	the owner says he wants everyone to go back to
-老板说，他想让大家回到小时候。	0-14	老板说，他想让大家回到小时候	The owner says he wants everyone to feel like a kid again.
-老板说，他想让大家回到小时候。	2-5	说，他	says he
-老板说，他想让大家回到小时候。	2-6	说，他想	says he wants
-老板说，他想让大家回到小时候。	2-7	说，他想让	says he wants to make
-老板说，他想让大家回到小时候。	2-9	说，他想让大家	says he wants (to make) everyone
-老板说，他想让大家回到小时候。	2-11	说，他想让大家回到	says he wants everyone to go back to
-老板说，他想让大家回到小时候。	2-14	说，他想让大家回到小时候	says he wants everyone to feel like a kid again
-老板说，他想让大家回到小时候。	4-6	他想	he wants
-老板说，他想让大家回到小时候。	4-7	他想让	he wants to make
-老板说，他想让大家回到小时候。	4-9	他想让大家	he wants (to make) everyone
-老板说，他想让大家回到小时候。	4-11	他想让大家回到	he wants everyone to go back to
-老板说，他想让大家回到小时候。	4-14	他想让大家回到小时候	he wants everyone to feel like a kid again
-老板说，他想让大家回到小时候。	5-7	想让	wants to make
-老板说，他想让大家回到小时候。	5-9	想让大家	wants (to make) everyone
-老板说，他想让大家回到小时候。	5-11	想让大家回到	wants everyone to go back to
-老板说，他想让大家回到小时候。	5-14	想让大家回到小时候	wants everyone to feel like a kid again
-老板说，他想让大家回到小时候。	6-9	让大家	to make everyone
-老板说，他想让大家回到小时候。	6-11	让大家回到	to take everyone back to
-老板说，他想让大家回到小时候。	6-14	让大家回到小时候	to take everyone back to being a kid
-老板说，他想让大家回到小时候。	7-11	大家回到	everyone goes back to
-老板说，他想让大家回到小时候。	7-14	大家回到小时候	everyone goes back to being a kid
-老板说，他想让大家回到小时候。	9-14	回到小时候	to go back to being a kid
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-3	老板的	the owner's
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-5	老板的爸妈	the owner's parents
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-6	老板的爸妈盼	the owner's parents hoped
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-7	老板的爸妈盼他	the owner's parents hoped he would
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-9	老板的爸妈盼他成龙	the owner's parents hoped he'd make it big
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-11	老板的爸妈盼他成龙，他	the owner's parents hoped he'd make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-12	老板的爸妈盼他成龙，他却	the owner's parents hoped he'd make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-13	老板的爸妈盼他成龙，他却开	the owner's parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-14	老板的爸妈盼他成龙，他却开了	the owner's parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-15	老板的爸妈盼他成龙，他却开了家	the owner's parents hoped he'd make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	0-18	老板的爸妈盼他成龙，他却开了家咖啡店	The owner's parents hoped he'd make it big. He opened a coffee shop instead.
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-5	的爸妈	's parents
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-6	的爸妈盼	's parents hoped
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-7	的爸妈盼他	's parents hoped he would
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-9	的爸妈盼他成龙	's parents hoped he'd make it big
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-11	的爸妈盼他成龙，他	's parents hoped he'd make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-12	的爸妈盼他成龙，他却	's parents hoped he'd make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-13	的爸妈盼他成龙，他却开	's parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-14	的爸妈盼他成龙，他却开了	's parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-15	的爸妈盼他成龙，他却开了家	's parents hoped he'd make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	2-18	的爸妈盼他成龙，他却开了家咖啡店	's parents hoped he'd make it big, but he opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-6	爸妈盼	his parents hoped
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-7	爸妈盼他	his parents hoped he would
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-9	爸妈盼他成龙	his parents hoped he'd make it big
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-11	爸妈盼他成龙，他	his parents hoped he'd make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-12	爸妈盼他成龙，他却	his parents hoped he'd make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-13	爸妈盼他成龙，他却开	his parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-14	爸妈盼他成龙，他却开了	his parents hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-15	爸妈盼他成龙，他却开了家	his parents hoped he'd make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	3-18	爸妈盼他成龙，他却开了家咖啡店	his parents hoped he'd make it big, but he opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-7	盼他	hoped he would
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-9	盼他成龙	hoped he'd make it big
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-11	盼他成龙，他	hoped he'd make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-12	盼他成龙，他却	hoped he'd make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-13	盼他成龙，他却开	hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-14	盼他成龙，他却开了	hoped he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-15	盼他成龙，他却开了家	hoped he'd make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	5-18	盼他成龙，他却开了家咖啡店	hoped he'd make it big, but he opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-9	他成龙	he'd make it big
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-11	他成龙，他	he'd make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-12	他成龙，他却	he'd make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-13	他成龙，他却开	he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-14	他成龙，他却开了	he'd make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-15	他成龙，他却开了家	he'd make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	6-18	他成龙，他却开了家咖啡店	he'd make it big, but he opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-11	成龙，他	make it big, but he
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-12	成龙，他却	make it big, but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-13	成龙，他却开	make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-14	成龙，他却开了	make it big, but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-15	成龙，他却开了家	make it big, but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	7-18	成龙，他却开了家咖啡店	make it big, but he opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	10-12	他却	but instead he
+老板的爸妈盼他成龙，他却开了家咖啡店。	10-13	他却开	but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	10-14	他却开了	but he opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	10-15	他却开了家	but he opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	10-18	他却开了家咖啡店	but he opened a coffee shop
+老板的爸妈盼他成龙，他却开了家咖啡店。	11-13	却开	but opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	11-14	却开了	but opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	11-15	却开了家	but opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	11-18	却开了家咖啡店	but opened a coffee shop instead
+老板的爸妈盼他成龙，他却开了家咖啡店。	12-14	开了	opened
+老板的爸妈盼他成龙，他却开了家咖啡店。	12-15	开了家	opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	12-18	开了家咖啡店	opened a coffee shop
+老板的爸妈盼他成龙，他却开了家咖啡店。	13-15	了家	opened a
+老板的爸妈盼他成龙，他却开了家咖啡店。	13-18	了家咖啡店	opened a coffee shop
+老板的爸妈盼他成龙，他却开了家咖啡店。	14-18	家咖啡店	a coffee shop

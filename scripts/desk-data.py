@@ -11,10 +11,11 @@ site-data.py's own code.
 
 `--cache DIR` keeps the app's raw output in DIR and reuses it, so a change to the corrections
 or translations doesn't mean reading every line again. `--out DIR` writes the two files there
-instead of site/, to compare a rerun with what's live.
+instead of site/, to compare a rerun with what's live. `--merge` reads only the lines in NEW that
+desk-data.js doesn't have yet and keeps the rest.
 
 desk-open.js is what the first frame needs: every line's selection table and the opening's two
-cards (土 in Messages, 打卡 in Safari). `--open-only` rewrites just that, from the desk-data.js
+cards (土 in Messages, 成龙 in Safari). `--open-only` rewrites just that, from the desk-data.js
 already there.
 """
 import importlib.util
@@ -37,7 +38,7 @@ NEW = [
     "九十年代风的咖啡店火了",
     "周末来打卡的年轻人，要排一个小时的队。",
     "黑板、旧电视，都是老板从老家找来的。",
-    "老板说，他想让大家回到小时候。",
+    "老板的爸妈盼他成龙，他却开了家咖啡店。",
     "周末去哪儿看展",
     "一个人吃火锅，奇怪吗",
     "最好吃的生煎在哪儿",
@@ -85,13 +86,13 @@ DESK_FIX = {
         "是": (1, "were (with 的: says where they came from)"),  # was "adverb for emphatic assertion"
         "旧": (1, None),               # "old" in every phrase row too; one row had "worn"
     },
-    "老板说，他想让大家回到小时候。": {
+    "老板的爸妈盼他成龙，他却开了家咖啡店。": {
+        "成龙": (2, None),             # the opening word: "to succeed in life", second after Jackie Chan (CONSTRUCT)
         "老板": (1, "owner (of a shop)"),
-        "说": (1, "to say"),
-        "想": (2, "to want"),          # 他想让: he wants; was "to desire"
-        "大": (1, None),               # in 大家: "big", not "greatly"
-        "时": (1, None),               # in 小时候: "time", not "hour"
-        "候": (0, "time (小时候: childhood)"),  # none of 候's senses is the 时候 one; was "season"
+        "老": (1, None),               # in 老板: "old", not a title before a surname
+        "板": (1, None),               # in 老板: "board", not a beat in music
+        "龙": (1, None),               # in 成龙: "Chinese dragon", not "emperor"
+        "开": (1, "to open (a business)"),  # was "to turn on"
     },
     "周末去哪儿看展": {
         "末": (2, None),               # in 周末: "end" (of the week), not "tip"
@@ -123,6 +124,31 @@ NOTE_FIX = {**sd.NOTE_FIX,
             # A Chinese example ends on a Chinese full stop.
             "土": ("A common casual put-down for clothes, music or taste that looks rural or old-fashioned: 这衣服太土了.",
                    "A common casual put-down for clothes, music or taste that seem rural or old-fashioned: 这衣服太土了。")}
+# Cards built by hand for the hero, where the app's own pick isn't the one the page shows.
+# The app reads 成龙 here as Jackie Chan; the opening shows the dragon sense picked, with Jackie
+# Chan first in the list (the meaning an ordinary dictionary gives) and a note on the idiom.
+CONSTRUCT = {
+    "老板的爸妈盼他成龙，他却开了家咖啡店。": {
+        "成龙": {"order": [3, 1, 2], "note": (2, "cultural_context",
+            'Literally "to become a dragon". In China the dragon stands for power and good luck, not danger. '
+            'Parents who push a child hard are said to 望子成龙, "hope the son becomes a dragon".')},
+    },
+}
+
+
+def construct(d):
+    for word, f in CONSTRUCT.get(d["sentence"], {}).items():
+        senses = d["words"][word]
+        d["words"][word] = senses = [senses[i - 1] for i in f["order"]]
+        n, tag, text = f["note"]
+        senses[n - 1].update(hasNote=True, note={"tag": tag, "text": text})
+        for sn in senses:
+            sn["keep"] = True  # desk.js leaves out a name's reading unless the sense says keep
+        for c in d["cards"].values():
+            if c["word"] == word:
+                c["header"] = senses[n - 1]["syl"]
+
+
 # A sense's own fields, before the fixes: (sentence, word, sense number) -> fields.
 WORD_FIX = {
     # The app's short gloss was cut ("…filled with meat and…") and marked adj.
@@ -175,7 +201,7 @@ def read(s, cache):
 
 
 # The hero opens on this selection, with its card (desk.js).
-OPENINGS = [("去新开的咖啡店吧，装修有点土，哈哈。", "13-14"), ("周末来打卡的年轻人，要排一个小时的队。", "3-5")]
+OPENINGS = [("去新开的咖啡店吧，装修有点土，哈哈。", "13-14"), ("老板的爸妈盼他成龙，他却开了家咖啡店。", "7-9")]
 
 
 def write_open(out, outdir):
@@ -194,7 +220,7 @@ def write_open(out, outdir):
         lite[s]["words"][c["word"]] = out[s]["words"][c["word"]]
     path = os.path.join(outdir, "desk-open.js")
     with open(path, "w", encoding="utf-8") as f:
-        f.write("// The opening's two cards (土 in Messages, 打卡 in Safari) and every line's selection table,\n")
+        f.write("// The opening's two cards (土 in Messages, 成龙 in Safari) and every line's selection table,\n")
         f.write("// cut from desk-data.js, so the first frame never waits for the full file. Not edited by hand.\n")
         f.write("window.LONGYAN_DESK_OPEN = " + json.dumps(lite, ensure_ascii=False, separators=(",", ":")) + ";\n")
     print("wrote", path + ":", os.path.getsize(path), "bytes")
@@ -211,9 +237,19 @@ def main():
     if "--cache" in sys.argv:
         cache = sys.argv[sys.argv.index("--cache") + 1]
         os.makedirs(cache, exist_ok=True)
+    keep = {}
+    if "--merge" in sys.argv:
+        # Only the lines not already in desk-data.js are read; the rest are kept as they are,
+        # and lines no longer in NEW are dropped.
+        with open(os.path.join(outdir, "desk-data.js"), encoding="utf-8") as f:
+            src = f.read()
+        keep = {k: v for k, v in json.loads(src[src.index("{"):src.rstrip().rindex(";")]).items() if k in NEW}
     new, missing = [], []
     for s in NEW:
+        if s in keep:
+            continue
         d = read(s, cache)
+        construct(d)
         for (sent, word, n), f in WORD_FIX.items():
             if sent == s:
                 d["words"][word][n - 1].update(f)
@@ -247,7 +283,8 @@ def main():
             for sn in senses:
                 if sn.get("note"):
                     sn["note"]["text"] = re.sub(r'"([^"]*)"', "\u201c\\1\u201d", sn["note"]["text"])
-    out = {d["sentence"]: d for d in new}
+    got = {d["sentence"]: d for d in new}
+    out = {s: got.get(s) or keep[s] for s in NEW}
     path = os.path.join(outdir, "desk-data.js")
     with open(path, "w", encoding="utf-8") as f:
         f.write("// Made by scripts/desk-data.py from the app's own lookups. Don't edit by hand.\n")
