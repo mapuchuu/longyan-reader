@@ -1,12 +1,12 @@
 // The desk: two apps on black, one card. Safari and Messages at true size (1 px = 1 pt) on
 // the site's grid: the words start on the nav's brand, Safari ends on the nav's Download pill.
-// The opening plays once (about 3 s): a pointer comes in over Safari, selects 打卡, clicks the
+// The opening plays once (about 3 s): a pointer comes in over Safari, selects 成龙, clicks the
 // eye, and the card rests there with its picked meaning marked, for the visitor to go on.
 // ?still, reduced motion and automated browsers (unless ?play) open on that rest state.
 // Then it's a Mac: click, drag, double-click any Chinese in
 // either window, the eye comes up, the eye (or ⌃⌥L) opens the card; a click brings a window
 // forward; title bars move windows. Under 1000 px: the words, then Safari alone, and only the
-// 打卡 beat, without a pointer.
+// 成龙 beat, without a pointer.
 //
 // Data: desk-open.js holds every line's selection table and the opening's two cards (cut from
 // desk-data.js); desk-data.js (the full file, made by scripts/desk-data.py) loads async at the
@@ -525,8 +525,9 @@
   // A word's readings as a proper noun (土 as Tǔ, the Tu people) or a brand (老板 as Robam) are
   // noise for a learner here: the hero's cards leave them out, at every size, unless one is the
   // pick or the word has nothing else. The pick and the grammar list are renumbered to match,
-  // so Show All counts only what it shows.
-  const properNoun = (s) => /^[A-ZĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ]/.test(s.pinyin || s.marked || "") || /\(brand\)/i.test(s.listed || s.short || "");
+  // so Show All counts only what it shows. A sense marked keep (成龙's Jackie Chan, the wrong
+  // meaning the opening card shows on purpose) stays.
+  const properNoun = (s) => !s.keep && /^[A-ZĀÁǍÀĒÉĚÈĪÍǏÌŌÓǑÒŪÚǓÙ]/.test(s.pinyin || s.marked || "") || !s.keep && /\(brand\)/i.test(s.listed || s.short || "");
   function heroSenses(info, all) {
     const ci = info.chosen > 0 ? info.chosen - 1 : -1;
     if (all.every(properNoun)) return { info, senses: all };
@@ -989,7 +990,7 @@
   const by = mac.querySelector(".d-date");
   if (by) { const t = new Date(); by.textContent = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`; }
 
-  // MARK: Phone: Safari grows to hold the card under 打卡 (or a taller one later).
+  // MARK: Phone: Safari grows to hold the card under 成龙 (or a taller one later).
   const start = lines.find((l) => l.el.id === "d-mianzi");
   let phoneReserve = 0, phoneH = 0;
   function sizePhone(h) {
@@ -1075,14 +1076,14 @@
   async function play() {
     playing = true;
     if (!start) { playing = false; rest(); return; }
-    // One beat: the pointer comes in over Safari, selects 打卡, clicks the eye, and the card
+    // One beat: the pointer comes in over Safari, selects 成龙, clicks the eye, and the card
     // rests there for the visitor to try the rest.
     const sb = winBox(safari);
     put(sb.left + Math.min(260, (sb.right - sb.left) * 0.4), sb.top + 90, true);
     await wait(150);
     if (!playing) return;
     cursor.classList.remove("gone"); cursor.classList.add("on");
-    // Straight to 打卡, an arrow until it's over Safari's page, an I-beam there; then the drag.
+    // Straight to 成龙, an arrow until it's over Safari's page, an I-beam there; then the drag.
     const f0 = toPt(start.chars[3].getBoundingClientRect());
     const y1 = (f0.top + f0.bottom) / 2;
     const pg = toPt(page.getBoundingClientRect()), a0 = { ...cur };
@@ -1095,18 +1096,18 @@
     if (!playing) return;
     focusWin(safari);
     await wait(220);
-    if (!playing || !await dragOver(start, 3, 5, true)) return;
+    if (!playing || !await dragOver(start, 7, 9, true)) return;
     if (!await clickEye(true)) return;
     lookUp(); listenLater();
     await wait(600);
     cursor.classList.add("gone"); cursor.classList.remove("on");
     playing = false;
   }
-  // The phone: only the 打卡 beat, no pointer. The window is already sized for its card.
+  // The phone: only the 成龙 beat, no pointer. The window is already sized for its card.
   async function playPhone() {
     playing = true;
     await wait(250);
-    if (!playing || !await dragOver(start, 3, 5, false)) return;
+    if (!playing || !await dragOver(start, 7, 9, false)) return;
     if (!await clickEye(false)) return;
     lookUp(); listenLater();
     playing = false;
@@ -1114,7 +1115,7 @@
   function rest() {
     setKey(safari);
     if (!start || !start.d) return;
-    select(start, 3, 5, true);
+    select(start, 7, 9, true);
     sizePhone(lookUp());
     listenLater();
   }
@@ -1138,7 +1139,7 @@
       // Sized for the card first, so nothing moves when it opens.
       setKey(safari);
       if (start && start.d) {
-        select(start, 3, 5, true);
+        select(start, 7, 9, true);
         sizePhone(lookUp()); listenLater();
       }
       if (still || reduce) return;

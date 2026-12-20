@@ -19,7 +19,7 @@
 <link rel="icon" href="images/tab-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/touch-icon.png">
 <link rel="stylesheet" href="style.css?v=1219m">
-<link rel="stylesheet" href="desk.css?v=1219n">
+<link rel="stylesheet" href="desk.css?v=1219q">
 <script>
   document.documentElement.classList.add("js");
   // Scroll motion, unless the visitor asked for less (or ?still, for screenshots).
@@ -29,9 +29,9 @@
      not the raw markup. desk.js takes this away once it runs (no element has the id): left in
      while the card is built, Chrome warns at every innerHTML that the element wasn't found. -->
 <link rel="expect" href="#d-built" blocking="render">
-<link rel="preload" as="script" href="card.js?v=1219n">
-<link rel="preload" as="script" href="desk-open.js?v=1219n">
-<link rel="preload" as="script" href="desk.js?v=1219n">
+<link rel="preload" as="script" href="card.js?v=1219p">
+<link rel="preload" as="script" href="desk-open.js?v=1219p">
+<link rel="preload" as="script" href="desk.js?v=1219p">
 </head>
 <body>
 
@@ -48,8 +48,8 @@
 
 <!-- The opening, the desk: two apps on black, one card. The site's words on the left, on the
      site's grid; Safari (an article about a café) and Messages (a group chat) on the right, at true size.
-     The opening plays the same small act in both (土 in Messages, then 打卡 in Safari) once,
-     then rests on the 打卡 card. After that every Chinese character in both windows can be
+     The opening plays the same small act in both (土 in Messages, then 成龙 in Safari) once,
+     then rests on the 成龙 card. After that every Chinese character in both windows can be
      selected and the eye opens its card. desk.js and desk.css. -->
 <section class="d-hero" id="top" aria-label="Longyan Reader: try it in Safari and Messages">
   <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -93,10 +93,10 @@
         <div class="d-cols">
           <article class="d-article">
             <h2 class="d-headline"><span class="d-s">九十年代风的咖啡店火了</span></h2>
-            <p class="d-sum"><span class="d-s" id="d-mianzi">周末来打卡的年轻人，要排一个小时的队。</span></p>
+            <p class="d-sum"><span class="d-s" id="d-mianzi">老板的爸妈盼他成龙，他却开了家咖啡店。</span></p>
             <p class="d-by"><span class="d-name">林晓</span><time class="d-date">2026-12-18</time> 08:30</p>
+            <p class="d-t"><span class="d-s">周末来打卡的年轻人，要排一个小时的队。</span></p>
             <p class="d-t"><span class="d-s">黑板、旧电视，都是老板从老家找来的。</span></p>
-            <p class="d-t"><span class="d-s">老板说，他想让大家回到小时候。</span></p>
           </article>
           <aside class="d-rail">
             <p class="d-rh"><span class="d-s">热门</span></p>
@@ -115,9 +115,9 @@
   </div>
 </section>
 <!-- Built where it stands, before the first paint: the card, the opening's data, the screen. -->
-<script src="card.js?v=1219n"></script>
-<script src="desk-open.js?v=1219n"></script>
-<script src="desk.js?v=1219n"></script>
+<script src="card.js?v=1219p"></script>
+<script src="desk-open.js?v=1219p"></script>
+<script src="desk.js?v=1219p"></script>
 
 
 <!-- A statement in three lines, one at a time as you scroll, beside the app's card, which
@@ -469,7 +469,7 @@
 <link rel="stylesheet" href="magnet.css?v=1219m">
 <script src="magnet.js?v=1219m" defer></script>
 <script src="try.js?v=1219m"></script>
-<script src="desk-data.js?v=1219n" async onerror="window.dispatchEvent(new CustomEvent('longyan-desk-failed', { detail: this.src }))"></script>
+<script src="desk-data.js?v=1219p" async onerror="window.dispatchEvent(new CustomEvent('longyan-desk-failed', { detail: this.src }))"></script>
 <script src="paper.js?v=1219m"></script>
 <script src="motion.js?v=1219o"></script>
 <script src="tiles.js?v=1219m"></script>
