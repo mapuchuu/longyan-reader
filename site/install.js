@@ -5,7 +5,7 @@
 // With motion reduced, nothing plays: each step shows its scene as a still.
 //
 // The switch under the heading picks the computer: only its download, small print and steps
-// show. A download button for one system picks it too (try.js calls LongyanInstall.pick).
+// show. A download link for one system picks it too (links.js calls LongyanInstall.pick).
 (function () {
   "use strict";
   const install = document.getElementById("install");

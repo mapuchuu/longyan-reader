@@ -8,8 +8,8 @@
   "use strict";
   const ok = matchMedia("(hover: hover) and (pointer: fine)").matches && !matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (!ok) return;
-  const MAX = 6;        // px of lean with the pointer at the button's edge
-  const FALL = 160;     // px from the edge at which the lean has halved
+  const MAX = 10;       // px of lean with the pointer at the button's edge
+  const FALL = 210;     // px from the edge at which the lean has halved
   const Y = 0.6;        // a wide pill leans less up and down
   const FOLLOW = 0.2, HOME = 0.32; // s, smoothing while following / going home
   const items = [...document.querySelectorAll("[data-magnet]")].map((el) => ({ el, x: 0, y: 0, vx: 0, vy: 0, tx: 0, ty: 0, seen: true }));
@@ -62,6 +62,13 @@
       if (settled) { const g = dpr(); x = Math.round(it.tx * g) / g; y = Math.round(it.ty * g) / g; it.x = x; it.y = y; it.vx = it.vy = 0; }
       else moving = true;
       it.el.style.translate = x || y ? `${x.toFixed(2)}px ${y.toFixed(2)}px` : "";
+      // The label leans a little further than the pill, so the pull reads as held, not slid.
+      if (it.lab === undefined) it.lab = it.el.querySelector(".mag-in");
+      if (it.lab) {
+        // Settled, it snaps to the pixel grid too, so the label stays crisp.
+        const g = dpr(), lx = settled ? Math.round(x * 0.35 * g) / g : x * 0.35, ly = settled ? Math.round(y * 0.35 * g) / g : y * 0.35;
+        it.lab.style.translate = lx || ly ? `${lx.toFixed(2)}px ${ly.toFixed(2)}px` : "";
+      }
     }
     if (moving) raf = requestAnimationFrame(frame); else last = 0;
   }

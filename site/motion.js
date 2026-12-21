@@ -55,10 +55,19 @@
   }
 
   // The statement: one line at a time beside the app's card, which shows a little more with
-  // each (try.js). The section is pinned for three segments of scrolling, SEG of a screen
+  // each (its card, built just below). The section is pinned for three segments of scrolling, SEG of a screen
   // each, one per line; a bar per segment fills as you scroll through it. The next line only
   // comes once you've scrolled to the end of the one before, and never sooner than CALM after
   // it, so each line and its card change settle before the next. Going back up undoes them.
+  // Its card, built into the page for 躺平. With motion it starts with just the
+  // meanings and shows more as the lines come in (setSeg below); without, all at once.
+  const litCard = document.getElementById("lit-card");
+  const Card = window.LongyanCard, demoData = window.LONGYAN && window.LONGYAN.demo;
+  if (litCard && Card && demoData) {
+    const d = demoData[0], k = Object.keys(d.cards).find((i) => d.cards[i].word === "躺平");
+    const c = k != null && Card.openWord({ senses: d.words["躺平"] || [], card: d.cards[k] }, null, litCard, moving);
+    if (c && moving) document.addEventListener("longyan:card-stage", (e) => c.stage(e.detail));
+  }
   const statement = document.getElementById("statement");
   const lines = statement ? [...statement.querySelectorAll(".lit-line")] : [];
   const demo = statement && statement.querySelector(".lit-demo");
