@@ -18,22 +18,25 @@
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="images/tab-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="images/touch-icon.png">
-<link rel="stylesheet" href="style.css?v=1219m">
-<link rel="stylesheet" href="desk.css?v=1219q">
+<link rel="stylesheet" href="style.css?v=1221x">
+<link rel="stylesheet" href="desk.css?v=1221x">
+<link rel="stylesheet" href="opening.css?v=1221x">
 <script>
   document.documentElement.classList.add("js");
   // Scroll motion, unless the visitor asked for less (or ?still, for screenshots).
   if (!matchMedia("(prefers-reduced-motion: reduce)").matches && !/[?&]still/.test(location.search)) document.documentElement.classList.add("motion");
 </script>
-<!-- Don't paint until the opening screen is built, so the first frame is the finished lookup,
-     not the raw markup. desk.js takes this away once it runs (no element has the id): left in
-     while the card is built, Chrome warns at every innerHTML that the element wasn't found. -->
+<!-- Don't paint until the opening screen is built, so the first frame is the finished screen,
+     not the raw markup. desk.js takes this away once it runs (no element has the id). -->
 <link rel="expect" href="#d-built" blocking="render">
-<link rel="preload" as="script" href="card.js?v=1219p">
+<link rel="preload" as="script" href="card.js?v=1221x">
 <link rel="preload" as="script" href="desk-open.js?v=1219p">
-<link rel="preload" as="script" href="desk.js?v=1219p">
+<link rel="preload" as="script" href="desk.js?v=1221x">
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <path id="eye-mark" fill="currentColor" fill-rule="evenodd" d="M0 424.26L300 124.26A424.26 424.26 0 0 1 900 124.26L1200 424.26L900 724.26A424.26 424.26 0 0 1 300 724.26ZM225 424.26L412.5 236.76A265.17 265.17 0 0 1 787.5 236.76L975 424.26L787.5 611.76A265.17 265.17 0 0 1 412.5 611.76ZM471.43 424.26L535.71 359.98A90.91 90.91 0 0 1 664.29 359.98L728.57 424.26L664.29 488.55A90.91 90.91 0 0 1 535.71 488.55ZM728.57 424.26L975 424.26L851.79 547.48Z"/>
+</defs></svg>
 
 <nav class="bar" aria-label="Main">
   <div class="bar-inner">
@@ -46,79 +49,117 @@
   </div>
 </nav>
 
-<!-- The opening, the desk: two apps on black, one card. The site's words on the left, on the
-     site's grid; Safari (an article about a café) and Messages (a group chat) on the right, at true size.
-     The opening plays the same small act in both (土 in Messages, then 成龙 in Safari) once,
-     then rests on the 成龙 card. After that every Chinese character in both windows can be
-     selected and the eye opens its card. desk.js and desk.css. -->
-<section class="d-hero" id="top" aria-label="Longyan Reader: try it in Safari and Messages">
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
-    <path id="eye-mark" fill="currentColor" fill-rule="evenodd" d="M0 424.26L300 124.26A424.26 424.26 0 0 1 900 124.26L1200 424.26L900 724.26A424.26 424.26 0 0 1 300 724.26ZM225 424.26L412.5 236.76A265.17 265.17 0 0 1 787.5 236.76L975 424.26L787.5 611.76A265.17 265.17 0 0 1 412.5 611.76ZM471.43 424.26L535.71 359.98A90.91 90.91 0 0 1 664.29 359.98L728.57 424.26L664.29 488.55A90.91 90.91 0 0 1 535.71 488.55ZM728.57 424.26L975 424.26L851.79 547.48Z"/>
-  </defs></svg>
-  <div class="d-mac">
+<main>
 
-    <div class="d-copy">
-      <h1>Read Chinese<br>in <em>any</em> app.</h1>
-      <p class="d-lead">Try it! Select a word, <span class="d-nw">click <svg class="d-glyph" viewBox="0 0 1200 848.53" role="img" aria-label="the eye"><use href="#eye-mark"/></svg>,</span><br class="d-br"> and get the meaning that fits the sentence.</p>
-      <div class="d-actions">
-        <a class="button d-dl" href="https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip" data-download data-get="mac" data-magnet><span class="mag-in"><span class="for-mac">Download for Mac</span><span class="for-phone">Send to your computer</span></span></a>
-        <a class="button-quiet d-win-link for-mac" href="#install" data-download data-get="win" data-store target="_blank" rel="noopener">Windows <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></a>
-      </div>
-      <p class="d-fine">Free · offline · open source</p>
+<!-- The opening (opening.css, desk.js). One screen: the words at the top, three apps you can
+     read in under them, and on load 成龙 selected with its card. -->
+<div class="opening" id="top">
+<header class="hero">
+  <div class="hero-words">
+    <h1 data-wall-text>Read Chinese in any app.</h1>
+    <p class="lead" data-wall-text>Select a word, click <svg class="glyph" viewBox="0 0 1200 848.53" role="img" aria-label="the eye"><use href="#eye-mark"/></svg>, and get the meaning that fits the sentence.</p>
+    <div class="hero-ctas">
+      <a class="hero-btn hero-primary" href="https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip" data-download data-get="mac" data-magnet><span class="mag-in"><span class="for-mac">Download for Mac</span><span class="for-phone">Send to your computer</span></span></a>
+      <a class="hero-btn hero-quiet for-mac" href="#install" data-download data-get="win" data-store target="_blank" rel="noopener">Windows</a>
     </div>
+    <a class="steal" href="https://github.com/mapuchuu/longyan-reader" data-wall-text>Steal the code<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a>
+  </div>
+</header>
 
-    <!-- Messages: one conversation, no sidebar. -->
-    <section class="d-win d-msgs" data-app="msgs" aria-label="Messages: a group chat">
-      <header class="d-msg-bar d-drag">
-        <i class="d-tl"><b></b><b></b><b></b></i>
-        <span class="d-room-title">Language exchange</span>
-      </header>
-      <div class="d-feed" lang="zh-CN">
-        <div class="d-inc"><span class="d-nk">阿杰</span><p class="d-bub tail"><span class="d-s">周六有空吗？</span></p></div>
-        <div class="d-out"><p class="d-bub tail" lang="en">Yes! What’s the plan?</p></div>
-        <div class="d-inc"><span class="d-nk">大林</span><p class="d-bub tail"><span class="d-s">去新开的咖啡店吧，装修有点土，哈哈。</span></p></div>
-      </div>
-      <div class="d-compose-row"><span class="d-plus"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></span><span class="d-field"><span>iMessage</span><svg class="d-mic" viewBox="0 0 16 16"><rect x="5.6" y="1.6" width="4.8" height="8.2" rx="2.4"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2.4"/></svg></span></div>
-    </section>
-
-    <!-- Safari, on a city-life article about the café. The page keeps its own light colours; the toolbar stays graphite. -->
-    <section class="d-win d-safari" data-app="safari" aria-label="Safari: an article about a café">
-      <header class="d-sf-bar d-drag">
-        <i class="d-tl"><b></b><b></b><b></b></i>
-        <span class="d-nav-btns"><svg viewBox="0 0 16 16"><path d="M10.2 2.6 4.8 8l5.4 5.4"/></svg><svg class="off" viewBox="0 0 16 16"><path d="M5.8 2.6 11.2 8l-5.4 5.4"/></svg></span>
-        <span class="d-cap-addr"><span class="d-fav" aria-hidden="true">周</span>zhoumokan.cn</span>
-      </header>
-      <div class="d-page" lang="zh-CN">
-        <div class="d-mast"><b class="d-logo">周末</b><nav><span class="d-s">首页</span><span class="d-s">美食</span><span class="d-s">展览</span><u><span class="d-s">咖啡</span></u><span class="d-s">旅行</span></nav><span class="d-find"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="d-s">搜索</span></span></div>
-        <div class="d-cols">
-          <article class="d-article">
-            <h2 class="d-headline"><span class="d-s">九十年代风的咖啡店火了</span></h2>
-            <p class="d-sum"><span class="d-s" id="d-mianzi">老板的爸妈盼他成龙，他却开了家咖啡店。</span></p>
-            <p class="d-by"><span class="d-name">林晓</span><time class="d-date">2026-12-18</time> 08:30</p>
-            <p class="d-t"><span class="d-s">周末来打卡的年轻人，要排一个小时的队。</span></p>
-            <p class="d-t"><span class="d-s">黑板、旧电视，都是老板从老家找来的。</span></p>
-          </article>
-          <aside class="d-rail">
-            <p class="d-rh"><span class="d-s">热门</span></p>
-            <ol><li><i>1</i><span class="d-s">周末去哪儿看展</span></li><li><i>2</i><span class="d-s">一个人吃火锅，奇怪吗</span></li><li><i>3</i><span class="d-s">最好吃的生煎在哪儿</span></li></ol>
-          </aside>
+<!-- The desk: apps you can read in, sitting on the page (desk.js, desk.css). Any number of
+     .d-win windows; each one's Chinese is .d-s spans whose text is a key in desk-data.js. -->
+<section class="stage-wrap" aria-labelledby="try-title">
+  <div class="stage" id="stage">
+    <div class="try-here">
+      <h2 id="try-title" data-wall-text>Try it here.</h2>
+      <p data-wall-text><span class="on-mouse">Click a Chinese word, or drag across a few. Then click the eye beside it.</span><span class="on-touch">Tap a Chinese word, or slide a finger across a few. Its meaning opens.</span></p>
+      <button class="replay" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 8.6a5.3 5.3 0 1 1-1.6-4.4"/><path d="M12.1 1.6v3h-3"/></svg>Play it again</button>
+    </div>
+    <div class="d-desk">
+      <!-- The chat, behind the browser on the left: two friends' messages and our two short
+           replies, sized to what's in it. Its right edge is under the browser, so the replies
+           end where the browser starts. -->
+      <section class="d-win d-msgs" data-app="msgs" aria-label="Messages: a group chat">
+        <header class="d-msg-bar d-drag">
+          <i class="d-tl"><b></b><b></b><b></b></i>
+          <span class="m-who"><span class="m-faces" aria-hidden="true"><i class="m-av a1" lang="zh-CN">杰</i><i class="m-av a2" lang="zh-CN">林</i></span><span class="m-name"><b>Weekend plans</b><small>3 people</small></span></span>
+        </header>
+        <div class="d-feed" lang="zh-CN">
+          <p class="m-time" lang="en"><b>Today</b> 10:12</p>
+          <div class="d-inc"><span class="d-nk">阿杰</span><div class="m-row"><i class="m-av a1" aria-hidden="true">杰</i><p class="d-bub tail"><span class="d-s">周六有空吗？</span></p></div></div>
+          <div class="d-out"><p class="d-bub tail" lang="en">Yes! What’s the plan?</p></div>
+          <div class="d-inc"><span class="d-nk">大林</span><div class="m-row"><i class="m-av a2" aria-hidden="true">林</i><p class="d-bub tail"><span class="d-s">去新开的咖啡店吧，装修有点土，哈哈。</span></p></div></div>
+          <div class="d-out"><p class="d-bub tail" lang="en">I’m in.</p></div>
         </div>
-      </div>
-    </section>
+        <div class="d-compose-row" aria-hidden="true"><span class="d-plus"><svg viewBox="0 0 16 16"><path d="M8 3.5v9M3.5 8h9"/></svg></span><span class="d-field"><span>iMessage</span><svg class="d-mic" viewBox="0 0 16 16"><rect x="5.6" y="1.6" width="4.8" height="8.2" rx="2.4"/><path d="M3.4 7.6a4.6 4.6 0 0 0 9.2 0M8 12.2v2.4"/></svg></span></div>
+      </section>
 
-    <!-- Longyan: the eye by the selection, its tooltip, the card, and the opening's pointer. -->
-    <button class="d-chip off" type="button" tabindex="-1" aria-hidden="true" aria-label="Look up selection (Control-Option-L)"><svg viewBox="0 0 1200 848.53" aria-hidden="true"><use href="#eye-mark"/></svg></button>
-    <div class="d-tip" role="tooltip">Look Up Selection&ensp;⌃⌥L</div>
-    <svg class="d-cursor" viewBox="0 0 24 24" aria-hidden="true"><g class="d-ibeam"><path d="M8.5 3.5c1.6 0 2.8.4 3.5 1.3.7-.9 1.9-1.3 3.5-1.3M8.5 20.5c1.6 0 2.8-.4 3.5-1.3.7.9 1.9 1.3 3.5 1.3M12 4.8v14.4M10.2 12h3.6" fill="none" stroke="#000" stroke-width="3" stroke-linecap="round"/><path d="M8.5 3.5c1.6 0 2.8.4 3.5 1.3.7-.9 1.9-1.3 3.5-1.3M8.5 20.5c1.6 0 2.8-.4 3.5-1.3.7.9 1.9 1.3 3.5 1.3M12 4.8v14.4M10.2 12h3.6" fill="none" stroke="#fff" stroke-width="1.3" stroke-linecap="round"/></g><path class="d-arrow" d="M5 2.5v16.2l4-3.9 2.7 6.2 2.6-1.1-2.6-6.1h5.6z" fill="#fff" stroke="#000" stroke-width="1.1" stroke-linejoin="round"/></svg>
-    <p class="d-sr" aria-live="polite"></p>
+      <!-- The browser, in front (the key window): the article scrolled a little, so the site's
+           bar has gone slim and 成龙's line is the page's first. -->
+      <section class="d-win d-safari is-key" data-app="safari" aria-label="A web browser: an article about a café">
+        <header class="d-sf-bar d-drag">
+          <i class="d-tl"><b></b><b></b><b></b></i>
+          <svg class="b-tb b-side" viewBox="0 0 18 14" aria-hidden="true"><rect x=".8" y=".8" width="16.4" height="12.4" rx="2.6"/><path d="M6.4 1v12"/></svg>
+          <span class="d-nav-btns" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.2 2.6 4.8 8l5.4 5.4"/></svg><svg class="off" viewBox="0 0 16 16"><path d="M5.8 2.6 11.2 8l-5.4 5.4"/></svg></span>
+          <span class="d-cap-addr"><svg class="b-lock" viewBox="0 0 12 14" aria-hidden="true"><path d="M3.4 6V4.3a2.6 2.6 0 0 1 5.2 0V6"/><rect x="1.6" y="6" width="8.8" height="6.8" rx="1.6"/></svg>zhoumokan.cn<svg class="b-reload" viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 8.4a4.7 4.7 0 1 1-1.4-3.7"/><path d="M11.6 2v3h-3"/></svg></span>
+          <span class="b-tbr" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 10.2V1.8M5 4.6 8 1.6l3 3M5.2 7H3.6v7.4h8.8V7h-1.6"/></svg><svg viewBox="0 0 16 16"><path d="M8 2.5v11M2.5 8h11"/></svg><svg viewBox="0 0 16 16"><rect x="1.8" y="4.6" width="9.6" height="9.6" rx="2"/><path d="M4.6 2.2h7.2a2.2 2.2 0 0 1 2.2 2.2v7.2"/></svg></span>
+        </header>
+        <div class="d-page" lang="zh-CN">
+          <div class="b-mast"><b class="b-logo">周末</b><span class="b-crumb"><span class="d-s">咖啡</span></span><h3 class="b-head"><span class="d-s">九十年代风的咖啡店火了</span></h3><i class="b-progress" aria-hidden="true"></i></div>
+          <article class="b-body">
+            <p class="b-stand"><span class="d-s" id="lead-line" data-open="7-9">老板的爸妈盼他成龙，他却开了家咖啡店。</span></p>
+            <p class="b-by"><i class="b-face" aria-hidden="true">晓</i><span class="d-name">林晓</span><time class="d-date" lang="en">2026-12-21</time></p>
+            <p class="b-t"><span class="d-s">周末来打卡的年轻人，要排一个小时的队。</span></p>
+            <p class="b-t"><span class="d-s">黑板、旧电视，都是老板从老家找来的。</span></p>
+            <p class="b-tags"><span class="d-s">美食</span><span class="d-s">旅行</span><span class="d-s">展览</span></p>
+          </article>
+        </div>
+      </section>
 
+      <!-- Notes, on the right: warm paper, the weekend's list open. In the page's order the
+           windows run left to right (chat, browser, notes), the order Tab takes. -->
+      <section class="d-win d-notes" data-app="notes" aria-label="Notes: a list for the weekend">
+        <header class="n-bar d-drag">
+          <i class="d-tl"><b></b><b></b><b></b></i>
+          <span class="n-tools" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M13.4 8.4v4a1.6 1.6 0 0 1-1.6 1.6H3.6A1.6 1.6 0 0 1 2 12.4V4.2a1.6 1.6 0 0 1 1.6-1.6h4"/><path d="m11.6 1.8 2.6 2.6-6 6H5.6V7.8z"/></svg>
+            <b class="n-aa">Aa</b>
+            <svg viewBox="0 0 18 16"><circle cx="3.4" cy="4" r="1.9"/><circle cx="3.4" cy="11.6" r="1.9"/><path d="M7.6 4h8.6M7.6 11.6h8.6"/></svg>
+            <svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="m10.4 10.4 3.4 3.4"/></svg>
+          </span>
+        </header>
+        <div class="n-body">
+          <div class="n-list" aria-hidden="true">
+            <p class="n-group">Today</p>
+            <div class="n-item on"><b>This weekend</b><span><time>10:24</time>3 things</span></div>
+            <p class="n-group">Previous 7 Days</p>
+            <div class="n-item"><b>Cafés</b><span><time>Tue</time>Wukang Rd</span></div>
+            <div class="n-item"><b>Train home</b><span><time>Sun</time>G7 at 8:05</span></div>
+          </div>
+          <article class="n-note d-content" lang="zh-CN">
+            <p class="n-date" lang="en">20 December 2026 at 10:24</p>
+            <h3 class="n-title" lang="en">This weekend</h3>
+            <ul class="n-check">
+              <li class="done"><i aria-hidden="true"></i><span class="d-s">周末去哪儿看展</span></li>
+              <li><i aria-hidden="true"></i><span class="d-s">一个人吃火锅，奇怪吗</span></li>
+              <li><i aria-hidden="true"></i><span class="d-s">最好吃的生煎在哪儿</span></li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- Longyan: the eye by the selection, and its tooltip. -->
+      <button class="d-chip off" type="button" tabindex="-1" aria-hidden="true" aria-expanded="false" aria-label="Look up selection (Control-Option-L)"><svg viewBox="0 0 1200 848.53" aria-hidden="true"><use href="#eye-mark"/></svg></button>
+      <div class="d-tip" role="tooltip">Look Up Selection&ensp;⌃⌥L</div>
+    </div>
   </div>
 </section>
-<!-- Built where it stands, before the first paint: the card, the opening's data, the screen. -->
-<script src="card.js?v=1219p"></script>
+</div>
+<p class="desk-sr" aria-live="polite"></p>
+<!-- Built where it stands, before the first paint: the card, the opening's data, the desk. -->
+<script src="card.js?v=1221x"></script>
 <script src="desk-open.js?v=1219p"></script>
-<script src="desk.js?v=1219p"></script>
-
+<script src="desk.js?v=1221x"></script>
 
 <!-- A statement in three lines, one at a time as you scroll, beside the app's card, which
      shows a little more with each: the meanings, then the one picked, then the note. -->
@@ -143,8 +184,6 @@
     </div>
   </div>
 </section>
-
-<main>
 
 <section class="watch">
   <canvas class="paper" data-paper="azure" data-drop=".16" data-live aria-hidden="true"></canvas>
@@ -253,6 +292,18 @@
 <section class="trusted" id="trusted">
   <div class="wrap">
     <h2 class="trusted-sel"><span class="sel sel-a"><i class="knob knob-a" aria-hidden="true"></i>Used by <span class="pill"><b class="t4" lang="zh-CN">外</b>expats</span>, <span class="pill"><b class="t1" lang="zh-CN">家</b>heritage speakers</span>,</span><br><span class="sel sel-b"><span class="pill"><b class="t3" lang="zh-CN">考</b>HSK test-takers</span>, and <span class="pill"><b class="t4" lang="zh-CN">教</b>educators</span><i class="knob knob-b" aria-hidden="true"></i></span></h2>
+  </div>
+</section>
+
+<!-- What readers said, word for word. No heading. -->
+<section class="voices" aria-label="What readers say">
+  <div class="quotes">
+    <blockquote>This is the tool that the Chinese language learning community desperately needs.</blockquote>
+    <blockquote>I’ve been waiting for this forever.</blockquote>
+    <blockquote>Longyan is a game changer, this is an awesome tool.</blockquote>
+    <blockquote>It really just works everywhere.</blockquote>
+    <blockquote>I just downloaded it along with the reading model and it’s fantastic! The translation is very smooth and a very helpful feature.</blockquote>
+    <blockquote>It is quite useful and well put together.</blockquote>
   </div>
 </section>
 
@@ -463,16 +514,14 @@
     <p><a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
   </div>
 </footer>
-<!-- try.js still looks for the old opening's sentences; they live with the desk now. -->
-<div id="story" hidden><div id="try"><div id="lines"></div></div></div>
-<script src="data.js?v=1219m"></script>
 <link rel="stylesheet" href="magnet.css?v=1219m">
-<script src="magnet.js?v=1219m" defer></script>
-<script src="try.js?v=1219m"></script>
+<script src="magnet.js?v=1221a" defer></script>
+<script src="links.js?v=1221a"></script>
 <script src="desk-data.js?v=1219p" async onerror="window.dispatchEvent(new CustomEvent('longyan-desk-failed', { detail: this.src }))"></script>
 <script src="paper.js?v=1219m"></script>
-<script src="motion.js?v=1219o"></script>
+<script src="data.js?v=1219m"></script>
+<script src="motion.js?v=1221c"></script>
 <script src="tiles.js?v=1219m"></script>
-<script src="install.js?v=1219m"></script>
+<script src="install.js?v=1221a"></script>
 </body>
 </html>

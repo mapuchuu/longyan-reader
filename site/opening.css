@@ -1,0 +1,145 @@
+/* The opening: the hero's words, the stage the desk stands on, the nav's pill, the quotes band,
+   print. The windows are desk.css. One still screen: the words at the top, the windows under them. */
+
+/* Type: the system's own, as the rest of the page (style.css --display for what you read
+   first, --text for what you read through). Chinese stays PingFang. */
+
+/* MARK: Nav: the Download pill keeps its box on hover, only its fill changes, so
+   nothing beside it moves. */
+.bar .bar-links .bar-download { display: inline-flex; align-items: center; height: 28px; padding: 0 14px; border-radius: 999px;
+  background: #f5f5f7; color: #000; transition: background-color .2s; }
+.bar .bar-links .bar-download:hover { background: #fff; color: #000; }
+
+
+/* MARK: The scene: the first screen (the hero and the stage). --sw is the stage's width, for
+   whatever lines up with the windows from outside the stage. */
+.opening { position: relative; z-index: 1; container-type: inline-size; --sw: min(1180px, 100cqw - 64px); --wrap-top: 42px; }
+
+/* MARK: Hero: the words at the top, compact, centred. */
+.hero { position: relative; display: flex; flex-direction: column; align-items: center; padding: 76px 24px 0; text-align: center; }
+.hero-words { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; }
+.hero h1 { margin: 0; font: 600 48px/1.04 var(--display); letter-spacing: -0.03em; color: #f5f5f7; text-wrap: balance; }
+.lead { margin: 12px 0 0; max-width: 34em; font: 400 17px/1.45 var(--text); letter-spacing: 0; color: rgba(235, 235, 245, .6); text-wrap: balance; }
+.glyph { display: inline-block; width: 1.22em; height: .862em; margin: 0 .04em 0 .06em; vertical-align: -0.1em; color: #f5f5f7; }
+.hero-ctas { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 22px; }
+.hero-btn { display: inline-flex; align-items: center; justify-content: center; height: 46px; padding: 0 24px; border-radius: 999px; text-decoration: none;
+  font: 500 15px/1 var(--text); letter-spacing: -0.01em; transition: background-color .2s, box-shadow .2s, color .2s; }
+.hero-primary { background: #f5f5f7; color: #000; }
+.hero-primary:hover { background: #fff; }
+.hero-primary .mag-in { display: inline-flex; align-items: center; gap: 8px; }
+.hero-quiet { color: #f5f5f7; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22); }
+.hero-quiet:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5); }
+.hero-btn:focus-visible, .steal:focus-visible, .bar .bar-download:focus-visible { outline: 2px solid rgba(10, 132, 255, .9); outline-offset: 3px; border-radius: 999px; }
+.steal { display: inline-flex; align-items: center; gap: 4px; margin-top: 8px; padding: 4px 2px; font: 400 14px/1.2 var(--text); letter-spacing: 0; color: rgba(235, 235, 245, .5); text-decoration: none; transition: color .2s; }
+.steal svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .35s var(--ease-out); }
+.steal:hover { color: #f5f5f7; }
+.steal:hover svg { transform: translate(2px, -2px); }
+.steal:focus-visible { border-radius: 6px; }
+
+/* MARK: Stage: the desk's ground. Its windows are opaque; a dragged one may leave it. */
+/* The stage paints over the words, so a window the visitor drags up is never under the copy.
+   Its empty parts let presses through. */
+.stage-wrap { position: relative; z-index: 2; pointer-events: none; padding: var(--wrap-top) 32px 0; }
+.stage { position: relative; max-width: 1180px; height: var(--stage-h); margin: 0 auto; isolation: isolate; }
+.d-desk { pointer-events: none; }
+.d-desk .d-win, .d-desk .d-chip:not(.off) { pointer-events: auto; }
+
+/* "Try it here.": in the column over Messages, on its left edge, a steady gap above it. */
+.try-here { position: absolute; z-index: 0; pointer-events: auto; left: var(--t-x); width: var(--t-w); top: var(--t-y); text-align: left; }
+.try-here h2 { margin: 0; font: 600 28px/1.1 var(--display); letter-spacing: -0.024em; color: #f5f5f7; }
+.try-here p { margin: 10px 0 0; max-width: 23em; font: 400 15px/1.45 var(--text); letter-spacing: 0; color: rgba(235, 235, 245, .58); text-wrap: pretty; }
+/* Play it again: a small, quiet text control under it, clear of the windows. */
+.replay { margin: 14px 0 0 -8px; padding: 6px 8px; border: 0; border-radius: 8px; background: none; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  font: 500 13px/1 var(--text); letter-spacing: 0; color: rgba(235, 235, 245, .5); }
+.replay:hover { color: #f5f5f7; background: rgba(255, 255, 255, .06); }
+.replay:focus-visible { outline: 2px solid rgba(255, 255, 255, .5); outline-offset: 1px; }
+.replay svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+:root:not(.js) :is(.replay, .try-here) { display: none; }
+
+/* The visitor's words for the screen reader: a card opening, a keyboard selection. */
+.desk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* MARK: Short screens (a laptop's browser window): the words start a little higher and close
+   up, so the windows end above the fold and 成龙's card has its room. */
+@media (min-width: 1000px) and (max-height: 860px) {
+  .opening { --wrap-top: 40px; }
+  .hero { padding-top: 72px; }
+  .hero-ctas { margin-top: 20px; }
+  .steal { margin-top: 6px; }
+}
+@media (min-width: 1000px) and (max-height: 800px) {
+  .opening { --wrap-top: 24px; }
+  .hero { padding-top: 54px; }
+  .hero h1 { font-size: 42px; }
+  .lead { margin-top: 6px; font-size: 16px; }
+  .hero-ctas { margin-top: 12px; }
+  .hero-btn { height: 44px; }
+  .steal { margin-top: 2px; }
+  .try-here h2 { font-size: 24px; }
+  .try-here p { margin-top: 8px; font-size: 14px; }
+  .replay { margin-top: 8px; }
+}
+
+/* MARK: Under 1000 px: the words, then "Try it here.", then the one window, in a column. */
+@media (max-width: 999px) {
+  .stage-wrap { padding: 14px 12px 0; }
+  .stage { height: auto; max-width: 680px; }
+  .try-here { position: relative; left: auto; top: auto; width: auto; padding: 18px 16px 4px; }
+  .replay { display: none; }
+}
+@media (max-width: 760px) {
+  .hero { padding-top: 70px; }
+  .stage-wrap { padding-top: 8px; }
+  .try-here { padding-top: 10px; }
+  .hero h1 { font-size: 34px; letter-spacing: -0.03em; }
+  .lead { font-size: 16px; max-width: 22em; }
+  .hero-ctas { margin-top: 24px; gap: 10px; }
+  .hero-btn { height: 44px; padding: 0 20px; }
+  .try-here h2 { font-size: 24px; }
+}
+
+/* MARK: What readers say, under the line about who uses it: six quotes, three by two, no heading. Equal columns, top-aligned, a
+   hairline over each; the opening mark hangs in the margin. */
+.statement { position: relative; }
+.voices { position: relative; padding: 104px 0 0; background: #000; }
+.quotes { max-width: 1180px; margin: 0 auto; padding: 0 32px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px 56px; align-items: start; }
+.quotes blockquote { position: relative; margin: 0; padding-top: 18px; border-top: 1px solid rgba(255, 255, 255, .14);
+  font: 400 16px/1.5 var(--text); letter-spacing: 0; color: rgba(245, 245, 247, .78); text-wrap: pretty; }
+.quotes blockquote::before { content: "“"; position: absolute; transform: translateX(-100%); }
+.quotes blockquote::after { content: "”"; }
+@media (max-width: 900px) { .quotes { grid-template-columns: 1fr 1fr; gap: 36px 40px; } }
+@media (max-width: 760px) { .voices { padding: 72px 0 0; } .quotes { grid-template-columns: 1fr; gap: 28px; padding: 0 28px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .steal svg { transition: none; }
+}
+
+/* MARK: Print: the words and the quotes in ink on paper; the live desk stays on
+   screen. */
+@media print {
+  :root { --ink: #111; color-scheme: light; }
+  body { background: #fff; color: #111; }
+  /* The desk's floating card and tip go with the desk; the statement's card stays, printed in
+     its own colours (a dark card with no background would be white on white). */
+  .bar, .stage-wrap, .lc-card.d-card, .pick-note { display: none !important; }
+  .lit-demo .lc-card { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  /* The statement, still: its three lines one under another, no pin, no progress bars. */
+  .motion .statement { height: auto; padding: 40px 0; }
+  .motion .statement-pin { position: static; display: block; height: auto; min-height: 0; padding-top: 0; }
+  .motion .lit-lines { display: block; }
+  .motion .lit-line { opacity: 1 !important; transform: none !important; transition: none !important; margin: 0 0 .62em; }
+  .lit-line { color: #111; }
+  .lit-progress { display: none !important; }
+  /* The light/dark and Mac/Windows switches: grey on white, the chosen side white and ringed. */
+  .appearance { background: #eee; box-shadow: inset 0 0 0 1px #bbb; }
+  .appearance button { color: #555; }
+  .appearance button[aria-checked="true"] { color: #111; }
+  .appearance-thumb { background: #fff; box-shadow: inset 0 0 0 1px #999; }
+  .hero { padding-top: 24px; }
+  .hero h1, .try-here h2 { color: #111; }
+  .lead, .steal, .quotes blockquote { color: #333; }
+  .glyph { color: #111; }
+  .hero-btn { color: #111 !important; background: none !important; box-shadow: inset 0 0 0 1px #999 !important; }
+  .voices { background: none; padding: 40px 0; }
+  .quotes blockquote { border-top-color: #ccc; break-inside: avoid; }
+}

@@ -310,8 +310,8 @@
     if (window.innerWidth < 760) return;
     const a = card.anchor, vh = window.innerHeight, z = card.zoom;
     const need = card.content.offsetHeight;
-    const below = vh - a.bottom - 24, above = a.top - 24;
-    const room = below >= need ? below : Math.max(below, above);
+    const below = vh - a.bottom - 24, above = a.top - 16 - minTopOf(a);
+    const room = fitsBeside(a, card.width) ? vh - 24 - minTopOf(a) : below >= need ? below : Math.max(below, above);
     if (need <= room) return;
     const z2 = Math.max(FIT_MIN, Math.floor((z * room / need) * 100) / 100);
     if (z2 >= z) return;
@@ -414,6 +414,8 @@
 
   // Opens a card by `anchor` (the selection's rect, in the viewport): below it when it fits
   // there, else on the side with more room, its left edge on the selection's, 8 pt away.
+  // `anchor.keepOnHeightResize`: a resize that changes only the height (iOS's toolbar
+  // folding away as the page scrolls) leaves the card open; any other resize still closes it.
   // With `inline` (an element), the card is built into the page there instead: it stays put,
   // isn't moved or resized, and isn't closed by clicks or scrolling.
   function show(kind, anchor, model, build, inline, inPlace) {
@@ -428,6 +430,7 @@
     const z = prevZoom || zoomFor();
     const card = makeChrome(kind, z);
     card.kind = kind; card.model = model; card.anchor = anchor; card.zoom = z; card.inline = inline || null;
+    card.openWidth = window.innerWidth;
     card.width = prevWidth || Math.min(BASE[kind] * z, window.innerWidth - 16);
     card.el.style.width = card.width + "px";
     if (inline) { card.el.classList.add("lc-inline"); card.el.removeAttribute("role"); inline.replaceChildren(card.el); }
@@ -449,11 +452,14 @@
       relayout(card);
       return card;
     }
-    if (prev) {
-      card.movedTo = { x: prev.left, y: prev.top };
+    // A pinned card opened again after a resize (`anchor.at`, where it stood) keeps its spot,
+    // kept on the screen.
+    const spot = prev || (pinned && anchor && anchor.at) || null;
+    if (spot) {
+      card.movedTo = { x: spot.left, y: prev ? spot.top : Math.max(8, Math.min(spot.top, window.innerHeight - 160)) };
       if (pinned) card.wasMoved = true;
       place(card, true);
-      card.height.set(prev.height, false);
+      card.height.set(Math.min(spot.height, card.maxH), false);
       open = card;
       relayout(card);
       // The new card's glass is there at once, over the old card, so the old words blur away
@@ -476,31 +482,51 @@
     return card;
   }
 
+  // `minTop`: an edge the card keeps below (the page's fixed nav); 8 px from the top otherwise.
+  const minTopOf = (a) => (a && a.minTop != null ? Math.max(8, a.minTop) : 8);
+  // `side`: the anchor asks for the card beside the selection, on its right, rather than under
+  // it. Only where it fits there whole, left of `maxRight`; else under or over as usual.
+  const SIDE_GAP = 12, SIDE_LIFT = 36;
+  const fitsBeside = (a, width) => !!(a && a.side && a.right != null && a.right + SIDE_GAP + width + 8 <= (a.maxRight != null ? a.maxRight : window.innerWidth));
   function place(card, first) {
-    const vw = window.innerWidth, vh = window.innerHeight, a = card.anchor;
+    const vw = window.innerWidth, vh = window.innerHeight, a = card.anchor, minTop = minTopOf(a);
     const natural = card.content.offsetHeight;
     if (first || card.movedTo == null) {
       // `maxBottom`: an edge the card keeps above (the desk's dock); short of room there, it
       // opens above the selection.
       const floor = a.maxBottom != null ? Math.min(vh, a.maxBottom + 8) : vh;
-      const below = floor - a.bottom - 16 - (a.reserveBelow || 0), above = a.top - 16;
+      if (first) card.side = !card.movedTo && fitsBeside(a, card.width);
+      const below = floor - a.bottom - 16 - (a.reserveBelow || 0), above = a.top - 8 - minTop;
       // The opening's sentence asks for below where there's a fair room for it: its card then
       // scrolls inside rather than covering the line over it.
       if (first) card.below = below >= Math.max(natural, 320) || below >= above || (a.preferBelow && below >= 260);
-      const room = card.below ? below : above;
-      card.maxH = Math.max(120, Math.min(room, vh * 0.8));
+      if (card.side) card.below = true;
+      const room = card.side ? floor - 16 - minTop : card.below ? below : above;
+      card.maxH = card.maxBase = first && card.movedTo ? Infinity : Math.max(120, Math.min(room, vh * 0.8));
+    }
+    // A pinned card opened again (after a resize) stays on the screen: under the top edge, its
+    // height no more than the room below it (it scrolls inside). Not while it's dragged.
+    if (card.movedTo && first) {
+      card.movedTo.y = Math.max(minTop, Math.min(card.movedTo.y, vh - 128));
+      card.maxH = Math.min(card.maxBase != null ? card.maxBase : card.maxH, vh - card.movedTo.y - 8);
     }
     const hgt = Math.min(natural, card.maxH);
     card.height.set(hgt, !first);
-    let x = card.movedTo ? card.movedTo.x : a.left;
+    let x = card.movedTo ? card.movedTo.x : card.side ? a.right + SIDE_GAP : a.left;
     // `maxRight`: an edge the card keeps left of, where it can (the desk's headline column).
     const right = !card.movedTo && a.maxRight != null && a.maxRight - card.width - 8 >= 8 ? a.maxRight : vw;
     x = Math.min(Math.max(x, 8), right - card.width - 8);
     card.el.style.left = x + "px";
     if (card.movedTo) { card.el.style.top = card.movedTo.y + "px"; card.el.style.bottom = ""; }
+    else if (card.side) {
+      // Its first line about level with the selection, or from `sideTop` if that's higher;
+      // lifted, if it must be, to show whole.
+      const floor = a.maxBottom != null ? Math.min(vh, a.maxBottom + 8) : vh;
+      card.el.style.top = Math.max(minTop, Math.min(a.sideTop != null ? Math.min(a.sideTop, a.top - SIDE_LIFT) : a.top - SIDE_LIFT, floor - 16 - hgt)) + "px"; card.el.style.bottom = "";
+    }
     else if (card.below) { card.el.style.top = a.bottom + 8 + "px"; card.el.style.bottom = ""; }
     else { card.el.style.bottom = vh - a.top + 8 + "px"; card.el.style.top = ""; }
-    card.el.style.transformOrigin = card.below ? "50% 0" : "50% 100%";
+    card.el.style.transformOrigin = card.side ? "0 0" : card.below ? "50% 0" : "50% 100%";
     positionActions(card);
   }
 
@@ -577,6 +603,7 @@
     const r = card.el.getBoundingClientRect(), a = card.anchor;
     if (!a) return null;
     const ax = a.right != null ? (a.left + a.right) / 2 : a.left;
+    if (card.side) return { x: 0, y: Math.min(Math.max((a.top + a.bottom) / 2 - r.top, 16), r.height - 16) };
     return { x: Math.min(Math.max(ax - r.left, 16), r.width - 16), y: card.below ? 0 : r.height };
   }
   function popIn(el, pt, delay = 0) {
@@ -1153,11 +1180,22 @@
   }
 
   // Close on a click elsewhere, Esc, or scrolling the page (unless the card was moved aside).
+  // A finger that goes on to scroll the page isn't a click: a touch closes it on a tap only.
+  let touchAt = null;
   document.addEventListener("pointerdown", (e) => {
+    touchAt = null;
     if (!open || e.target.closest(".lc-card") || (open.keepFor && e.target.closest(open.keepFor))) return;
     // A press in the demo's sentence starts the next selection, and so the next card.
-    close(false, false, !!e.target.closest(".lines, .home .s"));
+    const quick = !!e.target.closest(".lines, .home .s");
+    if (e.pointerType === "touch") { touchAt = { id: e.pointerId, x: e.clientX, y: e.clientY, card: open, quick }; return; }
+    close(false, false, quick);
   }, true);
+  document.addEventListener("pointerup", (e) => {
+    const t = touchAt;
+    touchAt = null;
+    if (t && e.pointerId === t.id && open === t.card && Math.hypot(e.clientX - t.x, e.clientY - t.y) <= 10) close(false, false, t.quick);
+  }, true);
+  document.addEventListener("pointercancel", () => { touchAt = null; }, true);
   // Opened from the keyboard, the card takes the focus so Tab reaches its rows and buttons;
   // Esc gives it back to where it came from.
   let keyed = false;
@@ -1168,7 +1206,10 @@
     const from = document.activeElement;
     requestAnimationFrame(() => {
       if (open !== card) return;
-      card.returnFocus = from && from !== document.body ? from : null;
+      // From inside a card it replaces (⌃⌥L again), the focus goes back where that one's would.
+      const old = from && from.closest && from.closest(".lc-card");
+      card.returnFocus = old ? old._ret || null : from && from !== document.body ? from : null;
+      card.el._ret = card.returnFocus;
       card.el.focus({ preventScroll: true });
     });
   }
@@ -1201,15 +1242,19 @@
   // still for a while as the page scrolls on).
   window.addEventListener("scroll", () => { if (open && !open.wasMoved && !(open.anchorStill && open.anchorStill())) close(); }, { passive: true });
   // A resize puts the card away at once; opened from the keyboard, the focus goes back.
+  // Not a height-only one, for a card whose anchor asked to stay (keepOnHeightResize).
   window.addEventListener("resize", () => {
     if (!open) return;
+    if (open.anchor && open.anchor.keepOnHeightResize && window.innerWidth === open.openWidth) return;
     const back = open.el.contains(document.activeElement) ? open.returnFocus : null;
+    open.lastRect = open.el.getBoundingClientRect();   // where it stood, for whoever opens it again
     close(true, true);
     if (back && back.isConnected) back.focus({ preventScroll: true });
   });
 
   window.LongyanCard = {
     openWord, openPhrase, close, peek,
+    fitsBeside: (a, kind) => fitsBeside(a, Math.min(BASE[kind || "word"] * zoomFor(), window.innerWidth - 16)),
     get open() { return open; },
     get pinned() { return pinned; },
   };

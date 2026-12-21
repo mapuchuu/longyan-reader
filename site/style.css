@@ -86,7 +86,8 @@ section { position: relative; }
 .bar-gh:hover::after, .bar-gh:focus-visible::after { opacity: 1; transform: translate(-50%, 0); transition-delay: .12s; }
 @media (hover: none) { .bar-gh::after { display: none; } }
 @media (prefers-reduced-motion: reduce) { .bar-gh::after { transform: translate(-50%, 0); transition: opacity .15s; } }
-.bar-links .bar-download { display: inline-flex; align-items: center; background: var(--ink); color: #000; padding: 5px 13px; border-radius: 999px; font-weight: 500; }
+/* The same pill as the home page's (opening.css): 28 px tall on every page. */
+.bar-links .bar-download { display: inline-flex; align-items: center; height: 28px; box-sizing: border-box; background: var(--ink); color: #000; padding: 0 14px; border-radius: 999px; font-weight: 500; }
 .bar-links .bar-download:hover { color: #000; background: #fff; }
 
 /* Buttons */
@@ -318,9 +319,11 @@ h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little
 .lc-status { display: flex; flex-direction: column; align-items: flex-start; gap: calc(4 * var(--u)); }
 .lc-status[hidden], .lc-dstatus[hidden], .lc-note-slot[hidden] { display: none; }
 .lc-back {
-  display: inline-flex; align-items: center; gap: calc(4 * var(--u)); padding: 0; border: 0; background: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: calc(4 * var(--u)); max-width: 100%; min-width: 0; padding: 0; border: 0; background: none; cursor: pointer;
   font: 400 calc(12 * var(--u))/1.3 var(--text); color: var(--accent); text-align: left;
 }
+/* One line, cut with an ellipsis, as the app's row is (lineLimit 1). */
+.lc-back > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lc-back .lc-sym { width: calc(11 * var(--u)); height: calc(11 * var(--u)); flex: none; stroke-width: 1.8; }
 .lc-back:active { opacity: .6; }
 /* "Part of 躺平 tǎng píng to opt out of the rat race ›": the word a lone character belongs to,
@@ -353,7 +356,8 @@ h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little
 .lc-row:hover { background: rgba(255, 255, 255, .05); transition-duration: .08s; }
 .lc-row:active { background: rgba(255, 255, 255, .09); transition-duration: .08s; }
 .lc-row:disabled { background: none; }
-.lc-card button:focus-visible { outline: 2px solid rgba(10, 132, 255, .85); outline-offset: 1px; }
+.lc-card:focus, .lc-card button:focus { outline: none; }
+:root:not(.js) .lc-card button:focus-visible, .kb .lc-card button:focus-visible { outline: 2px solid rgba(10, 132, 255, .85); outline-offset: 1px; }
 .lc-sense { flex: 1; display: flex; align-items: baseline; gap: calc(6 * var(--u)); min-width: 0; }
 .lc-sense.body { font-size: calc(13 * var(--u)); } .lc-sense.callout { font-size: calc(12 * var(--u)); }
 .lc-num { flex: none; width: calc(9 * var(--u)); text-align: right; font-size: calc(1em - 1 * var(--u)); font-weight: 500; font-variant-numeric: tabular-nums; color: var(--tertiary); }
@@ -555,7 +559,7 @@ h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little
 /* The system purple: warm hues go muddy over the dark card; purple stays clean. */
 .lc-light > .purple { background: rgba(191, 90, 242, .22); }
 
-/* The tip beside a demo card, on the meaning it picked (try.js): one line in the card's own
+/* The tip beside a demo card, on the meaning it picked (desk.js): one line in the card's own
    glass, with a soft arrow on the row. Once the row has turned blue it springs out of its
    arrow's tip; it goes in a quick fade. On the left of the card it's the mirror image. */
 .lc-row.here, .lc-row.here:hover { background: rgba(10, 132, 255, .2); transition: background-color .45s cubic-bezier(.22, 1, .36, 1); }
@@ -669,40 +673,33 @@ h1 em { font-style: italic; padding-right: .04em; }   /* the lean needs a little
    The negative top margin keeps the leaf from growing the line. */
 .apple, .button .apple { width: .753em; height: .925em; overflow: visible; fill: currentColor; stroke: none; flex: none; vertical-align: baseline; margin: -.1em .4em -.02em 0; translate: 0 .05em; }
 .button:hover .apple { transform: none; }
-.button:has(.apple), .bar-links .bar-download { flex-wrap: wrap; align-content: center; align-items: baseline; }
-.bar-links .bar-download .grow { align-self: center; }
+.button:has(.apple) { flex-wrap: wrap; align-content: center; align-items: baseline; }
 .button:has(.apple) { padding-left: 20px; }
 
-/* The arrow on the hero's button and the nav's Download: a slot of no width that springs open
+/* The arrow on a button: a slot of no width that springs open
    on hover (or while pressed, on touch) as the arrow grows into it, from a little smaller and
    back toward the label, to its place. Nothing clips it, so it's always whole. Going away is
    quicker and plainer, so it never lingers. The arrow stands as tall as the capitals. */
-.button, .bar-download { --grow-ease: linear(0, .27 7%, .45 14%, .61 22%, .72 30%, .8 38%, .85 45%, .89 53%, .92 61%, .94 69%, .96 76%, .97 84%, .985 92%, 1); }
+.button { --grow-ease: linear(0, .27 7%, .45 14%, .61 22%, .72 30%, .8 38%, .85 45%, .89 53%, .92 61%, .94 69%, .96 76%, .97 84%, .985 92%, 1); }
 .grow {
   display: inline-flex; align-items: center; flex: none; width: 0; margin-left: 0;
   transition: width .32s cubic-bezier(.4, 0, .2, 1), margin .32s cubic-bezier(.4, 0, .2, 1);
 }
-.button .grow svg, .bar-download .grow svg {
+.button .grow svg {
   flex: none; width: 1em; height: 1em; margin: 0; translate: 0 -.04em;
   fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round;
   opacity: 0; transform: translateX(-.35em) scale(.55); transform-origin: 50% 50%;
   transition: opacity .14s ease-in, transform .3s cubic-bezier(.4, 0, .2, 1);
 }
 @media (hover: hover) {
-  .button:hover .grow, .bar-download:hover .grow { width: 1em; margin-left: .65em; transition: width .6s var(--grow-ease), margin .6s var(--grow-ease); }
-  .button:hover .grow svg, .bar-download:hover .grow svg { opacity: 1; transform: none; transition: opacity .28s ease-out .06s, transform .6s var(--grow-ease); }
+  .button:hover .grow { width: 1em; margin-left: .65em; transition: width .6s var(--grow-ease), margin .6s var(--grow-ease); }
+  .button:hover .grow svg { opacity: 1; transform: none; transition: opacity .28s ease-out .06s, transform .6s var(--grow-ease); }
 }
-.button:is(:active, :focus-visible) .grow, .bar-download:is(:active, :focus-visible) .grow { width: 1em; margin-left: .65em; transition: width .6s var(--grow-ease), margin .6s var(--grow-ease); }
-.button:is(:active, :focus-visible) .grow svg, .bar-download:is(:active, :focus-visible) .grow svg { opacity: 1; transform: none; transition: opacity .28s ease-out .06s, transform .6s var(--grow-ease); }
-/* The nav's Download is the last thing in the bar, so it grows into the bar's margin on the
-   right instead of pushing its label left under the pointer. */
-@media (hover: hover) and (min-width: 760px) {
-  .bar-links .bar-download { transition: color .2s, background .2s, margin .32s cubic-bezier(.4, 0, .2, 1); }
-  .bar-links .bar-download:hover { margin-right: -1.65em; transition: color .2s, background .2s, margin .6s var(--grow-ease); }
-}
+.button:is(:active, :focus-visible) .grow { width: 1em; margin-left: .65em; transition: width .6s var(--grow-ease), margin .6s var(--grow-ease); }
+.button:is(:active, :focus-visible) .grow svg { opacity: 1; transform: none; transition: opacity .28s ease-out .06s, transform .6s var(--grow-ease); }
 @media (prefers-reduced-motion: reduce) {
-  .grow, .grow svg, .bar-links .bar-download { transition: none !important; }
-  .button .grow svg, .bar-download .grow svg { transform: none; }
+  .grow, .grow svg { transition: none !important; }
+  .button .grow svg { transform: none; }
 }
 .lit .every { color: #bf5af2; }
 .lit .ctx { color: #30d158; }
@@ -1505,7 +1502,7 @@ figcaption b { color: var(--ink); font-weight: 600; }
 .closing .closing-link { color: #fff; text-shadow: 0 1px 8px rgba(5, 8, 30, .45); }
 .closing .closing-link:hover { color: #fff; opacity: .8; }
 
-footer { padding: 28px 0 44px; font-size: 12.5px; color: #8e8e93; }
+footer { position: relative; padding: 28px 0 44px; font-size: 12.5px; color: #8e8e93; }
 footer p { margin: 0 0 6px; }
 footer a { color: #a1a1a6; }
 
@@ -1544,6 +1541,11 @@ footer a { color: #a1a1a6; }
 .motion .grid .tile[data-reveal].in, .motion .grid .tile[data-reveal].in .glass-box, .motion .grid .tile[data-reveal].in .glass-box > .ground,
 .motion .grid .tile[data-reveal].in .glass-box::before, .motion .grid .tile[data-reveal].in figcaption { transform: none; opacity: 1; }
 .motion .grid .tile[data-reveal].in .glass-box > :not(.ground):not(.paper) { opacity: 1; transform: none; }
+/* Print: nothing scrolls into view on paper, so show every reveal as if it had. */
+@media print {
+  .motion [data-reveal], .motion [data-reveal] :is(.glass-box, .glass-box > *, figcaption, .ui-menu), .motion [data-reveal] .glass-box::before {
+    opacity: 1 !important; transform: none !important; transition: none !important; }
+}
 
 /* The social preview (?og): the eye, the land and the headline. */
 .og .bar { display: none; }
