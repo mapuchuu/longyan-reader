@@ -132,6 +132,8 @@
     if (!SYSTEMS[os]) return;
     const was = install.dataset.os || "mac";
     install.dataset.os = os;
+    document.documentElement.dataset.system = os;
+    picker.value = os;
     radios.forEach((b) => { const on = b.dataset.os === os; b.setAttribute("aria-checked", String(on)); b.tabIndex = on ? 0 : -1; });
     if (save) try { localStorage.setItem("ly-os", os); } catch (_) {}
     if (was === os) return;
@@ -150,11 +152,10 @@
     pick(next, true);
     radios.find((b) => b.dataset.os === next).focus();
   });
-  let saved = null;
-  try { saved = localStorage.getItem("ly-os"); } catch (_) {}
-  // A PC opens on Windows unless this device picked the Mac before.
-  const onWindows = /Windows/.test(navigator.userAgent) && !/Windows Phone/.test(navigator.userAgent);
-  if (saved === "win" || (!saved && onWindows)) pick("win", false);
+  const picker = document.querySelector(".system-picker select");
+  picker.addEventListener("change", () => pick(picker.value, true));
+  const preferred = document.documentElement.dataset.system;
+  if (preferred) pick(preferred, false);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(aim);
   window.addEventListener("resize", aim);
   aim();

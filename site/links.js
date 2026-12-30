@@ -104,7 +104,7 @@
   // again. A phone can't run the app: there the buttons open the share sheet (AirDrop,
   // Messages, Mail) to send this page to a computer, or copy its link where there's no
   // share sheet.
-  const phone = matchMedia("(hover: none) and (pointer: coarse)");
+  const phone = root.classList.contains("mobile");
   const install = document.getElementById("install");
   const started = document.getElementById("started");
   const PAGE = "https://longyan.app/#install";
@@ -141,7 +141,7 @@
   const toInstall = () => glideTo(install.getBoundingClientRect().top + window.scrollY, { done: () => focusHead(install.querySelector("h2")) });
 
   document.querySelectorAll("[data-download]").forEach((a) => a.addEventListener("click", (e) => {
-    if (phone.matches) {
+    if (phone) {
       e.preventDefault();
       // Closing the sheet is an AbortError: nothing to do. Any other failure copies instead.
       if (canShare) navigator.share(SHARE).catch((err) => { if (!err || err.name !== "AbortError") copyWithNote(a); });
