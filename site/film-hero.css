@@ -60,7 +60,7 @@
   margin: 0 9px 0 0;
   translate: none;
 }
-.primary .apple, .install-get .button .apple { height: 19px; translate: 0 -1px; }
+.primary .apple, .install-get .button svg.apple { height: 17px; translate: 0 -2px; }
 .install-get .button:has(.apple) { align-items: center; flex-wrap: nowrap; }
 
 .primary:hover, .system-picker:hover { background: #e5e9f6; }
