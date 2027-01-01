@@ -4,8 +4,9 @@
 # betas included. The appcasts and the site-media videos aren't counted, and neither are
 # drafts. Microsoft Store installs aren't on GitHub: their number is the repository variable
 # STORE_INSTALLS, read by hand from Partner Center (Insights > Acquisitions, Installs) and set
-# with `gh variable set STORE_INSTALLS --body <n>`; it is added to the total. Writes
-# downloads.json to the stats branch, which shields.io reads as an endpoint badge. Runs hourly.
+# with `gh variable set STORE_INSTALLS --body <n>`. Set EXTERNAL_DOWNLOADS the same way
+# to the cumulative number of downloads served outside both GitHub and the Store.
+# Writes downloads.json to the stats branch for shields.io. Scheduled hourly.
 name: Download stats
 
 on:
@@ -27,6 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STORE_INSTALLS: ${{ vars.STORE_INSTALLS }}
+          EXTERNAL_DOWNLOADS: ${{ vars.EXTERNAL_DOWNLOADS }}
         run: |
           total=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
             --jq '.[] | select(.draft | not) | .prerelease as $pre | .assets[]
@@ -35,8 +37,10 @@ jobs:
             | awk '{s += $1} END {print s + 0}')
           store=${STORE_INSTALLS:-0}
           case "$store" in ''|*[!0-9]*) store=0 ;; esac
-          echo "github: $total, store: $store"
-          total=$((total + store))
+          external=${EXTERNAL_DOWNLOADS:-0}
+          case "$external" in ''|*[!0-9]*) external=0 ;; esac
+          echo "github: $total, store: $store, external: $external"
+          total=$((total + 10#$store + 10#$external))
           echo "downloads: $total"
           mkdir out && cd out
           printf '{"schemaVersion":1,"label":"downloads","message":"%s","color":"30d158"}\n' "$total" > downloads.json
