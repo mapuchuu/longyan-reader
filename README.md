@@ -7,16 +7,19 @@
 <p align="center">A pop-up Chinese reader for Mac and Windows that understands the sentence you're reading.</p>
 
 <p align="center">
-  <a href="https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip"><b>Download for Mac</b></a>
+  <a href="https://github.com/mapuchuu/longyan-reader/releases/latest/download/LongyanReader.zip"><img src="docs/media/download-mac.svg" width="248" alt="Download for Mac"></a>
+  <a href="https://apps.microsoft.com/detail/9MSR9JKZKR50"><img src="docs/media/download-windows.svg" width="248" alt="Download for Windows from the Microsoft Store"></a>
+</p>
+
+<p align="center">
+  <a href="#windows">Windows installers</a>
   &nbsp;·&nbsp;
-  <a href="#windows"><b>Get it for Windows</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://longyan.app">Try it in your browser</a>
+  <a href="https://longyan.app">Watch the demo</a>
 </p>
 
 <p align="center">
   <a href="https://github.com/mapuchuu/longyan-reader/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/mapuchuu/longyan-reader?style=flat-square&label=release&color=3d444d"></a>
-  <a href="https://github.com/mapuchuu/longyan-reader/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?style=flat-square&label=downloads&color=3d444d&url=https%3A%2F%2Fraw.githubusercontent.com%2Fmapuchuu%2Flongyan-reader%2Fstats%2Fdownloads.json"></a>
+  <a href="https://github.com/mapuchuu/longyan-reader/releases"><img alt="Downloads" src="https://img.shields.io/endpoint?style=flat-square&label=downloads&color=3d444d&url=https%3A%2F%2Fraw.githubusercontent.com%2Fmapuchuu%2Flongyan-reader%2Frefs%2Fheads%2Fstats%2Fdownloads.json"></a>
   <img alt="macOS 15 or later" src="https://img.shields.io/badge/macOS-15%2B-3d444d?style=flat-square">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-3d444d?style=flat-square">
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/github/license/mapuchuu/longyan-reader?style=flat-square&color=3d444d"></a>
