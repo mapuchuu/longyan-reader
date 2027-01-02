@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mapuchuu/longyan-reader/releases"><img width="196" alt="Total downloads" src="https://img.shields.io/endpoint?style=for-the-badge&label=downloads&labelColor=24292f&color=0965da&url=https%3A%2F%2Fraw.githubusercontent.com%2Fmapuchuu%2Flongyan-reader%2Frefs%2Fheads%2Fstats%2Fdownloads.json"></a>
+  <a href="https://github.com/mapuchuu/longyan-reader/releases"><img width="120" alt="Total downloads" src="https://img.shields.io/endpoint?style=flat&label=downloads&labelColor=57606a&color=0965da&url=https%3A%2F%2Fraw.githubusercontent.com%2Fmapuchuu%2Flongyan-reader%2Frefs%2Fheads%2Fstats%2Fdownloads.json"></a>
 </p>
 
 <p align="center">
